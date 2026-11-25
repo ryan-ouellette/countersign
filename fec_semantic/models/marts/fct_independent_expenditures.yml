@@ -1,0 +1,276 @@
+# The governed semantic layer for independent expenditures.
+# Format: dbt Core 1.12 "latest spec" (semantic model and metrics live on the model).
+#
+# Joins: the fact links to dim_committees through the committee entity (the spender) and to
+# dim_candidates through the candidate entity, so any metric can be grouped or filtered by
+# committee__<dimension> or candidate__<dimension>.
+#
+# Governance: every model and metric carries a block under config.meta. scripts/check_governance.py
+# enforces it using governance/rubric.yml. A metric is usable by the AI question-answering step only
+# when the metric AND every model it depends on are certified (certified: true, certified_by, certified_on).
+
+models:
+  - name: fct_independent_expenditures
+    description: >
+      One row per independent expenditure reported to the FEC, after removing rows from
+      filings that were later amended and filings set aside in seeds/filing_reviews.csv.
+      An independent expenditure is money an outside group spends itself to support or oppose
+      a federal candidate without coordinating with the campaign. The candidate never receives it.
+    config:
+      meta:
+        owner: ryan-ouellette
+        grain: One row per independent expenditure transaction, latest version of each filing only.
+        drafted_by: claude
+        certified: true
+        certified_by: ryan-ouellette
+        certified_on: 2026-11-24
+        source_data: FEC bulk file, independent expenditures (24- and 48-hour reports)
+        source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
+    semantic_model:
+      enabled: true
+    agg_time_dimension: expenditure_date
+
+    columns:
+      # ---- entities (what you can join and count by) ----
+      - name: ie_id
+        description: Surrogate key for one expenditure row.
+        entity:
+          type: primary
+          name: independent_expenditure
+        data_tests: [unique, not_null]
+
+      - name: spender_id
+        description: FEC ID of the committee, group or person that made the expenditure. Joins to dim_committees.
+        entity:
+          type: foreign
+          name: committee
+        data_tests: [not_null]
+
+      - name: candidate_id
+        description: FEC ID of the candidate supported or opposed. Joins to dim_candidates. Sometimes blank in FEC data.
+        entity:
+          type: foreign
+          name: candidate
+
+      # ---- time dimensions ----
+      - name: expenditure_date
+        description: Date the money was spent, as reported by the spender. Default date for all metrics.
+        granularity: day
+        dimension:
+          type: time
+
+      - name: dissemination_date
+        description: Date the ad or communication was first publicly distributed.
+        granularity: day
+        dimension:
+          type: time
+
+      - name: filing_received_date
+        description: Date the FEC received the filing.
+        granularity: day
+        dimension:
+          type: time
+
+      # ---- categorical dimensions ----
+      - name: support_oppose
+        description: Whether the expenditure supports or opposes the candidate, as reported by the spender.
+        dimension:
+          type: categorical
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["support", "oppose"]
+
+      - name: election_type
+        description: Election the spending was for, primary, general, special, runoff, convention or other.
+        dimension:
+          type: categorical
+
+      - name: election_cycle
+        description: Two-year FEC election cycle, for example 2024.
+        dimension:
+          type: categorical
+
+      - name: spender_name_reported
+        description: >
+          Spender name exactly as the filer typed it. Use committee__committee_name instead;
+          this is for rows whose spender ID is not found in the committee file.
+        dimension:
+          type: categorical
+
+      - name: candidate_name_reported
+        description: >
+          Candidate name exactly as the filer typed it, with inconsistent spelling and capitals.
+          Use candidate__candidate_name instead; this is for rows with a blank or unknown candidate ID.
+        dimension:
+          type: categorical
+
+      # ---- columns used by metrics ----
+      - name: amount
+        description: Dollar amount of this expenditure.
+        data_tests: [not_null]
+
+    metrics:
+      - name: total_independent_expenditures
+        label: Total independent expenditures
+        description: >
+          Total dollars that outside spenders (super PACs, other PACs, party committees, groups
+          and individuals) reported spending to support or oppose federal candidates without
+          coordinating with the campaigns. This money is spent about candidates, never given to them.
+          Each transaction counts once: when a filing is amended, only the latest version counts.
+          Filings set aside after review (seeds/filing_reviews.csv, decision exclude) are not counted.
+        type: simple
+        agg: sum
+        expr: amount
+        config:
+          meta:
+            owner: ryan-ouellette
+            drafted_by: claude
+            certified: true
+            certified_by: ryan-ouellette
+            certified_on: 2026-11-24
+            source_model: fct_independent_expenditures
+            source_data: FEC bulk file, independent expenditures (24- and 48-hour reports)
+            source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
+            tests:
+              - not_null_fct_independent_expenditures_amount
+              - unique_fct_independent_expenditures_ie_id
+              - assert_amounts_and_dates_parse_cleanly
+              - assert_large_expenditures_reviewed
+            known_limitations: >
+              Reconciled 2026-11-23: the 2024 total was $4,439,895,643.42 against FEC's published
+              $4,426,548,047 (Independent Expenditure Table 1, generated 3/27/2025), a 0.3% gap;
+              MAGA Inc.'s 2024 total was $376,889,470.76 against $376,948,614 per InfluenceWatch (0.02%).
+              Committee-level figures can run below other trackers when a committee reports part of
+              its spending only in regular periodic reports, which this file does not include.
+              Two amended filings (9 rows, $19,831) have no link to the filing they replace and are
+              counted as originals, so the total could be overstated by up to that amount.
+              Adding support and oppose together for one candidate mixes money for and against them;
+              split by support_oppose for any candidate-level view.
+              By committee category (2026-11-24): super PACs, hybrid PACs and non-committee filers
+              are within 0.3% of FEC Table 1; party committees are $191.6M here against $177.5M
+              (+7.9%), concentrated in the four national party committees. Duplicate notices explain
+              only $24,060 of that, so the gap most likely comes from FEC's table using different
+              reports for party committees. Treat party-committee figures with caution.
+
+      - name: independent_expenditures_opposing
+        label: Independent expenditures opposing candidates
+        description: >
+          Total independent expenditures, under the same rules as total_independent_expenditures,
+          where the spender reported opposing the candidate. Counts money spent to defeat a
+          candidate. Does not count spending that supports candidates, or rows with no
+          support/oppose code. Shows $0, not a blank, for a slice with no opposing spending.
+        type: simple
+        agg: sum
+        expr: "case when support_oppose = 'oppose' then amount else 0 end"
+        config:
+          meta:
+            owner: ryan-ouellette
+            drafted_by: claude
+            certified: true
+            certified_by: ryan-ouellette
+            certified_on: 2026-11-24
+            source_model: fct_independent_expenditures
+            source_data: FEC bulk file, independent expenditures
+            source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
+            tests:
+              - accepted_values_fct_independent_expenditures_support_oppose__support__oppose
+              - not_null_fct_independent_expenditures_amount
+              - assert_large_expenditures_reviewed
+            known_limitations: >
+              Inherits every rule and limitation of total_independent_expenditures. The direction
+              is as reported by the spender. Spot check 2026-11-24: Duty To America PAC (C00881987)
+              shows $23,154,436.91 opposing here against $27,622,805 on ProPublica through Nov. 4,
+              2024. All 45 of its rows survive the pipeline, so the gap is in the source file: some
+              committees report part of their spending only in regular periodic reports, which this
+              file does not include. Committee-level figures can run below other trackers.
+
+      - name: candidates_targeted
+        label: Candidates targeted
+        description: >
+          Number of distinct FEC candidate IDs named in at least one independent expenditure,
+          for or against, under the same rules as total_independent_expenditures. Rows with a
+          blank candidate ID are not counted. FEC issues a separate ID for each office sought, so
+          this counts candidacies, not people.
+        type: simple
+        agg: count_distinct
+        expr: candidate_id
+        config:
+          meta:
+            owner: ryan-ouellette
+            drafted_by: claude
+            certified: true
+            certified_by: ryan-ouellette
+            certified_on: 2026-11-24
+            source_model: fct_independent_expenditures
+            source_data: FEC bulk file, independent expenditures
+            source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
+            tests:
+              - assert_candidate_ids_well_formed
+              - unique_fct_independent_expenditures_ie_id
+            known_limitations: >
+              Expenditures that name a candidate without an FEC ID are left out of the count.
+              A person who ran for two offices counts twice. Distinct counts do not add up across
+              groups: candidates targeted in June plus July can exceed the June-July total.
+              2024 check 2026-11-24: 743 candidacies, and every candidate ID was well formed.
+
+      - name: share_of_spending_opposing
+        label: Share of independent expenditures opposing candidates
+        description: >
+          Opposing spending divided by total spending, under the same rules as
+          total_independent_expenditures, as a fraction from 0 to 1. Shows 0 when a slice has
+          spending but none of it opposes; shows no value when there is no spending at all.
+        type: ratio
+        numerator: independent_expenditures_opposing
+        denominator: total_independent_expenditures
+        config:
+          meta:
+            owner: ryan-ouellette
+            drafted_by: claude
+            certified: true
+            certified_by: ryan-ouellette
+            certified_on: 2026-11-24
+            source_model: fct_independent_expenditures
+            source_data: FEC bulk file, independent expenditures
+            source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
+            tests:
+              - accepted_values_fct_independent_expenditures_support_oppose__support__oppose
+              - not_null_fct_independent_expenditures_amount
+              - assert_large_expenditures_reviewed
+            known_limitations: >
+              Rows with no support/oppose code sit in the denominator only, which pulls the share
+              slightly down. Built on independent_expenditures_opposing, which adds 0 for
+              non-opposing rows, so a spender with only supporting spending shows 0, not a blank.
+              Writing the numerator inline as a filtered total_independent_expenditures without an
+              alias made MetricFlow filter both sides and return 1.0 in testing.
+
+      - name: super_pac_independent_expenditures
+        label: Super PAC independent expenditures
+        description: >
+          Independent expenditures, under the same rules as total_independent_expenditures, made
+          by committees registered with the FEC as super PACs (independent expenditure-only
+          committees, type O). Does not include hybrid PACs, which FEC reports separately.
+        type: simple
+        agg: sum
+        expr: amount
+        filter: "{{ Dimension('committee__committee_category') }} = 'super_pac'"
+        config:
+          meta:
+            owner: ryan-ouellette
+            drafted_by: claude
+            certified: true
+            certified_by: ryan-ouellette
+            certified_on: 2026-11-24
+            source_model: fct_independent_expenditures
+            source_data: FEC bulk files, independent expenditures and committee master
+            source_url: https://www.fec.gov/campaign-finance-data/committee-type-code-descriptions/
+            tests:
+              - not_null_fct_independent_expenditures_amount
+              - assert_large_expenditures_reviewed
+              - assert_ie_spenders_in_committee_file
+            known_limitations: >
+              Uses each committee's current registered type, so a committee that changed type during
+              the cycle is counted under its current type. Spending by spenders missing from the
+              committee file is left out. Reconciled 2026-11-24: $2,723,833,858.39 here against
+              $2,723,830,840 in FEC's Independent Expenditure Table 1 (generated 3/27/2025), a $3,018
+              difference.

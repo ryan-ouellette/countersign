@@ -1,0 +1,36 @@
+sources:
+  - name: fec_raw
+    description: Raw FEC bulk files loaded as-is (every column is text) by scripts/load_fec.py.
+    schema: raw
+    tables:
+      - name: independent_expenditures
+        description: >
+          FEC bulk file "independent expenditures" for one two-year cycle
+          (https://www.fec.gov/files/bulk-downloads/<cycle>/independent_expenditure_<cycle>.csv).
+          FEC describes this file as 24-hour and 48-hour reports. It contains both original
+          and amended filings, so the same transaction can appear more than once.
+          File description: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
+        columns:
+          - name: spe_id
+            data_tests: [not_null]
+          - name: file_num
+            data_tests: [not_null]
+
+      - name: candidates
+        description: >
+          FEC candidate master file for one cycle (cn<yy>.zip): one row per candidate registered
+          or on a ballot list for the cycle. Pipe-delimited, no header row.
+          File description: https://www.fec.gov/campaign-finance-data/candidate-master-file-description/
+        columns:
+          - name: cand_id
+            data_tests: [not_null]
+
+      - name: committees
+        description: >
+          FEC committee master file for one cycle (cm<yy>.zip): one row per committee registered
+          during the cycle, including non-committee filers such as individuals and groups that
+          report independent expenditures. Pipe-delimited, no header row.
+          File description: https://www.fec.gov/campaign-finance-data/committee-master-file-description/
+        columns:
+          - name: cmte_id
+            data_tests: [not_null]

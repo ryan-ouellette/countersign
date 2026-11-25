@@ -1,0 +1,50 @@
+name: fec_semantic
+version: "0.1.0"
+profile: fec_semantic
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages", "logs"]
+
+vars:
+  # Any single expenditure at or above this amount must appear in seeds/filing_reviews.csv
+  # (decision keep or exclude) or tests/assert_large_expenditures_reviewed fails.
+  large_expenditure_review_threshold: 50000000
+
+models:
+  fec_semantic:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: table
+    marts:
+      +materialized: table
+    utilities:
+      +materialized: table
+
+seeds:
+  fec_semantic:
+    committee_interest_groups:
+      +column_types:
+        committee_id: varchar
+        interest_group: varchar
+        classification_source: varchar
+        source_url: varchar
+        added_on: date
+    filing_reviews:
+      +column_types:
+        file_num: bigint
+        transaction_id: varchar
+        decision: varchar
+        reason: varchar
+        proposed_by: varchar
+        reviewed_by: varchar
+        reviewed_on: date
+
+flags:
+  # dbt's parse cache reports false "duplicate metric" errors after metric YAML edits in the
+  # latest spec. The project is small, so a full parse each run costs only a second or two.
+  partial_parse: false

@@ -1,0 +1,80 @@
+models:
+  - name: dim_committees
+    description: >
+      One row per FEC committee or filer ID in the loaded cycle, from the FEC committee master
+      file, with codes decoded into plain language. Includes non-committee filers (individuals
+      and groups that report independent expenditures). The governed source for committee
+      names, types and party.
+    config:
+      meta:
+        owner: ryan-ouellette
+        grain: One row per FEC committee or filer ID for the loaded election cycle.
+        drafted_by: claude
+        certified: true
+        certified_by: ryan-ouellette
+        certified_on: 2026-11-24
+        source_data: FEC committee master file (cm<yy>.zip)
+        source_url: https://www.fec.gov/campaign-finance-data/committee-master-file-description/
+    semantic_model:
+      enabled: true
+    columns:
+      - name: committee_id
+        description: FEC committee or filer ID.
+        entity:
+          type: primary
+          name: committee
+        data_tests: [unique, not_null]
+
+      - name: committee_name
+        description: Committee name as registered with the FEC.
+        dimension:
+          type: categorical
+
+      - name: committee_category
+        description: >
+          Broad type matching the filer types in FEC's Independent Expenditure Table 1:
+          super_pac, hybrid_pac, pac, party, non_committee_filer, candidate_committee or other.
+          Based on the committee's current registered type.
+        dimension:
+          type: categorical
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["super_pac", "hybrid_pac", "pac", "party", "non_committee_filer", "candidate_committee", "other"]
+
+      - name: committee_type
+        description: FEC committee type in plain language, for example "Super PAC (independent expenditure-only)".
+        dimension:
+          type: categorical
+
+      - name: committee_type_code
+        description: One-letter FEC committee type code, for example O for super PAC.
+        dimension:
+          type: categorical
+
+      - name: designation
+        description: FEC designation, for example leadership PAC or principal campaign committee.
+        dimension:
+          type: categorical
+
+      - name: party
+        description: Committee's party affiliation, Democratic, Republican, or Other or none.
+        dimension:
+          type: categorical
+
+      - name: organization_type
+        description: For PACs with a sponsoring organization, its type, for example corporation or labor organization.
+        dimension:
+          type: categorical
+
+      - name: connected_organization
+        description: Name of the organization that sponsors the committee, when there is one.
+        dimension:
+          type: categorical
+
+      - name: interest_group
+        description: >
+          Interest group from seeds/committee_interest_groups.csv. Blank when the committee is not
+          on that list, which ships empty.
+        dimension:
+          type: categorical

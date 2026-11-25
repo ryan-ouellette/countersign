@@ -1,0 +1,4 @@
+{"loaded_at": "2026-11-24T03:57:30+00:00", "cycle": 2024, "file": "independent_expenditure_2024.csv", "sha256": "7036585f752bcc877bb7a93c49d459b5687bf20a6be9d21493f1ddc6fd6c6355", "rows_loaded": 73449, "rows_rejected": 0}
+{"loaded_at": "2026-11-25T03:36:08+00:00", "cycle": 2024, "source": "ie", "file": "independent_expenditure_2024.csv", "sha256": "7036585f752bcc877bb7a93c49d459b5687bf20a6be9d21493f1ddc6fd6c6355", "rows_loaded": 73449, "rows_rejected": 0}
+{"loaded_at": "2026-11-25T03:36:10+00:00", "cycle": 2024, "source": "candidates", "file": "cn24.zip", "sha256": "bba1e66f9a746eb4ad935369ac5418e921c8583713960fd57ecaf10df4af3816", "rows_loaded": 9796, "rows_rejected": 0}
+{"loaded_at": "2026-11-25T03:36:12+00:00", "cycle": 2024, "source": "committees", "file": "cm24.zip", "sha256": "76ceb961c4f2b02ecafb32c3a6c827bfdbe56df852a7c628ed6e46f41d700944", "rows_loaded": 20937, "rows_rejected": 0}

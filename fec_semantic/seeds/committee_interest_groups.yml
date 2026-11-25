@@ -1,0 +1,22 @@
+seeds:
+  - name: committee_interest_groups
+    description: >
+      Optional list assigning committees to an interest group of your choosing (for example
+      crypto, labor or a policy cause). Ships empty: Countersign takes no position on which
+      committees belong to which cause. Each committee can belong to one group. This list IS a
+      definition: every query by interest_group inherits it, so record where each entry comes
+      from and check each committee ID on its FEC page before adding it.
+    columns:
+      - name: committee_id
+        description: FEC committee ID (C followed by 8 characters).
+        data_tests: [unique, not_null]
+      - name: interest_group
+        description: Lowercase group key, for example crypto.
+        data_tests: [not_null]
+      - name: classification_source
+        description: Who classified the committee this way (an organization, list or person).
+        data_tests: [not_null]
+      - name: source_url
+        description: Link to the source of the classification.
+      - name: added_on
+        description: Date the entry was added (YYYY-MM-DD).

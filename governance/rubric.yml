@@ -1,0 +1,82 @@
+# Rubric as code: what every part of the semantic layer must carry before it can be certified
+# or used by the AI. scripts/check_governance.py reads this file and the dbt manifest.
+#
+# Sections: models (with their dimensions and entities) and metrics.
+# Field paths starting with meta. refer to the object's config.meta block.
+# Rules under when_certified apply only once the object is marked certified: true.
+#
+# Each rule's source, so the standard can be explained and defended:
+#   description, label, owner, tests: dbt's documentation guidance (every model, column and metric documented)
+#   grain: Kimball dimensional modeling (declare the grain before anything else)
+#   source and lineage fields: so every number can be traced to the public file it came from
+#   certification fields: Countersign's own rule, "If it isn't signed, it doesn't count."
+
+models:
+  rules:
+    description:
+      required: true
+      min_length: 60
+    meta.owner:
+      required: true
+      not_allowed: [CHANGE-ME]
+    meta.grain:
+      required: true
+      min_length: 20
+    meta.drafted_by:
+      required: true
+      allowed: [human, claude]
+    meta.source_data:
+      required: true
+    meta.source_url:
+      required: true
+  when_certified:
+    meta.certified_by:
+      required: true
+      not_allowed: [CHANGE-ME]
+    meta.certified_on:
+      required: true
+      date_format: "%Y-%m-%d"
+
+dimensions:
+  rules:
+    description:
+      required: true
+      min_length: 20        # enough to say what the field means, not just repeat its name
+
+entities:
+  rules:
+    description:
+      required: true
+      min_length: 15
+
+metrics:
+  rules:
+    description:
+      required: true
+      min_length: 60        # long enough to say what is counted and what is excluded
+    label:
+      required: true
+    meta.owner:
+      required: true
+      not_allowed: [CHANGE-ME]
+    meta.drafted_by:
+      required: true
+      allowed: [human, claude]
+    meta.source_model:
+      required: true
+      must_be_dbt_model: true
+    meta.source_data:
+      required: true
+    meta.source_url:
+      required: true
+    meta.tests:
+      required: true
+      min_items: 1
+      must_exist_in_project: true   # every listed test must be a real dbt test
+  when_certified:
+    meta.certified_by:
+      required: true
+      not_allowed: [CHANGE-ME]
+    meta.certified_on:
+      required: true
+      date_format: "%Y-%m-%d"

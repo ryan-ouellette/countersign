@@ -1,0 +1,25 @@
+models:
+  - name: stg_fec__independent_expenditures
+    description: >
+      Typed copy of the raw FEC independent expenditures file. One row per raw row,
+      including rows from filings that were later amended.
+    columns:
+      - name: spender_id
+        data_tests: [not_null]
+      - name: file_num
+        data_tests: [not_null]
+      - name: support_oppose_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["S", "O"]
+              config:
+                severity: warn
+      - name: amendment_indicator
+        description: N = new filing; A1, A2, ... = first, second (and so on) amendment. Other codes are flagged for review.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["N", "A", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]
+              config:
+                severity: warn

@@ -1,0 +1,74 @@
+models:
+  - name: dim_candidates
+    description: >
+      One row per FEC candidate ID in the loaded cycle, from the FEC candidate master file,
+      with codes decoded into plain language. The governed source for candidate names, party,
+      office, state and incumbency.
+    config:
+      meta:
+        owner: ryan-ouellette
+        grain: One row per FEC candidate ID for the loaded election cycle.
+        drafted_by: claude
+        certified: true
+        certified_by: ryan-ouellette
+        certified_on: 2026-11-24
+        source_data: FEC candidate master file (cn<yy>.zip)
+        source_url: https://www.fec.gov/campaign-finance-data/candidate-master-file-description/
+    semantic_model:
+      enabled: true
+    columns:
+      - name: candidate_id
+        description: FEC candidate ID. FEC issues a separate ID for each office a person seeks.
+        entity:
+          type: primary
+          name: candidate
+        data_tests: [unique, not_null]
+
+      - name: candidate_name
+        description: Candidate name as registered with the FEC, usually LAST, FIRST in capitals.
+        dimension:
+          type: categorical
+
+      - name: party
+        description: Democratic, Republican, or Other or none. DFL (Minnesota) counts as Democratic.
+        dimension:
+          type: categorical
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Democratic", "Republican", "Other or none"]
+
+      - name: party_code
+        description: Party code exactly as the candidate reported it, for example DEM, REP, LIB, IND.
+        dimension:
+          type: categorical
+
+      - name: office
+        description: Office sought, House, Senate or President.
+        dimension:
+          type: categorical
+
+      - name: state
+        description: State of the race. Presidential candidates show US.
+        dimension:
+          type: categorical
+
+      - name: district
+        description: Congressional district number. 00 for at-large seats, Senate and President.
+        dimension:
+          type: categorical
+
+      - name: incumbent_challenger
+        description: Whether the candidate is the incumbent, a challenger, or running for an open seat.
+        dimension:
+          type: categorical
+
+      - name: candidate_status
+        description: FEC candidate status, for example statutory candidate.
+        dimension:
+          type: categorical
+
+      - name: election_year
+        description: Election year from the candidate's Statement of Candidacy or the state ballot list.
+        dimension:
+          type: categorical

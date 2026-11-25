@@ -1,0 +1,10 @@
+# Local-only profile. Run dbt and mf from inside the fec_semantic folder so this file is found.
+# The database lives at ../data/fec.duckdb unless FEC_DUCKDB_PATH is set.
+fec_semantic:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('FEC_DUCKDB_PATH', '../data/fec.duckdb') }}"
+      schema: main
+      threads: 4

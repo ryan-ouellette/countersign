@@ -1,0 +1,95 @@
+{
+  "checked_at": "2026-11-24T23:04:22",
+  "models": [
+    {
+      "model": "dim_candidates",
+      "certified": true,
+      "drafted_by": "claude",
+      "dimensions": 9,
+      "entities": 1,
+      "passes_rubric": true,
+      "problems": []
+    },
+    {
+      "model": "dim_committees",
+      "certified": true,
+      "drafted_by": "claude",
+      "dimensions": 9,
+      "entities": 1,
+      "passes_rubric": true,
+      "problems": []
+    },
+    {
+      "model": "fct_independent_expenditures",
+      "certified": true,
+      "drafted_by": "claude",
+      "dimensions": 8,
+      "entities": 3,
+      "passes_rubric": true,
+      "problems": []
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "candidates_targeted",
+      "certified": true,
+      "drafted_by": "claude",
+      "depends_on_models": [
+        "fct_independent_expenditures"
+      ],
+      "passes_rubric": true,
+      "problems": [],
+      "usable_by_ai": true,
+      "waiting_on_models": []
+    },
+    {
+      "metric": "independent_expenditures_opposing",
+      "certified": true,
+      "drafted_by": "claude",
+      "depends_on_models": [
+        "fct_independent_expenditures"
+      ],
+      "passes_rubric": true,
+      "problems": [],
+      "usable_by_ai": true,
+      "waiting_on_models": []
+    },
+    {
+      "metric": "share_of_spending_opposing",
+      "certified": true,
+      "drafted_by": "claude",
+      "depends_on_models": [
+        "fct_independent_expenditures"
+      ],
+      "passes_rubric": true,
+      "problems": [],
+      "usable_by_ai": true,
+      "waiting_on_models": []
+    },
+    {
+      "metric": "super_pac_independent_expenditures",
+      "certified": true,
+      "drafted_by": "claude",
+      "depends_on_models": [
+        "dim_committees",
+        "fct_independent_expenditures"
+      ],
+      "passes_rubric": true,
+      "problems": [],
+      "usable_by_ai": true,
+      "waiting_on_models": []
+    },
+    {
+      "metric": "total_independent_expenditures",
+      "certified": true,
+      "drafted_by": "claude",
+      "depends_on_models": [
+        "fct_independent_expenditures"
+      ],
+      "passes_rubric": true,
+      "problems": [],
+      "usable_by_ai": true,
+      "waiting_on_models": []
+    }
+  ]
+}

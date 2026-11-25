@@ -1,0 +1,8 @@
+models:
+  - name: int_ie__current_filings
+    description: >
+      Rows from the latest version of each amended filing, before review-based exclusions.
+      Holds the amendment rule; see the comment at the top of the SQL.
+    columns:
+      - name: file_num
+        data_tests: [not_null]

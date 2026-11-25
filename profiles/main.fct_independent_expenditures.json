@@ -1,0 +1,519 @@
+{
+  "table": "main.fct_independent_expenditures",
+  "row_count": 61416,
+  "profiled_at": "2026-11-24T22:36:57",
+  "columns": [
+    {
+      "name": "ie_id",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 59699,
+      "min": "00006840519778c33b7a96fa2ebb55e4",
+      "max": "ffff96b7bbc1dfa558c340ec9455db80",
+      "top_values": [
+        {
+          "value": "ebc3835e8f70d4fe04dfa5dc1cfa436a",
+          "rows": 1
+        },
+        {
+          "value": "474cb54db64d158ebaf0270852b738f2",
+          "rows": 1
+        },
+        {
+          "value": "72ebef13eb80108d6efa634aa8b996ea",
+          "rows": 1
+        },
+        {
+          "value": "e38f93875df971915cb9d6f52f958634",
+          "rows": 1
+        },
+        {
+          "value": "fd582e14f3a2be5aa8b6bdf00023d0ff",
+          "rows": 1
+        }
+      ]
+    },
+    {
+      "name": "spender_id",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 992,
+      "min": "C00000422",
+      "max": "C99002396",
+      "top_values": [
+        {
+          "value": "C00687103",
+          "rows": 3034
+        },
+        {
+          "value": "C00504530",
+          "rows": 2060
+        },
+        {
+          "value": "C90016627",
+          "rows": 1766
+        },
+        {
+          "value": "C00804856",
+          "rows": 1434
+        },
+        {
+          "value": "C00448696",
+          "rows": 1432
+        }
+      ]
+    },
+    {
+      "name": "candidate_id",
+      "type": "VARCHAR",
+      "null_percent": 13.27,
+      "approx_distinct": 731,
+      "min": "H0AL01055",
+      "max": "S8WA00194",
+      "top_values": [
+        {
+          "value": "P00009423",
+          "rows": 6506
+        },
+        {
+          "value": "P80001571",
+          "rows": 5684
+        },
+        {
+          "value": "P80000722",
+          "rows": 3262
+        },
+        {
+          "value": "S2WI00219",
+          "rows": 1195
+        },
+        {
+          "value": "S6PA00217",
+          "rows": 1155
+        }
+      ]
+    },
+    {
+      "name": "spender_name_reported",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 1117,
+      "min": "1000 Women Strong PAC",
+      "max": "democracyFIRST PAC",
+      "top_values": [
+        {
+          "value": "Americans for Prosperity Action, Inc. (AFP Action) DBA CVA Action and DBA LIBRE Action",
+          "rows": 3034
+        },
+        {
+          "value": "Congressional Leadership Fund",
+          "rows": 2060
+        },
+        {
+          "value": "Worker Power",
+          "rows": 1766
+        },
+        {
+          "value": "SENATE CONSERVATIVES FUND",
+          "rows": 1428
+        },
+        {
+          "value": "Republican Accountability PAC",
+          "rows": 1428
+        }
+      ]
+    },
+    {
+      "name": "candidate_name_reported",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 1297,
+      "min": "0'Callahan, Conor",
+      "max": "w, Susan",
+      "top_values": [
+        {
+          "value": "Harris, Kamala",
+          "rows": 6527
+        },
+        {
+          "value": "Trump, Donald",
+          "rows": 3730
+        },
+        {
+          "value": "HARRIS, KAMALA",
+          "rows": 3308
+        },
+        {
+          "value": "TRUMP, DONALD",
+          "rows": 1837
+        },
+        {
+          "value": "TRUMP, DONALD J.",
+          "rows": 1565
+        }
+      ]
+    },
+    {
+      "name": "election_cycle",
+      "type": "INTEGER",
+      "null_percent": 0.0,
+      "approx_distinct": 1,
+      "min": "2024",
+      "max": "2024",
+      "top_values": [
+        {
+          "value": "2024",
+          "rows": 61416
+        }
+      ]
+    },
+    {
+      "name": "election_type",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 6,
+      "min": "convention",
+      "max": "special",
+      "top_values": [
+        {
+          "value": "general",
+          "rows": 44524
+        },
+        {
+          "value": "primary",
+          "rows": 16068
+        },
+        {
+          "value": "other",
+          "rows": 311
+        },
+        {
+          "value": "special",
+          "rows": 207
+        },
+        {
+          "value": "runoff",
+          "rows": 175
+        }
+      ]
+    },
+    {
+      "name": "support_oppose",
+      "type": "VARCHAR",
+      "null_percent": 0.11,
+      "approx_distinct": 2,
+      "min": "oppose",
+      "max": "support",
+      "top_values": [
+        {
+          "value": "support",
+          "rows": 44651
+        },
+        {
+          "value": "oppose",
+          "rows": 16699
+        }
+      ]
+    },
+    {
+      "name": "amount",
+      "type": "DECIMAL(14,2)",
+      "null_percent": 0.0,
+      "approx_distinct": 28475,
+      "min": "-580000.00",
+      "max": "30033271.32",
+      "top_values": [
+        {
+          "value": "10000.00",
+          "rows": 542
+        },
+        {
+          "value": "5000.00",
+          "rows": 523
+        },
+        {
+          "value": "2500.00",
+          "rows": 441
+        },
+        {
+          "value": "50000.00",
+          "rows": 384
+        },
+        {
+          "value": "1000.00",
+          "rows": 363
+        }
+      ]
+    },
+    {
+      "name": "expenditure_date",
+      "type": "DATE",
+      "null_percent": 35.09,
+      "approx_distinct": 558,
+      "min": "2023-01-02",
+      "max": "2024-12-30",
+      "top_values": [
+        {
+          "value": "2024-09-05",
+          "rows": 1530
+        },
+        {
+          "value": "2024-10-09",
+          "rows": 1007
+        },
+        {
+          "value": "2024-10-28",
+          "rows": 960
+        },
+        {
+          "value": "2024-10-15",
+          "rows": 833
+        },
+        {
+          "value": "2024-10-23",
+          "rows": 817
+        }
+      ]
+    },
+    {
+      "name": "dissemination_date",
+      "type": "DATE",
+      "null_percent": 15.98,
+      "approx_distinct": 654,
+      "min": "2004-10-17",
+      "max": "2042-11-01",
+      "top_values": [
+        {
+          "value": "2024-10-22",
+          "rows": 1230
+        },
+        {
+          "value": "2024-10-29",
+          "rows": 1134
+        },
+        {
+          "value": "2024-10-15",
+          "rows": 1073
+        },
+        {
+          "value": "2024-10-23",
+          "rows": 1040
+        },
+        {
+          "value": "2024-10-01",
+          "rows": 1014
+        }
+      ]
+    },
+    {
+      "name": "filing_received_date",
+      "type": "DATE",
+      "null_percent": 0.0,
+      "approx_distinct": 647,
+      "min": "2022-09-25",
+      "max": "2026-04-29",
+      "top_values": [
+        {
+          "value": "2025-04-14",
+          "rows": 1766
+        },
+        {
+          "value": "2024-10-24",
+          "rows": 1681
+        },
+        {
+          "value": "2024-10-23",
+          "rows": 1495
+        },
+        {
+          "value": "2024-10-30",
+          "rows": 1352
+        },
+        {
+          "value": "2024-10-18",
+          "rows": 1306
+        }
+      ]
+    },
+    {
+      "name": "purpose",
+      "type": "VARCHAR",
+      "null_percent": 0.02,
+      "approx_distinct": 5427,
+      "min": "$3023.81 Canvasser salaries and benefits for 10/1/24 - 10/20/24",
+      "max": "website communication/ad",
+      "top_values": [
+        {
+          "value": "Payroll",
+          "rows": 1740
+        },
+        {
+          "value": "MEDIA PRODUCTION",
+          "rows": 1268
+        },
+        {
+          "value": "DIGITAL ADS",
+          "rows": 1246
+        },
+        {
+          "value": "CAGING AND DATABASE SERVICES(ESTIMATE)",
+          "rows": 1138
+        },
+        {
+          "value": "PHONEBANK IT/TECH SUPPORT(ESTIMATE)",
+          "rows": 1136
+        }
+      ]
+    },
+    {
+      "name": "payee_name",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 5577,
+      "min": "(DELETING AMENDMENT INADVERTENTLY FILED AS NEW REPORT)",
+      "max": "point1",
+      "top_values": [
+        {
+          "value": "STANDARD DATA SERVICES LLC",
+          "rows": 1138
+        },
+        {
+          "value": "WIRED4DATA",
+          "rows": 1136
+        },
+        {
+          "value": "LAV SERVICES LLC",
+          "rows": 1136
+        },
+        {
+          "value": "CLOUD DATA SERVICES",
+          "rows": 1084
+        },
+        {
+          "value": "Google",
+          "rows": 901
+        }
+      ]
+    },
+    {
+      "name": "file_num",
+      "type": "BIGINT",
+      "null_percent": 0.0,
+      "approx_distinct": 10797,
+      "min": "1632410",
+      "max": "1971678",
+      "top_values": [
+        {
+          "value": "1886059",
+          "rows": 1248
+        },
+        {
+          "value": "1886058",
+          "rows": 462
+        },
+        {
+          "value": "1847323",
+          "rows": 455
+        },
+        {
+          "value": "1793844",
+          "rows": 438
+        },
+        {
+          "value": "1841436",
+          "rows": 328
+        }
+      ]
+    },
+    {
+      "name": "transaction_id",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 48391,
+      "min": "002",
+      "max": "X99999",
+      "top_values": [
+        {
+          "value": "SE.1",
+          "rows": 665
+        },
+        {
+          "value": "SE.2",
+          "rows": 398
+        },
+        {
+          "value": "F57.000001",
+          "rows": 296
+        },
+        {
+          "value": "SE.3",
+          "rows": 222
+        },
+        {
+          "value": "F57.000002",
+          "rows": 191
+        }
+      ]
+    },
+    {
+      "name": "amendment_indicator",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 5,
+      "min": "A1",
+      "max": "N",
+      "top_values": [
+        {
+          "value": "N",
+          "rows": 51313
+        },
+        {
+          "value": "A1",
+          "rows": 7336
+        },
+        {
+          "value": "A2",
+          "rows": 2702
+        },
+        {
+          "value": "A3",
+          "rows": 53
+        },
+        {
+          "value": "A4",
+          "rows": 12
+        }
+      ]
+    },
+    {
+      "name": "image_number",
+      "type": "VARCHAR",
+      "null_percent": 0.0,
+      "approx_distinct": 33267,
+      "min": "202209259531992299",
+      "max": "202604299866728208",
+      "top_values": [
+        {
+          "value": "202410229710102341",
+          "rows": 3
+        },
+        {
+          "value": "202410259719605594",
+          "rows": 3
+        },
+        {
+          "value": "202410299719840976",
+          "rows": 3
+        },
+        {
+          "value": "202410279719661961",
+          "rows": 3
+        },
+        {
+          "value": "202410299719840969",
+          "rows": 3
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+models:
+  - name: stg_fec__candidates
+    description: Typed copy of the FEC candidate master file. One row per raw row.
+    columns:
+      - name: candidate_id
+        data_tests: [unique, not_null]
+      - name: office_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["H", "S", "P"]
+              config:
+                severity: warn
+      - name: incumbent_challenger_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["C", "I", "O"]
+              config:
+                severity: warn
+
+  - name: stg_fec__committees
+    description: Typed copy of the FEC committee master file. One row per raw row.
+    columns:
+      - name: committee_id
+        data_tests: [unique, not_null]
+      - name: committee_type_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["C", "D", "E", "H", "I", "N", "O", "P", "Q", "S", "U", "V", "W", "X", "Y", "Z"]
+              config:
+                severity: warn
+      - name: designation_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["A", "B", "D", "J", "P", "U"]
+              config:
+                severity: warn

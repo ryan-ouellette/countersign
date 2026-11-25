@@ -1,0 +1,14 @@
+models:
+  - name: time_spine_daily
+    description: One row per day from 2009-01-01 to 2030-12-31. Required by MetricFlow.
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        granularity: day
+        data_tests: [unique, not_null]
+
+  - name: audit_ie_reconciliation
+    description: >
+      One-row reconciliation from the raw FEC file to the fact table: rows and dollars removed
+      by the amendment rule, rows and dollars removed by reviewed exclusions, and what is kept.

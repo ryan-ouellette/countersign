@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Data (re-downloadable from FEC; keep the load log for provenance)
+data/*.duckdb
+data/*.duckdb.wal
+data/raw/*.csv
+data/raw/*.part
+data/raw/*.zip
+data/raw/*.txt
+!data/raw/.gitkeep
+
+# dbt
+fec_semantic/target/
+fec_semantic/dbt_packages/
+fec_semantic/logs/
+logs/
+
+# Secrets (model API key goes in .env in build step 4)
+.env
+
+# dbt local user id
+fec_semantic/.user.yml
