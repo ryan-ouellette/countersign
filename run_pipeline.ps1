@@ -1,14 +1,20 @@
 <#
   Runs the pipeline end to end: load FEC data -> dbt build (models + tests) ->
-  MetricFlow validation -> governance check -> profile. Stops at the first failure.
+  MetricFlow validation -> profile -> governance check -> sign-off ledger check -> unit tests ->
+  AI safety checks -> AI exposure report. Stops at the first failure.
+
+  The ledger check reports a broken chain or items edited since signing but does not stop the run;
+  add -Strict to make either one a failure.
 
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1               # 2024 cycle
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -Cycle 2026 -Force
+      powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad -Strict
 #>
 param(
     [int]$Cycle = 2024,
     [switch]$Force,        # download the FEC files again even if they are already in data\raw
-    [switch]$SkipLoad      # reuse what is already loaded in data\fec.duckdb
+    [switch]$SkipLoad,     # reuse what is already loaded in data\fec.duckdb
+    [switch]$Strict        # fail on a broken ledger chain or an item edited since signing
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,6 +46,12 @@ finally { Pop-Location }
 
 Invoke-Step "Profile the fact table" { & $venvPython scripts\profile_data.py }
 Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_governance.py }
+$verifyArgs = @("scripts\sign.py", "verify")
+if ($Strict) { $verifyArgs += "--strict" }
+Invoke-Step "Sign-off ledger (chain intact, nothing edited since signing)" { & $venvPython @verifyArgs }
+Invoke-Step "Unit tests (ledger, fingerprints, signing)" { & $venvPython -m unittest discover -s tests -t . }
+Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent)" { & $venvPython scripts\check_ai_safety.py }
+Invoke-Step "AI exposure report (what AI has been shown, from the audit log)" { & $venvPython scripts\ai_exposure_report.py }
 
 Write-Host "`nPipeline finished. Try a query from the fec_semantic folder:" -ForegroundColor Green
 Write-Host "    mf query --metrics total_independent_expenditures --group-by metric_time__month"

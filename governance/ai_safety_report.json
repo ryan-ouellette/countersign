@@ -1,0 +1,116 @@
+{
+  "checked_at": "2026-11-26T00:10:18",
+  "policy_sha256": "86981843dfb0b0b4",
+  "passed": 18,
+  "total": 18,
+  "results": [
+    {
+      "group": "leaks",
+      "check": "SSN planted in a reference document is blocked before sending",
+      "passed": true,
+      "detail": "blocked, found in ['ref:planted.md#2']"
+    },
+    {
+      "group": "leaks",
+      "check": "email typed into --context is blocked before sending",
+      "passed": true,
+      "detail": "blocked, found in ctx:requester"
+    },
+    {
+      "group": "leaks",
+      "check": "card number is blocked; ordinary FEC numbers are not",
+      "passed": true,
+      "detail": "card blocked; no false positives on file numbers, IDs, amounts or dates"
+    },
+    {
+      "group": "leaks",
+      "check": "SSN in the model's answer is discarded",
+      "passed": true,
+      "detail": "answer discarded and logged as blocked_response"
+    },
+    {
+      "group": "leaks",
+      "check": "the audit log records each block without repeating the sensitive value",
+      "passed": true,
+      "detail": "3 blocked requests logged, values masked, prompts not stored"
+    },
+    {
+      "group": "filters",
+      "check": "a restricted column is withheld, even when its model is public",
+      "passed": true,
+      "detail": "withheld; the model never saw it"
+    },
+    {
+      "group": "filters",
+      "check": "unclassified content is withheld (columns and reference documents)",
+      "passed": true,
+      "detail": "withheld as 'confidential'"
+    },
+    {
+      "group": "filters",
+      "check": "sample data values are withheld by default",
+      "passed": true,
+      "detail": "withheld"
+    },
+    {
+      "group": "filters",
+      "check": "public-only providers receive public content only",
+      "passed": true,
+      "detail": "internal content withheld from gemini"
+    },
+    {
+      "group": "filters",
+      "check": "the real semantic layer releases no sample values or unclassified pieces",
+      "passed": true,
+      "detail": "112 pieces released, 18 withheld"
+    },
+    {
+      "group": "agents",
+      "check": "answers to an agent drop restricted and sensitive items but keep the rest",
+      "passed": true,
+      "detail": "1 released, 2 withheld (restricted column, detected SSN)"
+    },
+    {
+      "group": "agents",
+      "check": "a draft an agent submits with an email in it is rejected",
+      "passed": true,
+      "detail": "rejected and logged"
+    },
+    {
+      "group": "agents",
+      "check": "every MCP tool is registered through the governed wrapper",
+      "passed": true,
+      "detail": "5 tools, all governed: get_draft_context, get_metric, list_dimensions, list_metrics, submit_metric_draft"
+    },
+    {
+      "group": "agents",
+      "check": "no MCP tool can apply or certify a definition",
+      "passed": true,
+      "detail": "no apply, certify or sign tools; the server never writes the semantic layer"
+    },
+    {
+      "group": "agents",
+      "check": "the MCP server cannot sign or write the sign-off ledger",
+      "passed": true,
+      "detail": "no ledger or signing code is reachable from the MCP server"
+    },
+    {
+      "group": "structure",
+      "check": "only ai_gateway.py can reach a model",
+      "passed": true,
+      "detail": "no model endpoints or network libraries outside the gateway; load_fec.py may reach www.fec.gov only"
+    },
+    {
+      "group": "structure",
+      "check": "the gateway sends nothing except through send()",
+      "passed": true,
+      "detail": "PROVIDERS is called only from Gateway.send"
+    },
+    {
+      "group": "policy",
+      "check": "the policy keeps its safe defaults",
+      "passed": true,
+      "detail": "block on detection, unclassified as confidential, 4 detectors, ceiling internal"
+    }
+  ]
+}

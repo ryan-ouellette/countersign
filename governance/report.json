@@ -1,9 +1,16 @@
 {
-  "checked_at": "2026-11-24T23:04:22",
+  "checked_at": "2026-11-26T00:09:51",
+  "signatures_from": "governance/signoffs.jsonl",
   "models": [
     {
       "model": "dim_candidates",
       "certified": true,
+      "ledger_status": "signed",
+      "unsigned_parts": [
+        "entitie:dim_candidates.candidate (unsigned)"
+      ],
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "dimensions": 9,
       "entities": 1,
@@ -13,6 +20,12 @@
     {
       "model": "dim_committees",
       "certified": true,
+      "ledger_status": "signed",
+      "unsigned_parts": [
+        "entitie:dim_committees.committee (unsigned)"
+      ],
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "dimensions": 9,
       "entities": 1,
@@ -22,6 +35,14 @@
     {
       "model": "fct_independent_expenditures",
       "certified": true,
+      "ledger_status": "signed",
+      "unsigned_parts": [
+        "entitie:fct_independent_expenditures.independent_expenditure (unsigned)",
+        "entitie:fct_independent_expenditures.committee (unsigned)",
+        "entitie:fct_independent_expenditures.candidate (unsigned)"
+      ],
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "dimensions": 8,
       "entities": 3,
@@ -33,6 +54,9 @@
     {
       "metric": "candidates_targeted",
       "certified": true,
+      "ledger_status": "signed",
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "depends_on_models": [
         "fct_independent_expenditures"
@@ -45,6 +69,9 @@
     {
       "metric": "independent_expenditures_opposing",
       "certified": true,
+      "ledger_status": "signed",
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "depends_on_models": [
         "fct_independent_expenditures"
@@ -57,6 +84,9 @@
     {
       "metric": "share_of_spending_opposing",
       "certified": true,
+      "ledger_status": "signed",
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "depends_on_models": [
         "fct_independent_expenditures"
@@ -69,6 +99,9 @@
     {
       "metric": "super_pac_independent_expenditures",
       "certified": true,
+      "ledger_status": "signed",
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "depends_on_models": [
         "dim_committees",
@@ -82,6 +115,9 @@
     {
       "metric": "total_independent_expenditures",
       "certified": true,
+      "ledger_status": "signed",
+      "yaml_certified": true,
+      "ledger_note": null,
       "drafted_by": "claude",
       "depends_on_models": [
         "fct_independent_expenditures"

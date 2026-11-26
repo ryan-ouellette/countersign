@@ -10,6 +10,11 @@
 #   grain: Kimball dimensional modeling (declare the grain before anything else)
 #   source and lineage fields: so every number can be traced to the public file it came from
 #   certification fields: Countersign's own rule, "If it isn't signed, it doesn't count."
+#   evidence: traceability, so an AI-drafted definition shows what existing documentation it rests on
+
+# version: raise this whenever a rule changes. Sign-offs made under a lower version show as
+# "signed under an older rubric" until they are signed again (scripts/sign.py).
+version: 1
 
 models:
   rules:
@@ -24,7 +29,7 @@ models:
       min_length: 20
     meta.drafted_by:
       required: true
-      allowed: [human, claude]
+      allowed: [human, claude, gemini, ollama, agent]   # who drafted: a person, an AI provider, or an agent via MCP
     meta.source_data:
       required: true
     meta.source_url:
@@ -61,7 +66,7 @@ metrics:
       not_allowed: [CHANGE-ME]
     meta.drafted_by:
       required: true
-      allowed: [human, claude]
+      allowed: [human, claude, gemini, ollama, agent]   # who drafted: a person, an AI provider, or an agent via MCP
     meta.source_model:
       required: true
       must_be_dbt_model: true
@@ -73,6 +78,10 @@ metrics:
       required: true
       min_items: 1
       must_exist_in_project: true   # every listed test must be a real dbt test
+    meta.evidence:
+      required: true
+      min_items: 1
+      required_when_present: meta.drafted_model   # drafts made by scripts/draft_metric.py must show their sources
   when_certified:
     meta.certified_by:
       required: true

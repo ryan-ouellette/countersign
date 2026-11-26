@@ -16,6 +16,10 @@ vars:
 
 models:
   fec_semantic:
+    # Sensitivity for the AI gateway (governance/ai_policy.yml). Everything in this project is public FEC
+    # data. Override per model or per column with config: {meta: {sensitivity: ...}}.
+    +meta:
+      sensitivity: public
     staging:
       +materialized: view
     intermediate:
@@ -27,6 +31,8 @@ models:
 
 seeds:
   fec_semantic:
+    +meta:
+      sensitivity: public
     committee_interest_groups:
       +column_types:
         committee_id: varchar

@@ -23,3 +23,11 @@ logs/
 
 # dbt local user id
 fec_semantic/.user.yml
+
+# AI drafts awaiting review (the attempt log in governance/draft_log.jsonl is kept)
+drafts/
+*.yml.bak
+
+# AI gateway audit log: holds the full text of every request, so it stays on this machine.
+# Share governance/ai_exposure_report.md (a summary of it) instead.
+governance/ai_gateway_log.jsonl

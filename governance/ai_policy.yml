@@ -1,0 +1,70 @@
+# AI policy: what may leave this machine for an AI model, enforced by scripts/ai_gateway.py.
+# Every request to any model, and every answer from Countersign's MCP server, passes through the
+# gateway, which applies these rules in order and blocks anything that breaks them.
+#
+# Sensitivity levels, lowest to highest: public < internal < confidential < restricted
+# Set a column's or model's level in dbt with meta: {sensitivity: <level>} (columns override models),
+# a source's level in its YAML, and a reference document's level with a first line "Sensitivity: <level>".
+
+# 1. Allow-list: the only kinds of content the gateway will send. Anything else is refused.
+allowed_kinds:
+  - instruction      # Countersign's own fixed instructions to the model
+  - request          # what the person asked for
+  - definition       # metric and model definitions (YAML), dimension names
+  - description      # descriptions of columns, models and sources
+  - evidence         # cited passages: dbt docs, database comments, reference documents, MCP sources
+  - test_name        # names of data tests (never their failing rows)
+  - status           # Countersign's own results: check outcomes, file saved, governance status
+  # - sample_values  # actual data values; leave commented out unless your organization approves it
+
+# 2. Classification filter: the highest sensitivity that may be sent.
+max_sensitivity_sent: internal
+
+# Content with no classification is treated as this level. Safe default: confidential (withheld).
+unclassified_as: confidential
+
+# Sample data values (if allowed above) are sent only for columns at these levels.
+sample_values_allowed_for: [public]
+
+# Providers that may only receive public content, for example free tiers that may train on prompts.
+public_only_providers: [gemini]
+
+# Per-audience ceilings, which override the two settings above. mcp_agent is any AI agent that calls
+# Countersign's MCP server (Claude Desktop, Copilot, ...): everything those tools return passes through here.
+audience_ceilings:
+  mcp_agent: internal
+
+# What the person types (a request, --context) is treated as this level. Detectors still scan it.
+# Set to internal to keep typed requests away from public-only providers.
+user_input_as: public
+
+# 3. Detectors: patterns that block the request if found anywhere in the outgoing text or the
+#    model's answer. Add your organization's own identifiers (record numbers, account formats).
+detectors:
+  ssn: '\b\d{3}-\d{2}-\d{4}\b'
+  email: '\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b'
+  phone: '(?<![\w-])(?:\+?1[-. ]?)?\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?![\w-])'
+  card_number: luhn            # 13-19 digit numbers that pass the card checksum
+  # medical_record_number: '\bMRN[:# ]*\d{6,10}\b'
+  # account_number: '\bACCT[- ]?\d{8,12}\b'
+
+# Patterns that look sensitive but are known to be safe here (checked before blocking).
+detector_exceptions:
+  - '@users\.noreply\.github\.com'
+
+# 4. What happens on a detection. Only "block" is supported: silently removing text could hide a
+#    classification mistake that needs fixing. For a request to a model the whole request is blocked;
+#    for an answer to an MCP agent the affected item is withheld and the agent is told why.
+on_detection: block
+
+# 5. Audit log of every request: what kinds of content were sent, to which model, and what was withheld.
+audit_log: governance/ai_gateway_log.jsonl
+log_full_prompt: true          # the full outgoing text, kept on this machine for auditors
+
+# MCP sources (connector coming next): each approved server, the read-only tools Countersign may call,
+# and the sensitivity assumed for what it returns. Results are treated as data, never as instructions.
+mcp_sources: {}
+#   catalog:
+#     command: ["python", "-m", "your_catalog_mcp_server"]
+#     allowed_tools: [get_table_documentation, search_glossary]
+#     sensitivity: internal

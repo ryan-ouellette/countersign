@@ -12,15 +12,21 @@ expenditures for the 2024 election cycle.
 **How it works**
 
 1. Profile the data (`scripts/profile_data.py`)
-2. AI drafts entities, dimensions, metrics and descriptions in dbt / MetricFlow YAML *(build step 4)*
+2. AI drafts metrics in dbt / MetricFlow YAML, citing what is already defined (`scripts/draft_metric.py`)
 3. A person reviews and certifies each model and metric
 4. Automated governance checks enforce the rubric (`scripts/check_governance.py`)
 5. AI answers questions only through certified metrics, never inventing numbers *(step 5)*
 6. Evaluation against questions with known answers *(step 5)*
 
+Every exchange with AI, whether Countersign asks a model or an agent asks Countersign over MCP,
+passes through one gateway that withholds anything the AI policy does not allow, blocks
+sensitive-looking content, and logs what was shared (`scripts/ai_gateway.py`).
+
 ## Ground rules
 
-- Public data only. Countersign reads data definitions (metadata); numbers come only from queries.
+- Public data only in this reference implementation.
+- AI sees only what `governance/ai_policy.yml` allows: definitions, descriptions, cited evidence and test
+  names, at or below each audience's sensitivity ceiling. Data values are withheld by default.
 - Numbers always come from queries against the semantic layer, never from the AI.
 - A metric is usable by the AI only when the metric and every model it depends on are certified
   and pass the rubric.
@@ -81,8 +87,16 @@ countersign/
 ├── scripts/
 │   ├── load_fec.py                 Download + load one cycle as-is; logs file hash and row count
 │   ├── profile_data.py             Column profile JSON (input for the AI drafter)
-│   └── check_governance.py         Rubric as code for models, dimensions, entities and metrics
-├── governance/rubric.yml           The rules, with the source of each
+│   ├── check_governance.py         Rubric as code for models, dimensions, entities and metrics
+│   ├── draft_metric.py             AI drafts a metric; Countersign checks it and keeps it uncertified
+│   ├── ai_gateway.py               The only way content reaches AI: policy filter, detectors, audit log
+│   ├── mcp_server.py               Countersign as an MCP server for Claude Desktop, Copilot and others
+│   ├── check_ai_safety.py          Leak tests: planted sensitive data must never get through
+│   └── ai_exposure_report.py       Summary of what AI has been shown, for reviewers
+├── reference/                      Documents that already define the data; cited by AI drafts
+├── governance/
+│   ├── rubric.yml                  The rules, with the source of each
+│   └── ai_policy.yml               What may reach AI, at what sensitivity, and what blocks a request
 ├── profiles/                       Output of profile_data.py
 ├── data/                           DuckDB file and raw downloads (git-ignored)
 └── fec_semantic/                   dbt project
@@ -106,7 +120,7 @@ Every governed model (one with a semantic model) and every metric carries a bloc
 | Field | Meaning |
 |---|---|
 | `owner` | Who answers for the definition. Ships as `CHANGE-ME`, which fails the rubric until replaced |
-| `drafted_by` | `human` or `claude`, so AI drafts stay visible |
+| `drafted_by` | `human`, the AI provider (`claude`, `gemini`, `ollama`) or `agent` (via MCP), so AI drafts stay visible |
 | `certified`, `certified_by`, `certified_on` | The sign-off. Certifying a model covers its dimensions and entities |
 | `grain` (models) | What one row means, stated plainly |
 | `source_model`, `source_data`, `source_url` | Lineage back to the public FEC file |
@@ -125,6 +139,115 @@ python scripts/check_governance.py --certified-only
 
 Everything ships **uncertified** and drafted by Claude. Replace `CHANGE-ME` with your handle,
 review each model and metric, and sign the ones you can stand behind.
+
+## Drafting new metrics with AI (step 4)
+
+`scripts/draft_metric.py` asks an AI model to draft a metric in exactly the governed format, using the
+certified metrics as examples, the real columns and dimensions, the existing tests and the rubric. The
+AI only drafts: Countersign sets every governance field itself (owner, `drafted_by`, `drafted_model`,
+`certified: false`), checks the draft against the layer before writing anything, and never certifies.
+
+```powershell
+python scripts/draft_metric.py draft "spending supporting candidates"    # writes drafts/<name>.yml
+python scripts/draft_metric.py apply drafts/independent_expenditures_supporting.yml
+python scripts/draft_metric.py models                                    # Gemini models your key can use
+```
+
+**Traceability.** Before drafting, the script gathers what is already defined and gives each piece an ID:
+descriptions in the dbt project (`dbt:`), column comments stored in the database (`db:`), passages from
+documents in `reference/` (`ref:`), and context from the person asking (`ctx:`, via `--context`). The AI
+must cite those IDs for each part of its draft and list any place where the sources disagree. Citations
+to IDs that were not supplied are rejected, and Countersign copies the cited text into the draft itself,
+so the reviewer sees exactly what each part rests on. Conflicts are shown to the owner, never resolved
+by the AI. The rubric requires evidence on every metric drafted this way.
+
+```powershell
+python scripts/draft_metric.py draft "spending supporting candidates" --context "Count by expenditure date"
+```
+
+The model is a setting, so any organization can use the AI it has already approved. Copy
+`.env.example` to `.env` and choose a provider:
+
+| Provider | Cost | Notes |
+|---|---|---|
+| `gemini` (default) | Free tier | Key from aistudio.google.com. Rate limited, and free-tier prompts may be used by Google, so send only public data |
+| `ollama` | Free, runs locally | Slower and less precise on modest hardware; nothing leaves your machine |
+| `claude` | Paid API | Key from the Claude Console |
+
+Every attempt, passing or failing, is logged to `governance/draft_log.jsonl` with the request, the model,
+the check results and the raw answer. That log is the start of an evaluation set: how often does each
+model's first draft pass the checks, and how often does it survive human review?
+
+Before each request the script prints what the gateway is releasing and withholding, for example:
+
+```
+Gateway: releasing 112 pieces of content to gemini; withholding 18.
+  withheld 18 (kind 'sample_values' is not on the allow-list): profile:fct_independent_expenditures.ie_id, ...
+```
+
+## Keeping sensitive data away from AI (the gateway)
+
+`scripts/ai_gateway.py` is the only code that can reach an AI model, and every answer Countersign's MCP
+server gives an agent goes through it too. The rules live in `governance/ai_policy.yml`:
+
+1. **Allow-list.** Only these kinds of content may be shared: instructions, the request, definitions,
+   descriptions, cited evidence, test names and Countersign's status messages. Sample data values are
+   off unless your organization turns them on.
+2. **Sensitivity ceiling.** Each piece carries the sensitivity of where it came from: a column's
+   `meta.sensitivity` overrides its model's, a source's applies to its tables, and a reference document
+   declares its own with a line `Sensitivity: public`. Anything unclassified is treated as confidential.
+   Each audience has a ceiling: `internal` by default, `public` for providers whose free tier may train
+   on prompts (Gemini here).
+3. **Detectors.** SSN, email, phone and card-number patterns (add your own) block the request if found
+   anywhere, and discard a model's answer if found there. Nothing is silently redacted, because a match
+   usually means something was classified wrong.
+4. **Audit log.** Every request and answer is logged to `governance/ai_gateway_log.jsonl` with what was
+   sent by kind, sensitivity and source, what was withheld and why, and a fingerprint of the full text.
+   The log stays on your machine (it is git-ignored).
+
+All the FEC models, seeds, sources and reference documents are classified `public` in this project
+(`dbt_project.yml`, `models/staging/_sources.yml`, `reference/*.md`).
+
+**Proving it.** `scripts/check_ai_safety.py` plants fake sensitive values (an SSN in a reference document,
+an email in a request, a restricted column, a card number, an SSN in a model's answer, a sensitive draft
+from an agent) and checks each is blocked or withheld before anything leaves the machine. It also checks
+the code itself: no script except the gateway can reach a model, and every MCP tool is wrapped by the
+gateway. `scripts/ai_exposure_report.py` turns the audit log into `governance/ai_exposure_report.md`: who
+received content, the highest sensitivity each audience was ever shown against its ceiling, how many
+sample values were shared (zero by default), and every block. Both run at the end of the pipeline.
+
+## Use Countersign from Claude Desktop or another MCP client
+
+`scripts/mcp_server.py` makes Countersign an MCP server, so an agent you already use can read the
+governed definitions and draft new metrics, with no API key and no extra cost beyond your existing plan.
+
+| Tool | What it does |
+|---|---|
+| `list_metrics` | Every metric with its owner and whether it is certified and usable for answers |
+| `get_metric` | One metric's full definition, limitations, evidence and sign-off |
+| `list_dimensions` | What metrics can be sliced or filtered by |
+| `get_draft_context` | Examples, columns, tests, rubric and citable evidence for a new metric |
+| `submit_metric_draft` | Checks the agent's draft, sets the governance fields and saves it uncertified to `drafts/` |
+
+There is deliberately no tool to apply or certify anything. You review the draft and run
+`python scripts/draft_metric.py apply drafts/<name>.yml`, then sign it.
+
+To connect Claude Desktop on Windows, open `%APPDATA%\Claude\claude_desktop_config.json` (in Claude
+Desktop: Settings, Developer, Edit Config), add the server, save, and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "countersign": {
+      "command": "C:\\Development\\Countersign\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\Development\\Countersign\\scripts\\mcp_server.py"]
+    }
+  }
+}
+```
+
+Then ask, for example: *"Using Countersign, which metrics are certified? Then draft a metric for spending
+supporting candidates and submit it."*
 
 ## Data notes
 
@@ -153,8 +276,8 @@ review each model and metric, and sign the ones you can stand behind.
 - [x] 1. Toolkit set up
 - [x] 2. One cycle loaded: independent expenditures, candidates and committees
 - [x] 3. Gold-standard metrics written and reconciled (re-certify after setting your handle)
-- [ ] 4. AI step drafts new metrics and dimension descriptions in the same format (`drafted_by: claude`)
-- [ ] 5. Question answering through certified metrics only, then evaluation against known answers
+- [ ] 4. AI drafting: metric drafts with traceability, the AI gateway with leak tests, and the MCP server built; next, dimension descriptions and MCP connectors to source systems and catalogs
+- [ ] 5. Question answering through certified metrics only, with refused questions logged as the backlog of what to certify next; then evaluation against known answers
 - [ ] 6. Second format: check a Power BI semantic model (PBIP/TMDL files) against the same rubric
 
 dbt 1.12 also writes `fec_semantic/target/osi_document.json`, an export in the Open Semantic
@@ -173,3 +296,10 @@ It is a candidate for the common format that lets one rubric check several tools
   staging model before trusting any metric.
 - **dbt reports a duplicate resource after you edit YAML**: partial parsing is turned off in
   `dbt_project.yml` to prevent this. If it still appears, the name really is duplicated.
+- **Countersign does not appear in Claude Desktop**: check the paths in `claude_desktop_config.json` use
+  double backslashes, run the `command` and `args` yourself in PowerShell to see any error, and fully quit
+  Claude Desktop from the system tray before reopening it. The server needs `fec_semantic\target\manifest.json`
+  (run the pipeline once first).
+- **The gateway withholds something you expected to be shared**: the drafting output and the audit log give
+  the reason. Usually the content is unclassified; add `meta: {sensitivity: ...}` to the model or column,
+  or a `Sensitivity:` line to the reference document.

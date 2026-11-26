@@ -1,0 +1,380 @@
+"""The AI gateway: the only way anything in Countersign reaches an AI model.
+
+Every request is assembled from labelled pieces of content (Item), and the gateway applies
+governance/ai_policy.yml before anything leaves this machine:
+
+    1. Allow-list       only approved kinds of content (definitions, descriptions, evidence...)
+    2. Classification   nothing above the allowed sensitivity; unclassified counts as confidential
+    3. Detectors        patterns such as SSNs, emails, phone and card numbers block the request
+    4. Block or pass    detections stop the request and say where the text came from
+    5. Audit log        every request and every refusal is written to the audit log
+
+The model's answer is checked by the same detectors on the way back. Model connections live only
+in this file; scripts/check_ai_safety.py fails if any other file tries to reach a model directly.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import yaml
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_POLICY = PROJECT_ROOT / "governance" / "ai_policy.yml"
+LEVELS = ["public", "internal", "confidential", "restricted"]
+
+
+@dataclass
+class Item:
+    """One piece of content that may be sent to a model."""
+    kind: str                    # one of the policy's allowed_kinds (or something the policy refuses)
+    text: str
+    source: str                  # where it came from, e.g. dbt:fct_x.amount, ref:file.md#3, mcp:catalog/...
+    sensitivity: str | None      # public, internal, confidential, restricted, or None when unclassified
+    label: str = ""              # section heading used when the prompt is assembled
+
+
+class GatewayBlocked(Exception):
+    def __init__(self, message: str, findings: list[dict]):
+        super().__init__(message)
+        self.findings = findings
+
+
+# ---------------------------------------------------------------- classification helpers
+
+def _meta(obj: dict) -> dict:
+    return {**(obj.get("meta") or {}), **((obj.get("config") or {}).get("meta") or {})}
+
+
+def sensitivity_of(node: dict | None, column: dict | None = None) -> str | None:
+    """Column level overrides model or source level. Returns None when nothing is classified."""
+    for obj in (column, node):
+        if obj:
+            level = _meta(obj).get("sensitivity")
+            if level:
+                return str(level).lower()
+    if node and node.get("resource_type") == "source":
+        level = (node.get("source_meta") or {}).get("sensitivity")
+        if level:
+            return str(level).lower()
+    return None
+
+
+def sensitivity_of_document(text: str) -> str | None:
+    """Reference documents declare their level on a line like 'Sensitivity: public' near the top."""
+    for line in text.splitlines()[:10]:
+        match = re.match(r"\s*sensitivity\s*:\s*([a-z]+)", line, re.IGNORECASE)
+        if match:
+            return match.group(1).lower()
+    return None
+
+
+# ---------------------------------------------------------------- detectors
+
+def _luhn_ok(digits: str) -> bool:
+    total, parity = 0, len(digits) % 2
+    for i, ch in enumerate(digits):
+        d = int(ch)
+        if i % 2 == parity:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return total % 10 == 0
+
+
+def _mask(value: str) -> str:
+    keep = value[-2:]
+    return re.sub(r"[A-Za-z0-9]", "*", value[:-2]) + keep
+
+
+# ---------------------------------------------------------------- the gateway
+
+class Gateway:
+    def __init__(self, policy_path: Path = DEFAULT_POLICY, env: dict | None = None,
+                 responder: Callable[[str, str, str], str] | None = None):
+        self.policy = yaml.safe_load(Path(policy_path).read_text(encoding="utf-8"))
+        self.env = env if env is not None else load_env()
+        self.responder = responder          # tests only: replaces the network call
+        self.log_path = PROJECT_ROOT / self.policy.get("audit_log", "governance/ai_gateway_log.jsonl")
+
+    # ---- policy checks
+    def _level(self, sensitivity: str | None) -> str:
+        level = (sensitivity or self.policy.get("unclassified_as", "confidential")).lower()
+        return level if level in LEVELS else "restricted"
+
+    def _ceiling(self, audience: str) -> str:
+        """Highest sensitivity that may reach this audience (a model provider or an MCP agent)."""
+        per_audience = self.policy.get("audience_ceilings") or {}
+        if audience in per_audience:
+            return per_audience[audience]
+        if audience in (self.policy.get("public_only_providers") or []):
+            return "public"
+        return self.policy.get("max_sensitivity_sent", "internal")
+
+    def prepare(self, provider: str, items: list[Item]) -> tuple[list[Item], list[dict]]:
+        allowed = set(self.policy.get("allowed_kinds") or [])
+        ceiling = LEVELS.index(self._ceiling(provider))
+        sample_ok = set(self.policy.get("sample_values_allowed_for") or [])
+        sent, withheld = [], []
+        for item in items:
+            level = self._level(item.sensitivity)
+            reason = None
+            if item.kind not in allowed:
+                reason = f"kind '{item.kind}' is not on the allow-list"
+            elif LEVELS.index(level) > ceiling:
+                reason = (f"sensitivity '{level}'" + (" (unclassified)" if not item.sensitivity else "")
+                          + f" is above what may be sent to {provider} ('{LEVELS[ceiling]}')")
+            elif item.kind == "sample_values" and level not in sample_ok:
+                reason = f"sample values are not allowed for '{level}' columns"
+            if reason:
+                withheld.append({"source": item.source, "kind": item.kind, "sensitivity": level, "reason": reason})
+            else:
+                sent.append(item)
+        return sent, withheld
+
+    def detect(self, text: str) -> list[dict]:
+        exceptions = [re.compile(p) for p in (self.policy.get("detector_exceptions") or [])]
+        findings = []
+        for name, pattern in (self.policy.get("detectors") or {}).items():
+            if pattern == "luhn":
+                # not part of a longer number or a decimal, but a sentence may end right after it
+                for m in re.finditer(r"(?<!\w)(?<!\d[.,])(?:\d[ -]?){12,18}\d(?!\w|[.,]\d)", text):
+                    digits = re.sub(r"\D", "", m.group())
+                    if 13 <= len(digits) <= 19 and _luhn_ok(digits):
+                        findings.append({"detector": name, "match": _mask(m.group()), "start": m.start(), "end": m.end()})
+                continue
+            for m in re.finditer(pattern, text):
+                context = text[max(0, m.start() - 40): m.end() + 40]
+                if any(e.search(context) for e in exceptions):
+                    continue
+                findings.append({"detector": name, "match": _mask(m.group()), "start": m.start(), "end": m.end()})
+        return findings
+
+    @staticmethod
+    def assemble(items: list[Item]) -> str:
+        parts, current = [], None
+        for item in items:
+            if item.label and item.label != current:
+                parts.append(f"\n## {item.label}")
+                current = item.label
+            parts.append(item.text)
+        return "\n".join(parts).strip() + "\n"
+
+    # ---- the one way out
+    def send(self, provider: str, system: str, items: list[Item], purpose: str) -> tuple[str, str]:
+        if provider not in PROVIDERS and self.responder is None:
+            raise GatewayBlocked(f"Provider '{provider}' is not supported by the gateway.", [])
+        sent, withheld = self.prepare(provider, items)
+        prompt = self.assemble(sent)
+        model = self._model_name(provider)
+        entry = {
+            "at": dt.datetime.now().isoformat(timespec="seconds"),
+            "purpose": purpose,
+            "provider": provider,
+            "model": model,
+            "policy_sha256": hashlib.sha256(json.dumps(self.policy, sort_keys=True).encode()).hexdigest()[:16],
+            "items_sent": len(sent),
+            "sent_by_kind": _count(i.kind for i in sent),
+            "sent_by_sensitivity": _count(self._level(i.sensitivity) for i in sent),
+            "sent_by_source_type": _count(i.source.split(":")[0] for i in sent),
+            "withheld": withheld,
+            "prompt_sha256": hashlib.sha256((system + prompt).encode()).hexdigest(),
+        }
+
+        findings = [{**f, "found_in": "instructions"} for f in self.detect(system)]
+        for item in sent:
+            findings += [{**f, "found_in": item.source} for f in self.detect(item.text)]
+        if findings:
+            entry.update(decision="blocked_request", findings=_public_findings(findings))
+            self._log(entry)
+            raise GatewayBlocked("Request blocked: sensitive-looking content was found before sending.", findings)
+
+        if self.policy.get("log_full_prompt", True):
+            entry["prompt"] = prompt
+        if self.responder is not None:
+            text = self.responder(system, prompt, model)
+        else:
+            text, model = PROVIDERS[provider](self.env, system, prompt)
+            entry["model"] = model
+
+        out_findings = self.detect(text)
+        entry["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+        entry["response_chars"] = len(text)
+        if out_findings:
+            entry.update(decision="blocked_response", findings=_public_findings(out_findings))
+            self._log(entry)
+            raise GatewayBlocked("The model's answer contained sensitive-looking content and was discarded.", out_findings)
+
+        entry["decision"] = "sent"
+        self._log(entry)
+        return text, model
+
+    # ---- the other way out: answers to an agent that called Countersign (the MCP server)
+    def release(self, audience: str, items: list[Item], purpose: str) -> tuple[list[Item], list[dict]]:
+        """Filter content Countersign is about to hand to an agent.
+
+        Same allow-list, sensitivity ceiling and detectors as send(). The difference: one bad item does not
+        sink the whole answer. An item with sensitive-looking content is withheld (never redacted) and
+        logged, and the agent gets the rest along with a list of what was withheld and why.
+        """
+        sent, withheld = self.prepare(audience, items)
+        released, findings = [], []
+        for item in sent:
+            found = [{**f, "found_in": item.source} for f in self.detect(item.text)]
+            if found:
+                findings += found
+                withheld.append({"source": item.source, "kind": item.kind, "sensitivity": self._level(item.sensitivity),
+                                 "reason": "detector " + ", ".join(sorted({f['detector'] for f in found}))
+                                           + " found sensitive-looking content"})
+            else:
+                released.append(item)
+        entry = {
+            "at": dt.datetime.now().isoformat(timespec="seconds"),
+            "purpose": purpose,
+            "provider": audience,
+            "model": "mcp-client",
+            "policy_sha256": hashlib.sha256(json.dumps(self.policy, sort_keys=True).encode()).hexdigest()[:16],
+            "items_sent": len(released),
+            "sent_by_kind": _count(i.kind for i in released),
+            "sent_by_sensitivity": _count(self._level(i.sensitivity) for i in released),
+            "sent_by_source_type": _count(i.source.split(":")[0] for i in released),
+            "withheld": withheld,
+            "decision": "released" if not findings else "released_with_items_blocked",
+        }
+        if findings:
+            entry["findings"] = _public_findings(findings)
+        self._log(entry)
+        return released, withheld
+
+    def check_inbound(self, text: str, source: str, purpose: str, audience: str = "mcp_agent") -> list[dict]:
+        """Scan content an agent sends in (for example a submitted draft) before Countersign stores it."""
+        findings = [{**f, "found_in": source} for f in self.detect(text)]
+        self._log({
+            "at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose, "provider": audience,
+            "model": "mcp-client", "direction": "inbound", "chars": len(text),
+            "decision": "accepted" if not findings else "blocked_inbound",
+            **({"findings": _public_findings(findings)} if findings else {}),
+        })
+        return findings
+
+    def list_models(self, provider: str = "gemini") -> list[str]:
+        if provider != "gemini":
+            raise GatewayBlocked("Listing models is only supported for gemini.", [])
+        key = self.env.get("GEMINI_API_KEY")
+        if not key:
+            sys.exit("No GEMINI_API_KEY in .env.")
+        result = _http_json("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", None,
+                            {"x-goog-api-key": key})
+        return [m["name"].removeprefix("models/") for m in result.get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", [])]
+
+    def _model_name(self, provider: str) -> str:
+        return {
+            "gemini": self.env.get("GEMINI_MODEL", "gemini-flash-latest"),
+            "ollama": self.env.get("OLLAMA_MODEL", ""),
+            "claude": self.env.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+        }.get(provider, provider)
+
+    def _log(self, entry: dict) -> None:
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
+
+def _count(values) -> dict:
+    counts: dict[str, int] = {}
+    for key in values:
+        counts[key or "none"] = counts.get(key or "none", 0) + 1
+    return counts
+
+
+def _public_findings(findings: list[dict]) -> list[dict]:
+    return [{k: v for k, v in f.items() if k in ("detector", "match", "found_in")} for f in findings]
+
+
+# ---------------------------------------------------------------- settings and model connections
+
+def load_env() -> dict:
+    """Read KEY=VALUE lines from .env without printing them anywhere."""
+    values = {}
+    env_file = PROJECT_ROOT / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    for key, value in os.environ.items():
+        if key.startswith(("GEMINI_", "OLLAMA_", "ANTHROPIC_", "COUNTERSIGN_", "FEC_")):
+            values[key] = value
+    return values
+
+
+def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -> dict:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **headers},
+                                     method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")[:500]
+        if e.code == 429:
+            sys.exit("The model's free-tier limit was reached (HTTP 429). Wait a minute, or until tomorrow for daily limits.")
+        if e.code in (401, 403):
+            sys.exit(f"The API key was rejected (HTTP {e.code}). Check the key in your .env file.\n{detail}")
+        if e.code == 404:
+            sys.exit(f"Model not found (HTTP 404). Run `python scripts/draft_metric.py models` to see valid names.\n{detail}")
+        sys.exit(f"Request failed (HTTP {e.code}): {detail}")
+    except urllib.error.URLError as e:
+        sys.exit(f"Could not reach {url.split('/')[2]}: {e.reason}")
+
+
+def _call_gemini(env: dict, system: str, prompt: str) -> tuple[str, str]:
+    key = env.get("GEMINI_API_KEY")
+    if not key:
+        sys.exit("No GEMINI_API_KEY in .env. Create a free key at https://aistudio.google.com and add it.")
+    model = env.get("GEMINI_MODEL", "gemini-flash-latest")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = {"systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    result = _http_json(url, body, {"x-goog-api-key": key})
+    candidates = result.get("candidates") or []
+    if not candidates:
+        sys.exit(f"Gemini returned no answer: {json.dumps(result.get('promptFeedback', result))[:500]}")
+    parts = candidates[0].get("content", {}).get("parts", [])
+    return "".join(p.get("text", "") for p in parts if not p.get("thought")), model
+
+
+def _call_ollama(env: dict, system: str, prompt: str) -> tuple[str, str]:
+    model = env.get("OLLAMA_MODEL")
+    if not model:
+        sys.exit("Set OLLAMA_MODEL in .env to a model you have pulled, for example with `ollama pull <model>`.")
+    host = env.get("OLLAMA_HOST", "http://localhost:11434")
+    body = {"model": model, "system": system, "prompt": prompt, "stream": False, "options": {"temperature": 0.2}}
+    return _http_json(f"{host}/api/generate", body, {}, timeout=900).get("response", ""), model
+
+
+def _call_claude(env: dict, system: str, prompt: str) -> tuple[str, str]:
+    key = env.get("ANTHROPIC_API_KEY")
+    if not key:
+        sys.exit("No ANTHROPIC_API_KEY in .env.")
+    model = env.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    body = {"model": model, "max_tokens": 4000, "system": system, "messages": [{"role": "user", "content": prompt}]}
+    result = _http_json("https://api.anthropic.com/v1/messages", body,
+                        {"x-api-key": key, "anthropic-version": "2023-06-01"})
+    return "".join(b.get("text", "") for b in result.get("content", []) if b.get("type") == "text"), model
+
+
+PROVIDERS = {"gemini": _call_gemini, "ollama": _call_ollama, "claude": _call_claude}

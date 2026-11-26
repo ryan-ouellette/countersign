@@ -1,0 +1,90 @@
+# Countersign: instructions for Claude Code
+
+**If it isn't signed, it doesn't count.**
+
+Countersign governs the metadata around a semantic layer (definitions, descriptions, synonyms, lineage
+and sign-offs) so the layer is enforced, people are pointed to the right answers, and models are
+AI-ready. It never touches the data itself. AI drafts and fixes metadata, a named person signs it, and
+only signed metadata counts. This repo is the reference implementation on public FEC data
+(independent expenditures, 2024 cycle) with dbt, MetricFlow and DuckDB. Owner: the owner
+(GitHub: ryan-ouellette).
+
+## Ground rules (never break these)
+
+- **Personal machine and public data only.** Keep this project fully separate from any employer:
+  no employer data, systems, names, documents or code, ever.
+- **Numbers always come from queries, never from AI.**
+- **Every exchange with AI goes through `scripts/ai_gateway.py`.** No other script may name a model
+  endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exception
+  is `scripts/load_fec.py`, which may reach www.fec.gov.
+- **AI only drafts.** Only a person certifies. The MCP server (`scripts/mcp_server.py`) has no tool to
+  apply, certify or sign, and must stay that way. Every MCP tool is registered through `governed_tool`.
+- **Never commit** `.env`, `data/*.duckdb`, `drafts/` or `governance/ai_gateway_log.jsonl`.
+- **Signed items are the owner's.** Do not edit a block with `certified: true` (models and metrics in
+  `fec_semantic/models/marts/*.yml`, reviews in `fec_semantic/seeds/filing_reviews.csv`) without telling
+  him first: an edit voids the signature.
+- **Direction rules for future connectors:** never write to source systems (Snowflake, Fabric). Writes
+  to Power BI models are metadata only: never data, never measure logic. Collibra is the source of truth.
+- Ask before adding dependencies, and pin every version in `requirements.txt`.
+- Commit or push only when the owner asks.
+
+## Environment
+
+- Windows, PowerShell, project at `C:\Development\Countersign`.
+- Virtual environment: `.\.venv\Scripts\Activate.ps1` (Python 3.11).
+- Set `$env:PYTHONUTF8 = "1"` before running dbt or mf.
+- Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
+- Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0.
+
+## Check your work before saying it's done
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad
+```
+
+It must finish with every model and metric passing the rubric and all AI safety checks passing.
+After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen Claude Desktop to load it.
+
+## Key files
+
+| Path | What it is |
+|---|---|
+| `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
+| `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
+| `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
+| `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, import-yaml) over the plain Python core: items, fingerprints, ledger, signing |
+| `governance/signers.yml` | Who may sign: each signer ID with the git user.name and user.email it must match |
+| `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py` |
+| `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |
+| `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
+| `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
+| `fec_semantic/` | The dbt project |
+| `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
+
+## Current work: step 2, the review app
+
+Goal: The owner never signs by hand-editing YAML again.
+
+1. **Sign-off ledger** in git, the same for every platform: one entry per signed item with the item ID,
+   a fingerprint of its definition, signer, date and rubric version. Editing an item voids only that
+   item's signature.
+2. **Fingerprints** for every governed item (model, dimension, entity, metric, filing review).
+3. **A `sign` command** that checks the rubric and passing tests at sign-off, then writes the ledger.
+4. **A local Streamlit app** with three screens: Inbox (drafts to review, rubric failures, signed items
+   edited since signing), Review (draft beside its evidence, conflicts and best guesses highlighted;
+   edit, approve and sign, or reject), and Status (governance results, AI-usable metrics, safety checks).
+5. **Two layers:** all logic in a plain Python core with no Streamlit imports, so a polished front end
+   can replace Streamlit later. The CLI, the MCP server and the app all call the same core.
+6. Add tests for the ledger and fingerprints, and keep the safety checks passing.
+
+## Where it's going (context, not current work)
+
+Full-circle governance for Power BI first: find missing or weak descriptions in a model, retrieve
+definitions from its source system (read only), have AI draft what is missing (labelled as a best
+guess), get an owner to sign each item, write the metadata back to the model, ship it to Collibra, and
+give the warehouse team a list of definitions their source lacks. Order after step 2: a Power BI checker
+on PBIP/TMDL files, then best guesses and column descriptions, then source and catalog connectors.
+
+## Style
+
+Plain language in docs, messages and commit messages. Explain what changed and why in a sentence or two.

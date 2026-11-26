@@ -1,0 +1,7 @@
+# People who may sign governed items (scripts/sign.py). The key is the signer ID used in owner fields
+# and on the command line. Signing is refused unless this machine's git user.name and user.email match
+# the entry for the signer named with --signer; both are recorded in every ledger entry.
+signers:
+  ryan-ouellette:
+    name: Ryan Ouellette
+    email: 360948138+ryan-ouellette@users.noreply.github.com

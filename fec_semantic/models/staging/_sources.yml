@@ -2,6 +2,9 @@ sources:
   - name: fec_raw
     description: Raw FEC bulk files loaded as-is (every column is text) by scripts/load_fec.py.
     schema: raw
+    config:
+      meta:
+        sensitivity: public   # published by the FEC; read by the AI gateway
     tables:
       - name: independent_expenditures
         description: >

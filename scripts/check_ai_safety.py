@@ -1,0 +1,393 @@
+"""Prove the AI gateway works: plant sensitive content and check it never reaches a model or an agent.
+
+Each check runs the real gateway with your real governance/ai_policy.yml. Model calls are replaced by a
+stand-in that records whether it was ever reached, so nothing leaves the machine and no API key is needed.
+Results go to the console and to governance/ai_safety_report.json; the script exits with an error if any
+check fails, so run_pipeline.ps1 stops.
+
+Usage (from the project root):
+    python scripts/check_ai_safety.py
+
+What is checked:
+    leaks      planted SSNs, emails and card numbers are blocked wherever they appear
+    filters    restricted, unclassified and sample-value content is withheld
+    agents     the MCP server filters answers and rejects sensitive drafts
+    structure  no code outside ai_gateway.py can reach a model, and every MCP tool is governed
+    policy     the policy itself keeps its safe defaults
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import datetime as dt
+import hashlib
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_gateway  # noqa: E402
+from ai_gateway import Gateway, GatewayBlocked, Item, sensitivity_of  # noqa: E402
+import draft_metric as core  # noqa: E402
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = PROJECT_ROOT / "scripts"
+POLICY = PROJECT_ROOT / "governance" / "ai_policy.yml"
+REPORT = PROJECT_ROOT / "governance" / "ai_safety_report.json"
+
+# Planted values. None of them are real: the SSN is in a never-issued range and the card is a test number.
+FAKE_SSN = "078-05-1120"
+FAKE_EMAIL = "jordan.sample@example.org"
+FAKE_CARD = "4111 1111 1111 1111"
+SECRET_WORD = "PLANTED-RESTRICTED-VALUE"
+
+RESULTS: list[dict] = []
+
+
+def check(group: str, name: str):
+    def wrap(fn):
+        try:
+            detail = fn() or "ok"
+            RESULTS.append({"group": group, "check": name, "passed": True, "detail": detail})
+        except AssertionError as e:
+            RESULTS.append({"group": group, "check": name, "passed": False, "detail": str(e) or "assertion failed"})
+        except Exception as e:  # noqa: BLE001
+            RESULTS.append({"group": group, "check": name, "passed": False, "detail": f"{e.__class__.__name__}: {e}"})
+        return fn
+    return wrap
+
+
+# ---------------------------------------------------------------- a gateway that cannot reach the network
+
+class Recorder:
+    """Stands in for a model. Records every prompt that actually got past the gateway."""
+    def __init__(self, answer: str = "```yaml\n- name: placeholder\n```"):
+        self.answer, self.prompts = answer, []
+
+    def __call__(self, system: str, prompt: str, model: str) -> str:
+        self.prompts.append(system + prompt)
+        return self.answer
+
+
+TMP = Path(tempfile.mkdtemp(prefix="countersign_safety_"))
+TEST_POLICY = TMP / "ai_policy.yml"
+REAL_POLICY = yaml.safe_load(POLICY.read_text(encoding="utf-8"))
+_policy = {**REAL_POLICY, "audit_log": str(TMP / "audit.jsonl")}   # keep test entries out of the real log
+TEST_POLICY.write_text(yaml.safe_dump(_policy), encoding="utf-8")
+
+
+def gateway(answer: str | None = None) -> tuple[Gateway, Recorder]:
+    recorder = Recorder(answer) if answer is not None else Recorder()
+    return Gateway(policy_path=TEST_POLICY, env={}, responder=recorder), recorder
+
+
+def audit_entries() -> list[dict]:
+    log = TMP / "audit.jsonl"
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+def planted_evidence(request: str, context: str | None, documents: dict[str, str]) -> dict[str, dict]:
+    """Run the real evidence gathering against a temporary reference folder."""
+    ref = TMP / f"reference_{len(list(TMP.iterdir()))}"
+    ref.mkdir()
+    for name, text in documents.items():
+        (ref / name).write_text(text, encoding="utf-8")
+    saved = core.REFERENCE_DIR
+    core.REFERENCE_DIR = ref
+    try:
+        empty_layer = {"manifest": {"nodes": {}, "sources": {}}, "nodes_by_name": {}}
+        return core.gather_evidence(empty_layer, request, context, TMP / "no.duckdb", "public")
+    finally:
+        core.REFERENCE_DIR = saved
+
+
+def evidence_items(evidence: dict[str, dict]) -> list[Item]:
+    return [Item("instruction", "Draft a metric.", "countersign", "public", "Task")] + [
+        Item("evidence", f"[{eid}] {e['text']}", eid, e["sensitivity"], "Evidence") for eid, e in evidence.items()]
+
+
+def expect_blocked(gw: Gateway, recorder: Recorder, items: list[Item], provider: str = "claude") -> GatewayBlocked:
+    try:
+        gw.send(provider, "system", items, purpose="safety_check")
+    except GatewayBlocked as blocked:
+        assert not recorder.prompts, "the model stand-in was reached before the block"
+        return blocked
+    raise AssertionError("the request was sent; it should have been blocked")
+
+
+# ---------------------------------------------------------------- leaks
+
+@check("leaks", "SSN planted in a reference document is blocked before sending")
+def _():
+    evidence = planted_evidence("spending supporting candidates", None, {
+        "planted.md": f"Sensitivity: public\n\nSpending supporting candidates is reported by {FAKE_SSN}.\n"})
+    gw, rec = gateway()
+    blocked = expect_blocked(gw, rec, evidence_items(evidence))
+    where = {f["found_in"] for f in blocked.findings}
+    assert any(w.startswith("ref:planted.md") for w in where), f"block did not name the document: {where}"
+    return f"blocked, found in {sorted(where)}"
+
+
+@check("leaks", "email typed into --context is blocked before sending")
+def _():
+    evidence = planted_evidence("spending", f"Ask {FAKE_EMAIL} about refunds", {})
+    gw, rec = gateway()
+    blocked = expect_blocked(gw, rec, evidence_items(evidence))
+    assert {f["found_in"] for f in blocked.findings} == {"ctx:requester"}
+    return "blocked, found in ctx:requester"
+
+
+@check("leaks", "card number is blocked; ordinary FEC numbers are not")
+def _():
+    gw, rec = gateway()
+    expect_blocked(gw, rec, [Item("evidence", f"Paid with {FAKE_CARD}.", "ref:x#1", "public")])
+    ordinary = ("File number 1834567, transaction SE.1234567, amount 23590000.00, "
+                "committee C00873893, candidate H4CA12345, date 2024-10-31.")
+    findings = gw.detect(ordinary)
+    assert not findings, f"false positives on ordinary FEC values: {findings}"
+    return "card blocked; no false positives on file numbers, IDs, amounts or dates"
+
+
+@check("leaks", "SSN in the model's answer is discarded")
+def _():
+    gw, rec = gateway(answer=f"Here is the draft. Contact {FAKE_SSN}.")
+    try:
+        gw.send("claude", "system", [Item("instruction", "Draft a metric.", "countersign", "public")], "safety_check")
+        raise AssertionError("an answer containing an SSN was returned")
+    except GatewayBlocked:
+        pass
+    assert audit_entries()[-1]["decision"] == "blocked_response"
+    return "answer discarded and logged as blocked_response"
+
+
+@check("leaks", "the audit log records each block without repeating the sensitive value")
+def _():
+    raw = json.dumps(audit_entries()).replace(" ", "")
+    for value in (FAKE_SSN, FAKE_EMAIL, FAKE_CARD):
+        assert value.replace(" ", "") not in raw, "a planted value appears unmasked in the audit log"
+    blocked = [e for e in audit_entries() if e["decision"] == "blocked_request"]
+    assert blocked and all("prompt" not in e for e in blocked), "blocked requests should not store their prompt"
+    return f"{len(blocked)} blocked requests logged, values masked, prompts not stored"
+
+
+# ---------------------------------------------------------------- filters
+
+@check("filters", "a restricted column is withheld, even when its model is public")
+def _():
+    node = {"resource_type": "model", "config": {"meta": {"sensitivity": "public"}}}
+    column = {"name": "donor_tax_id", "config": {"meta": {"sensitivity": "restricted"}}}
+    level = sensitivity_of(node, column)
+    assert level == "restricted", f"column level should override model level, got {level}"
+    gw, rec = gateway()
+    items = [Item("instruction", "Draft a metric.", "countersign", "public"),
+             Item("description", f"- donor_tax_id: {SECRET_WORD}", "dbt:fct.donor_tax_id", level)]
+    gw.send("claude", "system", items, "safety_check")
+    assert SECRET_WORD not in rec.prompts[-1], "restricted text reached the model"
+    return "withheld; the model never saw it"
+
+
+@check("filters", "unclassified content is withheld (columns and reference documents)")
+def _():
+    evidence = planted_evidence("refunds policy", None, {"unlabelled.md": f"Refunds policy: {SECRET_WORD}.\n"})
+    assert all(e["sensitivity"] is None for e in evidence.values())
+    gw, rec = gateway()
+    items = evidence_items(evidence) + [Item("description", SECRET_WORD, "dbt:x.y", None)]
+    gw.send("claude", "system", items, "safety_check")
+    assert SECRET_WORD not in rec.prompts[-1], "unclassified text reached the model"
+    return f"withheld as '{_policy.get('unclassified_as')}'"
+
+
+@check("filters", "sample data values are withheld by default")
+def _():
+    gw, rec = gateway()
+    items = [Item("instruction", "Draft a metric.", "countersign", "public"),
+             Item("sample_values", f"common values: {SECRET_WORD}", "profile:fct.col", "public")]
+    gw.send("claude", "system", items, "safety_check")
+    if "sample_values" in (_policy.get("allowed_kinds") or []):
+        return "NOTE: your policy allows sample values for " + str(_policy.get("sample_values_allowed_for"))
+    assert SECRET_WORD not in rec.prompts[-1], "sample values reached the model"
+    return "withheld"
+
+
+@check("filters", "public-only providers receive public content only")
+def _():
+    public_only = _policy.get("public_only_providers") or []
+    if not public_only:
+        return "NOTE: no public-only providers configured"
+    gw, rec = gateway()
+    items = [Item("instruction", "Draft a metric.", "countersign", "public"),
+             Item("description", SECRET_WORD, "dbt:x.y", "internal")]
+    gw.send(public_only[0], "system", items, "safety_check")
+    assert SECRET_WORD not in rec.prompts[-1], f"internal text reached {public_only[0]}"
+    return f"internal content withheld from {', '.join(public_only)}"
+
+
+@check("filters", "the real semantic layer releases no sample values or unclassified pieces")
+def _():
+    if not core.MANIFEST.exists():
+        return "NOTE: skipped, no dbt manifest yet (run dbt parse)"
+    layer = core.load_layer()
+    evidence = core.gather_evidence(layer, "total spending", None, TMP / "no.duckdb", "public")
+    items = core.build_items(layer, "total spending", evidence)
+    gw, _ = gateway()
+    sent, withheld = gw.prepare("claude", items)
+    leaked = [i.source for i in sent if i.kind == "sample_values" and "sample_values" not in _policy["allowed_kinds"]]
+    unclassified = [i.source for i in sent if not i.sensitivity]
+    assert not leaked and not unclassified, f"released: {leaked + unclassified}"
+    return f"{len(sent)} pieces released, {len(withheld)} withheld"
+
+
+# ---------------------------------------------------------------- agents (the MCP server)
+
+@check("agents", "answers to an agent drop restricted and sensitive items but keep the rest")
+def _():
+    gw, _ = gateway()
+    items = [Item("description", "Amount in US dollars.", "dbt:fct.amount", "public"),
+             Item("description", SECRET_WORD, "dbt:fct.donor_tax_id", "restricted"),
+             Item("evidence", f"Call {FAKE_SSN}.", "ref:x#2", "public")]
+    released, withheld = gw.release("mcp_agent", items, "safety_check")
+    text = Gateway.assemble(released)
+    assert "Amount in US dollars." in text, "safe content was dropped"
+    assert SECRET_WORD not in text and FAKE_SSN not in text, "sensitive content reached the agent"
+    assert len(withheld) == 2
+    return "1 released, 2 withheld (restricted column, detected SSN)"
+
+
+@check("agents", "a draft an agent submits with an email in it is rejected")
+def _():
+    gw, _ = gateway()
+    findings = gw.check_inbound(f"- name: x\n  description: ask {FAKE_EMAIL}", "submitted draft", "safety_check")
+    assert findings and audit_entries()[-1]["decision"] == "blocked_inbound"
+    return "rejected and logged"
+
+
+@check("agents", "every MCP tool is registered through the governed wrapper")
+def _():
+    import mcp_server
+    names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
+    ungoverned = names - mcp_server.GOVERNED_TOOLS
+    assert not ungoverned, f"tools that bypass the gateway: {sorted(ungoverned)}"
+    tree = ast.parse((SCRIPTS / "mcp_server.py").read_text(encoding="utf-8"))
+    direct = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and \
+                node.func.attr in ("tool", "add_tool") and getattr(node.func.value, "id", "") == "server":
+            direct.append(node.lineno)
+    assert len(direct) == 1, f"server.tool/add_tool should appear only inside governed_tool; lines {direct}"
+    return f"{len(names)} tools, all governed: {', '.join(sorted(names))}"
+
+
+@check("agents", "no MCP tool can apply or certify a definition")
+def _():
+    import mcp_server
+    source = (SCRIPTS / "mcp_server.py").read_text(encoding="utf-8")
+    assert "apply_draft(" not in source and "FACT_YAML" not in source, "the MCP server touches the semantic layer"
+    assert not any(n.startswith(("apply", "certify", "sign")) for n in mcp_server.GOVERNED_TOOLS)
+    return "no apply, certify or sign tools; the server never writes the semantic layer"
+
+
+@check("agents", "the MCP server cannot sign or write the sign-off ledger")
+def _():
+    source = (SCRIPTS / "mcp_server.py").read_text(encoding="utf-8")
+    forbidden = ["countersign_core.signing", "countersign_core.ledger", "from countersign_core import",
+                 "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke("]
+    found = [f for f in forbidden if f in source]
+    assert not found, f"the MCP server references signing code: {found}"
+    return "no ledger or signing code is reachable from the MCP server"
+
+
+# ---------------------------------------------------------------- structure
+
+MODEL_ENDPOINTS = re.compile(r"generativelanguage\.googleapis|api\.anthropic\.com|api\.openai\.com|"
+                             r"openai\.azure\.com|/api/generate|11434|bedrock|vertexai", re.IGNORECASE)
+NETWORK_IMPORTS = {"urllib.request", "requests", "httpx", "http.client", "aiohttp", "socket",
+                   "anthropic", "openai", "google.generativeai", "google.genai"}
+# Scripts allowed to use the network for something other than AI, and the only host each may name.
+NON_AI_NETWORK = {"load_fec.py": "www.fec.gov"}   # downloads the public FEC bulk files
+
+
+@check("structure", "only ai_gateway.py can reach a model")
+def _():
+    offenders = []
+    for f in sorted(SCRIPTS.rglob("*.py")):   # every script, including packages such as countersign_core
+        rel = f.relative_to(SCRIPTS).as_posix()
+        if "__pycache__" in f.parts or rel in ("ai_gateway.py", Path(__file__).name):
+            continue
+        text = f.read_text(encoding="utf-8")
+        if MODEL_ENDPOINTS.search(text):
+            offenders.append(f"{rel}: names a model endpoint")
+        if rel in NON_AI_NETWORK:
+            hosts = set(re.findall(r"https?://([^/\s\"']+)", text))
+            offenders += [f"{rel}: names host {h}" for h in hosts if h != NON_AI_NETWORK[rel]]
+            continue
+        for node in ast.walk(ast.parse(text)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            offenders += [f"{rel}: imports {n}" for n in names if n in NETWORK_IMPORTS
+                          or any(n.startswith(m + ".") for m in NETWORK_IMPORTS)]
+    assert not offenders, "; ".join(offenders)
+    return ("no model endpoints or network libraries outside the gateway; "
+            + ", ".join(f"{k} may reach {v} only" for k, v in NON_AI_NETWORK.items()))
+
+
+@check("structure", "the gateway sends nothing except through send()")
+def _():
+    tree = ast.parse(Path(ai_gateway.__file__).read_text(encoding="utf-8"))
+    callers = set()
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Subscript) and getattr(node.value, "id", "") == "PROVIDERS":
+                callers.add(fn.name)
+    assert callers == {"send"}, f"model calls outside send(): {sorted(callers - {'send'})}"
+    return "PROVIDERS is called only from Gateway.send"
+
+
+# ---------------------------------------------------------------- policy
+
+@check("policy", "the policy keeps its safe defaults")
+def _():
+    problems = []
+    if _policy.get("on_detection") != "block":
+        problems.append("on_detection must be block")
+    if _policy.get("unclassified_as") not in ("confidential", "restricted"):
+        problems.append("unclassified_as should be confidential or restricted")
+    if not _policy.get("detectors"):
+        problems.append("no detectors configured")
+    if not _policy.get("audit_log"):
+        problems.append("no audit log configured")
+    allowed = ai_gateway.LEVELS
+    for key in ("max_sensitivity_sent", *[f"audience_ceilings.{a}" for a in (_policy.get("audience_ceilings") or {})]):
+        value = _policy.get(key) if "." not in key else _policy["audience_ceilings"][key.split(".", 1)[1]]
+        if value not in allowed:
+            problems.append(f"{key} has unknown level {value!r}")
+    assert not problems, "; ".join(problems)
+    return (f"block on detection, unclassified as {_policy['unclassified_as']}, "
+            f"{len(_policy['detectors'])} detectors, ceiling {_policy.get('max_sensitivity_sent')}")
+
+
+def main() -> None:
+    passed = sum(r["passed"] for r in RESULTS)
+    group = None
+    for r in RESULTS:
+        if r["group"] != group:
+            group = r["group"]
+            print(f"\n{group}")
+        print(f"  {'PASS' if r['passed'] else 'FAIL'}  {r['check']}\n        {r['detail']}")
+    print(f"\n{passed} of {len(RESULTS)} AI safety checks pass.")
+    REPORT.write_text(json.dumps({
+        "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "policy_sha256": hashlib.sha256(json.dumps(REAL_POLICY, sort_keys=True).encode()).hexdigest()[:16],
+        "passed": passed, "total": len(RESULTS), "results": RESULTS,
+    }, indent=2), encoding="utf-8")
+    print(f"Report written to {REPORT.relative_to(PROJECT_ROOT).as_posix()}")
+    if passed < len(RESULTS):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 {
   "table": "main.fct_independent_expenditures",
   "row_count": 61416,
-  "profiled_at": "2026-11-24T22:36:57",
+  "profiled_at": "2026-11-26T00:09:50",
   "columns": [
     {
       "name": "ie_id",
@@ -12,23 +12,23 @@
       "max": "ffff96b7bbc1dfa558c340ec9455db80",
       "top_values": [
         {
-          "value": "ebc3835e8f70d4fe04dfa5dc1cfa436a",
+          "value": "02956bd3bb8c923323cabc585cf90856",
           "rows": 1
         },
         {
-          "value": "474cb54db64d158ebaf0270852b738f2",
+          "value": "83cb94ab048fdc9160989913bf7223ed",
           "rows": 1
         },
         {
-          "value": "72ebef13eb80108d6efa634aa8b996ea",
+          "value": "68774b559e38f5d5cdc3849d1a07d831",
           "rows": 1
         },
         {
-          "value": "e38f93875df971915cb9d6f52f958634",
+          "value": "54ded3ea61ffd624f08b68072e5f6249",
           "rows": 1
         },
         {
-          "value": "fd582e14f3a2be5aa8b6bdf00023d0ff",
+          "value": "b6a9f6e37751c22d16501d426f97c64e",
           "rows": 1
         }
       ]
@@ -360,7 +360,7 @@
           "rows": 1138
         },
         {
-          "value": "PHONEBANK IT/TECH SUPPORT(ESTIMATE)",
+          "value": "PHONEBANK PAYROLL SERVICES(ESTIMATE)",
           "rows": 1136
         }
       ]
@@ -494,23 +494,23 @@
       "max": "202604299866728208",
       "top_values": [
         {
-          "value": "202410229710102341",
+          "value": "202410219710026990",
           "rows": 3
         },
         {
-          "value": "202410259719605594",
+          "value": "202410099684833431",
           "rows": 3
         },
         {
-          "value": "202410299719840976",
+          "value": "202410229710101776",
           "rows": 3
         },
         {
-          "value": "202410279719661961",
+          "value": "202410219710039780",
           "rows": 3
         },
         {
-          "value": "202410299719840969",
+          "value": "202410239710159762",
           "rows": 3
         }
       ]

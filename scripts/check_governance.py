@@ -5,8 +5,13 @@ Reads fec_semantic/target/manifest.json, so run `dbt parse` (or `dbt build`) fir
 What counts as governed: every dbt model with a semantic model (the layer people and AI query),
 every dimension and entity on those models, and every metric.
 
-A metric is usable by the AI only when the metric is certified, every model it depends on is
-certified (including models it reaches through joins, such as dim_committees for a filter on
+Signed comes from the sign-off ledger (governance/signoffs.jsonl, written by scripts/sign.py), not from
+the certified fields in the YAML. A model counts as signed only when it and every one of its dimensions
+and entities are signed and unedited since. Where the YAML's certified field and the ledger disagree,
+the ledger wins and the report says so.
+
+A metric is usable by the AI only when the metric is signed, every model it depends on is signed
+(including models it reaches through joins, such as dim_committees for a filter on
 committee__committee_category), and all of them pass the rubric.
 
 Usage (from the project root):
@@ -19,109 +24,26 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import re
 import sys
-from pathlib import Path
 
-import yaml
+from countersign_core.ledger import UNSIGNED
+from countersign_core.project import Project
+from countersign_core.rubric import (apply, build_ctx, entity_to_semantic_model, get_field, load_rubric,
+                                     meta_of, model_node, models_behind)
+from countersign_core.signing import item_statuses, model_is_signed
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = PROJECT_ROOT / "fec_semantic" / "target" / "manifest.json"
-RUBRIC = PROJECT_ROOT / "governance" / "rubric.yml"
-REPORT = PROJECT_ROOT / "governance" / "report.json"
-DIMENSION_REF = re.compile(r"""(?:Dimension|TimeDimension|Entity)\(\s*['"]([a-z0-9_]+?)__""")
-
-
-def meta_of(obj: dict) -> dict:
-    return (obj.get("config") or {}).get("meta") or obj.get("meta") or {}
+PROJECT = Project()
+PROJECT_ROOT = PROJECT.root
+MANIFEST = PROJECT.manifest
+REPORT = PROJECT.governance_dir / "report.json"
 
 
-def get_field(obj: dict, path: str):
-    if path.startswith("meta."):
-        return meta_of(obj).get(path.removeprefix("meta."))
-    return obj.get(path)
-
-
-def check_rule(path: str, rule: dict, value, ctx: dict) -> list[str]:
-    problems = []
-    empty = value is None or (isinstance(value, (str, list)) and len(value) == 0)
-    if rule.get("required") and empty:
-        return [f"{path} is missing"]
-    if empty:
-        return []
-    if "not_allowed" in rule and value in rule["not_allowed"]:
-        problems.append(f"{path} is still the placeholder {value!r}")
-    if "min_length" in rule and len(str(value).strip()) < rule["min_length"]:
-        problems.append(f"{path} is shorter than {rule['min_length']} characters")
-    if "allowed" in rule and value not in rule["allowed"]:
-        problems.append(f"{path} must be one of {rule['allowed']} (got {value!r})")
-    if "min_items" in rule and (not isinstance(value, list) or len(value) < rule["min_items"]):
-        problems.append(f"{path} needs at least {rule['min_items']} item(s)")
-    if rule.get("must_exist_in_project") and isinstance(value, list):
-        missing = [t for t in value if t not in ctx["test_names"]]
-        if missing:
-            problems.append(f"{path} lists tests that do not exist: {missing}")
-    if rule.get("must_be_dbt_model") and value not in ctx["model_names"]:
-        problems.append(f"{path} {value!r} is not a model in this project")
-    if "date_format" in rule:
-        try:
-            dt.datetime.strptime(str(value), rule["date_format"])
-        except ValueError:
-            problems.append(f"{path} must be a date like {dt.date.today():{rule['date_format']}}")
-    return problems
-
-
-def apply(section: dict, obj: dict, ctx: dict, certified: bool) -> list[str]:
-    problems = []
-    for path, rule in (section.get("rules") or {}).items():
-        problems += check_rule(path, rule, get_field(obj, path), ctx)
-    if certified:
-        for path, rule in (section.get("when_certified") or {}).items():
-            problems += check_rule(path, rule, get_field(obj, path), ctx)
-    return problems
-
-
-def filters_of(metric: dict) -> list[str]:
-    """Every where-filter template on a metric, including on ratio and derived inputs."""
-    templates = []
-
-    def collect(f):
-        for w in (f or {}).get("where_filters", []) or []:
-            templates.append(w.get("where_sql_template", ""))
-
-    collect(metric.get("filter"))
-    params = metric.get("type_params") or {}
-    for key in ("numerator", "denominator"):
-        if isinstance(params.get(key), dict):
-            collect(params[key].get("filter"))
-    for m in params.get("metrics") or []:
-        collect(m.get("filter"))
-    return templates
-
-
-def models_behind(metric_id: str, manifest: dict, entity_to_sm: dict, seen=None) -> set[str]:
-    """Model names a metric depends on, directly or through joined dimensions and input metrics."""
-    seen = seen if seen is not None else set()
-    if metric_id in seen:
-        return set()
-    seen.add(metric_id)
-    metric = manifest["metrics"][metric_id]
-    semantic_models = set()
-    found = set()
-    for node in metric["depends_on"]["nodes"]:
-        if node.startswith("semantic_model."):
-            semantic_models.add(node)
-        elif node.startswith("metric."):
-            found |= models_behind(node, manifest, entity_to_sm, seen)
-    for template in filters_of(metric):
-        for entity in DIMENSION_REF.findall(template):
-            if entity in entity_to_sm:
-                semantic_models.add(entity_to_sm[entity])
-    for sm in semantic_models:
-        for node in manifest["semantic_models"][sm]["depends_on"]["nodes"]:
-            if node.startswith("model."):
-                found.add(manifest["nodes"][node]["name"])
-    return found
+def ledger_note(yaml_certified: bool, signed: bool) -> str | None:
+    if yaml_certified and not signed:
+        return "YAML says certified, but the ledger has no current signature (the ledger wins)"
+    if signed and not yaml_certified:
+        return "signed in the ledger; the YAML certified field is out of date"
+    return None
 
 
 def main() -> None:
@@ -132,33 +54,37 @@ def main() -> None:
     if not MANIFEST.exists():
         sys.exit("No manifest found. Run `dbt parse` inside fec_semantic first.")
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    rubric = yaml.safe_load(RUBRIC.read_text(encoding="utf-8"))
+    rubric = load_rubric(PROJECT)
+    statuses = item_statuses(PROJECT)
+    ctx = build_ctx(manifest)
+    entity_to_sm = entity_to_semantic_model(manifest)
 
-    nodes = manifest["nodes"].values()
-    ctx = {
-        "test_names": {n["name"] for n in nodes if n["resource_type"] == "test"},
-        "model_names": {n["name"] for n in nodes if n["resource_type"] == "model"},
-    }
-    entity_to_sm = {}
-    for sm_id, sm in manifest["semantic_models"].items():
-        for e in sm["entities"]:
-            if e.get("type") in ("primary", "unique", "natural"):
-                entity_to_sm[e["name"]] = sm_id
+    def status(item_id: str) -> str:
+        return statuses[item_id].status if item_id in statuses else UNSIGNED
 
     # ---- models, with their dimensions and entities ----
     model_results = {}
     for sm in sorted(manifest["semantic_models"].values(), key=lambda s: s["name"]):
-        model_id = next(n for n in sm["depends_on"]["nodes"] if n.startswith("model."))
-        model = manifest["nodes"][model_id]
-        certified = meta_of(model).get("certified") is True
-        problems = apply(rubric.get("models", {}), model, ctx, certified)
+        model = model_node(manifest, sm)
+        name = model["name"]
+        yaml_certified = meta_of(model).get("certified") is True
+        signed = model_is_signed(statuses, name)
+        problems = apply(rubric.get("models", {}), model, ctx, yaml_certified)
+        unsigned_parts = []
         for kind, items in (("dimensions", sm["dimensions"]), ("entities", sm["entities"])):
             for item in items:
                 for p in apply(rubric.get(kind, {}), item, ctx, False):
                     problems.append(f"{kind[:-1]} {item['name']}: {p}")
-        model_results[model["name"]] = {
-            "model": model["name"],
-            "certified": certified,
+                item_id = f"{kind[:-1]}:{name}.{item['name']}"
+                if not (statuses.get(item_id) and statuses[item_id].counts_as_signed):
+                    unsigned_parts.append(f"{item_id} ({status(item_id)})")
+        model_results[name] = {
+            "model": name,
+            "certified": signed,
+            "ledger_status": status(f"model:{name}"),
+            "unsigned_parts": unsigned_parts,
+            "yaml_certified": yaml_certified,
+            "ledger_note": ledger_note(yaml_certified, signed),
             "drafted_by": meta_of(model).get("drafted_by"),
             "dimensions": len(sm["dimensions"]),
             "entities": len(sm["entities"]),
@@ -169,19 +95,24 @@ def main() -> None:
     # ---- metrics ----
     metric_results = []
     for metric_id, metric in sorted(manifest.get("metrics", {}).items(), key=lambda kv: kv[1]["name"]):
-        certified = get_field(metric, "meta.certified") is True
-        problems = apply(rubric.get("metrics", {}), metric, ctx, certified)
+        item_id = f"metric:{metric['name']}"
+        yaml_certified = get_field(metric, "meta.certified") is True
+        signed = bool(statuses.get(item_id) and statuses[item_id].counts_as_signed)
+        problems = apply(rubric.get("metrics", {}), metric, ctx, yaml_certified)
         depends_on = sorted(models_behind(metric_id, manifest, entity_to_sm))
         blocking = [m for m in depends_on
                     if not (model_results.get(m, {}).get("certified") and model_results[m]["passes_rubric"])]
         metric_results.append({
             "metric": metric["name"],
-            "certified": certified,
+            "certified": signed,
+            "ledger_status": status(item_id),
+            "yaml_certified": yaml_certified,
+            "ledger_note": ledger_note(yaml_certified, signed),
             "drafted_by": get_field(metric, "meta.drafted_by"),
             "depends_on_models": depends_on,
             "passes_rubric": not problems,
             "problems": problems,
-            "usable_by_ai": certified and not problems and not blocking,
+            "usable_by_ai": signed and not problems and not blocking,
             "waiting_on_models": blocking,
         })
 
@@ -193,34 +124,46 @@ def main() -> None:
 
     REPORT.write_text(json.dumps({
         "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "signatures_from": PROJECT.rel(PROJECT.ledger),
         "models": list(model_results.values()),
         "metrics": metric_results,
     }, indent=2), encoding="utf-8")
 
-    def status(r):
+    def verdict(r):
         return "PASS" if r["passes_rubric"] else "FAIL"
 
     print("MODELS (each model's dimensions and entities are checked with it)")
     for r in model_results.values():
-        cert = "certified" if r["certified"] else "not certified"
-        print(f"[{status(r)}] {r['model']}  ({cert}; {r['dimensions']} dimensions, {r['entities']} entities)")
+        cert = "signed" if r["certified"] else f"not signed: {r['ledger_status']}"
+        print(f"[{verdict(r)}] {r['model']}  ({cert}; {r['dimensions']} dimensions, {r['entities']} entities)")
         for p in r["problems"]:
             print(f"        - {p}")
+        if r["ledger_status"] != UNSIGNED and r["unsigned_parts"]:
+            shown = r["unsigned_parts"][:5]
+            more = f" and {len(r['unsigned_parts']) - 5} more" if len(r["unsigned_parts"]) > 5 else ""
+            print(f"        - parts not signed: {', '.join(shown)}{more}")
+        if r["ledger_note"]:
+            print(f"        - {r['ledger_note']}")
 
     print("\nMETRICS")
     for r in metric_results:
-        cert = "certified" if r["certified"] else "not certified"
-        print(f"[{status(r)}] {r['metric']}  ({cert}, drafted by {r['drafted_by']})")
+        cert = "signed" if r["certified"] else f"not signed: {r['ledger_status']}"
+        print(f"[{verdict(r)}] {r['metric']}  ({cert}, drafted by {r['drafted_by']})")
         for p in r["problems"]:
             print(f"        - {p}")
         if r["certified"] and r["waiting_on_models"]:
-            print(f"        - not usable by the AI until these models are certified: {', '.join(r['waiting_on_models'])}")
+            print(f"        - not usable by the AI until these models are signed: {', '.join(r['waiting_on_models'])}")
+        if r["ledger_note"]:
+            print(f"        - {r['ledger_note']}")
 
     everything = list(model_results.values()) + metric_results
     passed = sum(r["passes_rubric"] for r in everything)
     usable = sum(r["usable_by_ai"] for r in metric_results)
     print(f"\n{passed}/{len(everything)} models and metrics pass the rubric; "
           f"{usable} of {len(metric_results)} metrics are usable by the AI.")
+    if any(r["ledger_note"] for r in everything):
+        print("Signatures come from the ledger. To bring in the existing YAML signatures once, run:\n"
+              "    python scripts/sign.py import-yaml --signer <you>")
     print(f"Report written to {REPORT.relative_to(PROJECT_ROOT)}")
     sys.exit(0 if passed == len(everything) else 1)
 
