@@ -65,6 +65,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 
 Goal: The owner never signs by hand-editing YAML again.
 
+Items 1 to 3 and 6 (ledger, fingerprints, `sign` command, tests) are built. The approved plan for the rest,
+including the review app, snapshots, removing the in-file signature fields and seed coverage, is
+`docs/plans/review_app.md`. Follow its build order and stop before each step that changes what the owner has signed.
+
 1. **Sign-off ledger** in git, the same for every platform: one entry per signed item with the item ID,
    a fingerprint of its definition, signer, date and rubric version. Editing an item voids only that
    item's signature.
