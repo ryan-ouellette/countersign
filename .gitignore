@@ -35,3 +35,7 @@ governance/ai_gateway_log.jsonl
 # Update packages
 *.zip
 countersign-catch-up/
+
+# Update packages
+*.zip
+countersign-catch-up/

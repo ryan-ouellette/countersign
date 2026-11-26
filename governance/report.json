@@ -1,14 +1,13 @@
 {
-  "checked_at": "2026-11-26T00:09:51",
+  "checked_at": "2026-11-26T00:18:07",
   "signatures_from": "governance/signoffs.jsonl",
   "models": [
     {
       "model": "dim_candidates",
+      "item": "model:dim_candidates",
       "certified": true,
       "ledger_status": "signed",
-      "unsigned_parts": [
-        "entitie:dim_candidates.candidate (unsigned)"
-      ],
+      "unsigned_parts": [],
       "yaml_certified": true,
       "ledger_note": null,
       "drafted_by": "claude",
@@ -19,11 +18,10 @@
     },
     {
       "model": "dim_committees",
+      "item": "model:dim_committees",
       "certified": true,
       "ledger_status": "signed",
-      "unsigned_parts": [
-        "entitie:dim_committees.committee (unsigned)"
-      ],
+      "unsigned_parts": [],
       "yaml_certified": true,
       "ledger_note": null,
       "drafted_by": "claude",
@@ -34,13 +32,10 @@
     },
     {
       "model": "fct_independent_expenditures",
+      "item": "model:fct_independent_expenditures",
       "certified": true,
       "ledger_status": "signed",
-      "unsigned_parts": [
-        "entitie:fct_independent_expenditures.independent_expenditure (unsigned)",
-        "entitie:fct_independent_expenditures.committee (unsigned)",
-        "entitie:fct_independent_expenditures.candidate (unsigned)"
-      ],
+      "unsigned_parts": [],
       "yaml_certified": true,
       "ledger_note": null,
       "drafted_by": "claude",
@@ -53,6 +48,7 @@
   "metrics": [
     {
       "metric": "candidates_targeted",
+      "item": "metric:candidates_targeted",
       "certified": true,
       "ledger_status": "signed",
       "yaml_certified": true,
@@ -61,13 +57,17 @@
       "depends_on_models": [
         "fct_independent_expenditures"
       ],
+      "filters_on": [],
+      "input_metrics": [],
       "passes_rubric": true,
       "problems": [],
       "usable_by_ai": true,
-      "waiting_on_models": []
+      "waiting_on_models": [],
+      "waiting_on_items": []
     },
     {
       "metric": "independent_expenditures_opposing",
+      "item": "metric:independent_expenditures_opposing",
       "certified": true,
       "ledger_status": "signed",
       "yaml_certified": true,
@@ -76,13 +76,17 @@
       "depends_on_models": [
         "fct_independent_expenditures"
       ],
+      "filters_on": [],
+      "input_metrics": [],
       "passes_rubric": true,
       "problems": [],
       "usable_by_ai": true,
-      "waiting_on_models": []
+      "waiting_on_models": [],
+      "waiting_on_items": []
     },
     {
       "metric": "share_of_spending_opposing",
+      "item": "metric:share_of_spending_opposing",
       "certified": true,
       "ledger_status": "signed",
       "yaml_certified": true,
@@ -91,13 +95,20 @@
       "depends_on_models": [
         "fct_independent_expenditures"
       ],
+      "filters_on": [],
+      "input_metrics": [
+        "metric:independent_expenditures_opposing",
+        "metric:total_independent_expenditures"
+      ],
       "passes_rubric": true,
       "problems": [],
       "usable_by_ai": true,
-      "waiting_on_models": []
+      "waiting_on_models": [],
+      "waiting_on_items": []
     },
     {
       "metric": "super_pac_independent_expenditures",
+      "item": "metric:super_pac_independent_expenditures",
       "certified": true,
       "ledger_status": "signed",
       "yaml_certified": true,
@@ -107,13 +118,20 @@
         "dim_committees",
         "fct_independent_expenditures"
       ],
+      "filters_on": [
+        "dimension:dim_committees.committee_category",
+        "entity:dim_committees.committee"
+      ],
+      "input_metrics": [],
       "passes_rubric": true,
       "problems": [],
       "usable_by_ai": true,
-      "waiting_on_models": []
+      "waiting_on_models": [],
+      "waiting_on_items": []
     },
     {
       "metric": "total_independent_expenditures",
+      "item": "metric:total_independent_expenditures",
       "certified": true,
       "ledger_status": "signed",
       "yaml_certified": true,
@@ -122,10 +140,13 @@
       "depends_on_models": [
         "fct_independent_expenditures"
       ],
+      "filters_on": [],
+      "input_metrics": [],
       "passes_rubric": true,
       "problems": [],
       "usable_by_ai": true,
-      "waiting_on_models": []
+      "waiting_on_models": [],
+      "waiting_on_items": []
     }
   ]
 }

@@ -70,6 +70,20 @@ class ItemFingerprints(TempProject):
         p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
         self.assertEqual(before, self.fingerprints())
 
+    def test_converting_every_hashed_file_to_crlf_changes_no_fingerprint(self):
+        from countersign_core.rubric import load_rubric, rubric_hash
+        items = load_items(self.project)
+        hashed = {p for it in items.values() for p in it.source_files} | {self.project.rubric}
+        self.assertTrue({".yml", ".sql", ".csv"} <= {p.suffix for p in hashed})
+        before = self.fingerprints()
+        rubric_before = rubric_hash(load_rubric(self.project))
+        for p in hashed:
+            data = p.read_bytes().replace(b"\r\n", b"\n")
+            p.write_bytes(data.replace(b"\n", b"\r\n"))
+            self.assertIn(b"\r\n", p.read_bytes(), p)
+        self.assertEqual(before, self.fingerprints())
+        self.assertEqual(rubric_before, rubric_hash(load_rubric(self.project)))
+
     def test_review_signature_columns_do_not_count_but_reason_does(self):
         review = "review:1778759"
         self.assertIn(review, load_items(self.project))
