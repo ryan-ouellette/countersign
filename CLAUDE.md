@@ -17,8 +17,17 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Every exchange with AI goes through `scripts/ai_gateway.py`.** No other script may name a model
   endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exception
   is `scripts/load_fec.py`, which may reach www.fec.gov.
-- **AI only drafts.** Only a person certifies. The MCP server (`scripts/mcp_server.py`) has no tool to
-  apply, certify or sign, and must stay that way. Every MCP tool is registered through `governed_tool`.
+- **AI only drafts. The AI never signs.** Only a person signs. The MCP server (`scripts/mcp_server.py`)
+  has no tool to apply, certify, sign, revoke or change a signing policy, and must stay that way. Every
+  MCP tool is registered through `governed_tool`. `governance/signers.yml` lists people only.
+- **Only allowed roles sign.** Each organization picks which roles may sign in Countersign (Business
+  Analyst, Business Owner, Product Owner) in `signers.yml`; each signer has a role and an admin flag.
+- **Two approvals.** An allowed signer signs in Countersign (V3), then the approver accepts in Collibra
+  (V1). Countersign never marks anything certified or approved in Collibra.
+- **Separation of duties** (the Countersign signer can't also be the Collibra approver) is on by default.
+  Only an admin can switch it (organization default and per-model overrides), and each change is a signed
+  ledger entry. Planned; it needs the Collibra connector, so don't build it yet.
+- **Ledger format changes need the owner's OK first**, and the existing entries must stay valid.
 - **Never commit** `.env`, `data/*.duckdb`, `drafts/` or `governance/ai_gateway_log.jsonl`.
 - **Signed items are the owner's.** Do not edit a block with `certified: true` (models and metrics in
   `fec_semantic/models/marts/*.yml`, reviews in `fec_semantic/seeds/filing_reviews.csv`) without telling
@@ -53,7 +62,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, import-yaml) over the plain Python core: items, fingerprints, ledger, signing |
-| `governance/signers.yml` | Who may sign: each signer ID with the git user.name and user.email it must match |
+| `governance/signers.yml` | Who may sign: each signer ID with the git user.name and user.email it must match (allowed roles, and each signer's role and admin flag, are planned in build step 4) |
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py` |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
@@ -67,7 +76,10 @@ Goal: The owner never signs by hand-editing YAML again.
 
 Items 1 to 3 and 6 (ledger, fingerprints, `sign` command, tests) are built. The approved plan for the rest,
 including the review app, snapshots, removing the in-file signature fields and seed coverage, is
-`docs/plans/review_app.md`. Follow its build order and stop before each step that changes what the owner has signed.
+`docs/plans/review_app.md`. Follow its build order and stop before each step that changes what the owner has signed,
+who may sign, or the ledger entry format. Decisions I to M there cover signer roles, the two approvals,
+separation of duties and the AI never signing. Ledger addition L1 (`signer_role`) is approved; L2
+(policy entries for separation of duties) is not, so don't build it.
 
 1. **Sign-off ledger** in git, the same for every platform: one entry per signed item with the item ID,
    a fingerprint of its definition, signer, date and rubric version. Editing an item voids only that
@@ -86,7 +98,9 @@ including the review app, snapshots, removing the in-file signature fields and s
 Full-circle governance for Power BI first: find missing or weak descriptions in a model, retrieve
 definitions from its source system (read only), have AI draft what is missing (labelled as a best
 guess), get an owner to sign each item, write the metadata back to the model, ship it to Collibra, and
-give the warehouse team a list of definitions their source lacks. Order after step 2: a Power BI checker
+give the warehouse team a list of definitions their source lacks. In Collibra the approver accepts what
+Countersign signed (the second approval); Countersign reads that status back and enforces separation of
+duties, but never approves anything itself. Order after step 2: a Power BI checker
 on PBIP/TMDL files, then best guesses and column descriptions, then source and catalog connectors.
 
 ## Style

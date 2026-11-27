@@ -1,7 +1,9 @@
 # Plan: the Countersign review app (step 2.4)
 
 Status: approved 2026-11-26, with decisions A to E and F to H below. Building starts 2026-11-27 in a
-fresh session.
+fresh session. Amended 2026-11-26 with decisions I to M (signer roles, two approvals, separation of
+duties, the AI never signs). Of the two ledger changes in decision L, the owner approved L1 (`signer_role`)
+on 2026-11-26; L2 (policy entries) stays a proposal until the Collibra connector is planned.
 
 Goal: The owner never signs by hand-editing YAML again. The app is a thin Streamlit layer. Every button calls
 a function in `scripts/countersign_core/`, the same core the CLI (`scripts/sign.py`) and the MCP server use.
@@ -18,6 +20,11 @@ a function in `scripts/countersign_core/`, the same core the CLI (`scripts/sign.
 | F | Update the comment in `fct_independent_expenditures.sql` too, so 8 items need re-signing for decision C (section 5). |
 | G | Every seed a governed model depends on must be covered. **Filing reviews** are covered row by row: a model that depends on `filing_reviews` counts as signed only when every filing review is signed, and the report names any unsigned or edited review. **Any other seed** (today `committee_interest_groups`, which feeds `dim_committees`) has its contents included in the fingerprint of the models that depend on it, so adding a row voids that model's signature. Tests for both (section 7). Section 5a has the details. |
 | H | One-time backfill of snapshots for the 46 imported entries, writing a file only when the current definition hashes to the entry's existing fingerprint (section 4). |
+| I | **Allowed signers.** Each organization picks which roles may sign in Countersign, from Business Analyst, Business Owner and Product Owner. `governance/signers.yml` gets `allowed_roles`, and each signer gets a `role` and an `admin` flag. Sign and revoke refuse anyone whose role isn't allowed. The owner rule still applies on top. The Review and Status screens show the role (section 3a). |
+| J | **Two approvals.** An allowed signer signs in Countersign (V3), then the approver accepts in Collibra (V1). Countersign never marks anything certified or approved in Collibra: the future connector ships metadata and the signature, and reads back the approval status (section 3a). |
+| K | **Separation of duties** (the Countersign signer can't also be the Collibra approver): on by default. Only an admin can switch it, with an organization default and per-model overrides, and each change is a signed ledger entry. Enforcing it needs the Collibra connector, so it is planned here but not built yet (section 3a). |
+| L | **Ledger format.** L1, approved 2026-11-26: an optional `signer_role` field on new sign and revoke entries. L2, still a proposal: a new `policy` entry for separation-of-duties settings, decided when the Collibra connector is planned. Neither changes `REQUIRED_FIELDS` or any existing line, so the 46 existing entries and the chain stay valid (section 3a). |
+| M | **The AI never signs.** `signers.yml` lists people only, and no MCP tool, gateway call or agent can reach signing, revoking or policy changes. Safety checks enforce it (section 7). |
 
 ## What shapes the design
 
@@ -41,7 +48,9 @@ a function in `scripts/countersign_core/`, the same core the CLI (`scripts/sign.
 | `countersign_core/review.py` | `review_item(project, item_id)`, `review_draft(project, name)`, `signed_definition(project, item_id)`, `diff(old, new)` | Gathers everything the Review screen shows. `signed_definition` reads the snapshot, or for imported entries falls back to git (section 4). |
 | `countersign_core/snapshots.py` | `write_snapshot(project, item)`, `read_snapshot(project, fingerprint)`, `verify_snapshots(project)`, `plan_backfill(project)`, `backfill(plan)` | Decisions B and H, section 4. |
 | `countersign_core/lineage.py` and `items.py` (changes) | `upstream_seeds(project, model)`, plus seed contents in model definitions | Decision G, section 5a. |
-| `countersign_core/signing.py` (additions) | `signer_for(identity)`, `sign_reviewed(project, expected)` | Section 3. `commit()` writes snapshots before appending to the ledger. |
+| `countersign_core/signing.py` (additions) | `signer_for(identity)`, `sign_reviewed(project, expected)` | Section 3. `commit()` writes snapshots before appending to the ledger. `signer_for` returns the signer ID with their role and admin flag. |
+| `countersign_core/identity.py` (changes) | `load_signers`, `allowed_roles(project)`, `role_problems(project, signer)` | Decision I, section 3a. `plan_sign` and `revoke` add the role check to the identity check. |
+| `countersign_core/policy.py` (later, with the Collibra connector) | `separation_of_duties(project, model)`, `plan_policy(project, scope, enabled, signer, reason)`, `commit_policy(plan)` | Decision K, section 3a. Planned, not built. |
 | `countersign_core/dbt_state.py` (addition) | `run_build(project)` | Runs `dbt build` in `fec_semantic` with `PYTHONUTF8=1` and returns the exit code and the log tail. |
 
 ## 2. Screens
@@ -76,6 +85,8 @@ highlighting.
 - ledger history: signer, date, rubric version and any warned tests
 
 Buttons:
+- the signer's name and role in the header, and for each ledger entry the role recorded with it
+  ("role not recorded" for entries signed before roles existed)
 - "Check" → a `plan_sign` dry run that lists every check
 - "Sign" → section 3. Signing a model includes its unsigned dimensions and entities as separate
   entries, listed before you confirm.
@@ -86,6 +97,9 @@ Buttons:
   status and AI usability. For an unusable metric, the reason comes from `waiting_on_models` and
   `waiting_on_items`.
 - **Ledger:** `verify` results: chain status, snapshot check and counts by status.
+- **Signers:** the allowed roles, then each signer with their role and admin flag, marking any signer whose
+  role isn't allowed. Once decision K is built, the separation-of-duties setting: the organization
+  default, each per-model override, and the ledger entry that set it.
 - **Safety:** the latest `governance/ai_safety_report.json` and the summary in `ai_exposure_report.md`.
 
 Buttons: "Refresh"; "Run safety checks" runs `scripts/check_ai_safety.py` as a subprocess.
@@ -95,8 +109,9 @@ Buttons: "Refresh"; "Run safety checks" runs `scripts/check_ai_safety.py` as a s
 - **Same checks as `sign.py`:** the app calls `plan_sign`, which checks identity, owner, rubric, tests,
   freshness and the chain. The app adds no signing logic of its own.
 - **Same identity rule, with no signer picker:** `signer_for(git_identity())` looks up the signer in
-  `governance/signers.yml` from git `user.name` and `user.email`. If they don't match a listed signer,
-  every Sign button is disabled with the reason shown. The header always shows who is signing.
+  `governance/signers.yml` from git `user.name` and `user.email`. If they don't match a listed signer, or
+  their role isn't allowed, every Sign button is disabled with the reason shown. The header always shows
+  who is signing and their role.
 - **What you saw is what you sign:** when the Review screen is shown, it stores the fingerprints it
   displayed. "Sign" calls `sign_reviewed(expected)`, which plans again. It refuses if any fingerprint
   changed ("changed while you were reviewing; reload") or if any check fails, and only then commits.
@@ -105,6 +120,94 @@ Buttons: "Refresh"; "Run safety checks" runs `scripts/check_ai_safety.py` as a s
   `governance/signoffs.jsonl` and `governance/signed/`. Committing stays the owner's job.
 - **The MCP server stays unable to sign:** new safety checks confirm it can't reach `drafts.apply_draft`,
   `signing`, `snapshots` or `run_build`.
+
+## 3a. Signer roles, two approvals and separation of duties (decisions I to M)
+
+### Allowed signers (decision I)
+
+`governance/signers.yml` becomes:
+
+```yaml
+# Roles this organization lets sign in Countersign. Choose from: Business Analyst, Business Owner, Product Owner.
+allowed_roles: [Business Analyst, Business Owner, Product Owner]
+signers:
+  ryan-ouellette:
+    name: the owner
+    email: <unchanged>
+    role: Business Owner
+    admin: true
+```
+
+The owner's role and the three allowed roles are a proposal for this repo; the owner picks the real values.
+
+- `plan_sign` and `revoke` refuse, with the reason shown, when: the signer has no role; the role isn't one
+  of the three known roles; the role isn't in `allowed_roles`; or `allowed_roles` is missing or empty.
+- The owner rule stays: an allowed role lets you sign only items you own (reviews: any allowed signer).
+- The role is checked at sign-off. Changing someone's role later doesn't void what they already signed;
+  the Status screen marks any signer whose role is no longer allowed.
+- `admin` gives no extra signing rights. It only allows changing the separation-of-duties setting
+  (decision K).
+- Adding roles changes no item fingerprint and no existing ledger entry.
+
+### Two approvals (decision J)
+
+1. **Countersign (V3):** an allowed signer signs the item. It becomes signed in the ledger, and a metric
+   can be used by the AI once it and everything it depends on are signed, as today.
+2. **Collibra (V1):** the Collibra connector (later) ships the definition and its Countersign signature.
+   The approver accepts it in Collibra.
+
+Countersign never marks anything certified or approved in Collibra and never sets an approval status
+there. It only reads that status back, so the Status screen can show "signed in Countersign, waiting for
+Collibra approval" or "approved in Collibra". Collibra stays the source of truth.
+
+### Separation of duties (decision K, planned, not built)
+
+The rule: the person who signed an item in Countersign can't also be its approver in Collibra.
+
+- **On by default.** With no policy entries in the ledger, it is on for every model.
+- **Who can change it:** only a signer with `admin: true`, through a `sign.py policy` command (and later
+  an admin-only control in the app). Each change is a signed ledger entry (proposal L2 below).
+- **Scope:** an organization default, plus per-model overrides. A per-model override applies to the model
+  and to its dimensions, entities and metrics. Removing an override returns the model to the default.
+- **Enforcement** needs the connector, because Countersign can't see who approved in Collibra. When the
+  connector reads an approval, it compares the Collibra approver with the Countersign signer (matched
+  through a Collibra user field added to `signers.yml` then). If the rule is on and they are the same
+  person, Countersign reports a violation and doesn't show the item as approved. It never changes
+  anything in Collibra.
+- Built with the Collibra connector, not in this plan's build order.
+
+### Ledger changes (decision L: L1 approved, L2 still a proposal)
+
+Both are additions. `REQUIRED_FIELDS`, the hash chain and every existing line stay as they are, so the 46
+existing entries remain valid and `verify` keeps passing.
+
+**L1. `signer_role` on new entries (approved 2026-11-26).** Each new sign and revoke entry records the signer's role at the time,
+for example `"signer_role": "Business Owner"`. It is optional: entries without it (the 46 imported ones)
+show as "role not recorded". It doesn't affect status.
+
+**L2. `policy` entries for separation of duties (proposal, not approved; decide with the Collibra connector).** One new action, written only by `sign.py policy`:
+
+```json
+{"action": "policy", "item": "policy:separation_of_duties", "setting": {"enabled": false},
+ "fingerprint": "sha256:<hash of the canonical setting>", "reason": "...", "signer": "ryan-ouellette",
+ "signer_role": "Business Owner", "signer_admin": true, "git_name": "...", "git_email": "...",
+ "signed_on": "...", "signed_at": "...", "rubric_version": 1, "rubric_hash": "...", "prev": "..."}
+```
+
+- A per-model override uses `"item": "policy:separation_of_duties/model:<name>"`. Removing an override is
+  an entry with `"setting": {"enabled": null}`.
+- The latest entry for each policy item wins, the same way items work today.
+- Policy items aren't governed items: they never show in item status, the Inbox or rubric results.
+- `verify` checks that each policy entry was signed by someone with `signer_admin: true`.
+
+### The AI never signs (decision M)
+
+- `signers.yml` lists people only: each entry needs a name, a git email and an allowed role. No service
+  account, bot or agent identity.
+- Signing, revoking and policy changes need a person's git identity on this machine plus a deliberate
+  confirm. No MCP tool, gateway call or drafting code can reach `signing`, `snapshots`, `policy` or
+  `run_build` (safety checks in section 7).
+- The AI drafts; the Collibra approver is a person too.
 
 ## 4. Signed-definition snapshots (decision B)
 
@@ -225,6 +328,12 @@ seed upstream of it, the seed's columns, its rows, and its seed config. The conf
    - snapshot checks: hash matches name; a tampered snapshot is reported; a missing snapshot is reported;
      converting a snapshot to CRLF can't happen because it has no line breaks
    - `signer_for` maps the owner's identity and returns nothing for an unknown one
+   - **roles:** signing and revoking are refused for a signer with no role, an unknown role, a role not
+     in `allowed_roles`, or when `allowed_roles` is missing; allowed when the role is listed. The owner
+     rule still applies. Changing a role changes no fingerprint and no ledger status.
+   - L1: new entries carry `signer_role`; the 46 existing entries still verify
+   - (with the Collibra connector) separation of duties: on with no policy entries; a non-admin can't
+     change it; a per-model override beats the default; removing it restores the default
    - `sign_reviewed` refuses when a fingerprint changed after display
    - after decisions C and G: exactly the 9 listed items show as edited, and the rubric version stays 1
    - **row-signed seed:** an unsigned review, and separately an edited review, make
@@ -249,7 +358,9 @@ seed upstream of it, the seed's columns, its rows, and its seed config. The conf
 3. **Safety checks:**
    - the app imports nothing from `ai_gateway` or the drafting code that calls AI
    - `.streamlit/config.toml` binds to 127.0.0.1 with usage stats off
-   - the MCP server can't reach apply, sign, snapshot or build code
+   - the MCP server can't reach apply, sign, snapshot, policy or build code
+   - `signers.yml` lists only people with an allowed role, and nothing under `scripts/` that imports
+     `ai_gateway` imports `signing` or `policy`
 4. **Manual:** run the app in the browser pane and walk one draft through approve, build and sign, plus
    one revoke, with screenshots.
 
@@ -262,11 +373,17 @@ All automated tests run in `run_pipeline.ps1`.
    `backfill-snapshots`. The owner runs the backfill himself while all 46 fingerprints still match.
 3. Decisions C and G together: re-measure the 9-item list on a scratch copy and show it, make the
    changes, and have the owner re-sign the 9 items (in the app later, or with `sign.py` now).
-4. Inbox and Review core functions, plus the `signing.py` additions, with their unit tests.
-5. Confirm the Streamlit release and pin it (decision A).
-6. Status screen (read-only), then Inbox, then Review with signing.
-7. Screen tests, safety checks, the manual walk-through, and the `CLAUDE.md` Key files table.
+4. Signer roles (decision I): `signers.yml`, the role check in `plan_sign` and `revoke`, and their unit
+   tests, plus `signer_role` on new entries (L1, approved).
+5. Inbox and Review core functions, plus the `signing.py` additions, with their unit tests.
+6. Confirm the Streamlit release and pin it (decision A).
+7. Status screen (read-only), then Inbox, then Review with signing. Roles show on Review and Status.
+8. Screen tests, safety checks, the manual walk-through, and the `CLAUDE.md` Key files table.
 
-Steps 2 and 3 change what the owner has signed: stop and show him what will change before each one.
+Later, with the Collibra connector (not in this build order): separation of duties (decision K) and its
+policy entries (L2, which still needs the owner's OK).
+
+Steps 2 and 3 change what the owner has signed: stop and show him what will change before each one. Step 4
+changes who may sign and, with L1, the ledger entry format: stop and show him first.
 
 Each step ends with `run_pipeline.ps1 -SkipLoad` passing.
