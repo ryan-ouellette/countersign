@@ -1,0 +1,1 @@
+{"column":{"description":"Candidate name as registered with the FEC, usually LAST, FIRST in capitals.","dimension":{"type":"categorical"},"name":"candidate_name"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

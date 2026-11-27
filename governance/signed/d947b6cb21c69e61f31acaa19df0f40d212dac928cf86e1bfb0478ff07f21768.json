@@ -1,0 +1,1 @@
+{"column":{"description":"For PACs with a sponsoring organization, its type, for example corporation or labor organization.","dimension":{"type":"categorical"},"name":"organization_type"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

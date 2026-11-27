@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Signed-definition snapshots: the file bytes must hash to the file name, so git must never convert them.
+governance/signed/*.json -text

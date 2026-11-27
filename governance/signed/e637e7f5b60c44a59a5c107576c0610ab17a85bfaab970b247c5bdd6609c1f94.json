@@ -1,0 +1,1 @@
+{"column":{"description":"Committee name as registered with the FEC.","dimension":{"type":"categorical"},"name":"committee_name"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

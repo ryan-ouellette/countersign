@@ -1,0 +1,1 @@
+{"column":{"description":"Name of the organization that sponsors the committee, when there is one.","dimension":{"type":"categorical"},"name":"connected_organization"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

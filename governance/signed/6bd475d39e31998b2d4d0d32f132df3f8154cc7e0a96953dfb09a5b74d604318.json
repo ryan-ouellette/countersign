@@ -1,0 +1,1 @@
+{"column":{"description":"Party code exactly as the candidate reported it, for example DEM, REP, LIB, IND.","dimension":{"type":"categorical"},"name":"party_code"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

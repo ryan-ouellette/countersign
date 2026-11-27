@@ -1,0 +1,1 @@
+{"column":{"description":"FEC ID of the candidate supported or opposed. Joins to dim_candidates. Sometimes blank in FEC data.","entity":{"name":"candidate","type":"foreign"},"name":"candidate_id"},"kind":"entity","model":"fct_independent_expenditures","project_test_config":{},"tests":[],"unresolved_tests":[]}

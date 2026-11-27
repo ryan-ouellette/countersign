@@ -1,0 +1,1 @@
+{"column":{"description":"FEC designation, for example leadership PAC or principal campaign committee.","dimension":{"type":"categorical"},"name":"designation"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

@@ -1,0 +1,1 @@
+{"column":{"description":"Date the ad or communication was first publicly distributed.","dimension":{"type":"time"},"granularity":"day","name":"dissemination_date"},"kind":"dimension","model":"fct_independent_expenditures","project_test_config":{},"tests":[],"unresolved_tests":[]}

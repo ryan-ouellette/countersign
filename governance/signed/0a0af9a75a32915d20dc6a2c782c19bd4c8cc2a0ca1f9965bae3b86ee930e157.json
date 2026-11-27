@@ -1,0 +1,1 @@
+{"column":{"description":"Congressional district number. 00 for at-large seats, Senate and President.","dimension":{"type":"categorical"},"name":"district"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-11-26T21:26:31",
+  "checked_at": "2026-11-26T21:40:36",
   "policy_sha256": "86981843dfb0b0b4",
   "passed": 20,
   "total": 20,
@@ -90,9 +90,9 @@
     },
     {
       "group": "agents",
-      "check": "the MCP server cannot sign or write the sign-off ledger",
+      "check": "the MCP server cannot sign, write the sign-off ledger or store snapshots",
       "passed": true,
-      "detail": "no ledger or signing code is reachable from the MCP server"
+      "detail": "no ledger, signing or snapshot code is reachable from the MCP server"
     },
     {
       "group": "agents",
@@ -104,7 +104,7 @@
       "group": "structure",
       "check": "countersign_core imports nothing from the AI gateway",
       "passed": true,
-      "detail": "13 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "14 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",

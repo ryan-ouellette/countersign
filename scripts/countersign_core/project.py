@@ -49,6 +49,10 @@ class Project:
         return self.governance_dir / "signoffs.jsonl"
 
     @property
+    def signed_dir(self) -> Path:
+        return self.governance_dir / "signed"
+
+    @property
     def signers(self) -> Path:
         return self.governance_dir / "signers.yml"
 

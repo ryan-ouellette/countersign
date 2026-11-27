@@ -1,0 +1,1 @@
+{"column":{"description":"Whether the candidate is the incumbent, a challenger, or running for an open seat.","dimension":{"type":"categorical"},"name":"incumbent_challenger"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

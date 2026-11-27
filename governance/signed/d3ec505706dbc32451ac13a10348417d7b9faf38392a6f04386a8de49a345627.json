@@ -1,0 +1,1 @@
+{"column":{"description":"Interest group from seeds/committee_interest_groups.csv. Blank when the committee is not on that list, which ships empty.","dimension":{"type":"categorical"},"name":"interest_group"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

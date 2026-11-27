@@ -1,0 +1,1 @@
+{"column":{"description":"FEC candidate status, for example statutory candidate.","dimension":{"type":"categorical"},"name":"candidate_status"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

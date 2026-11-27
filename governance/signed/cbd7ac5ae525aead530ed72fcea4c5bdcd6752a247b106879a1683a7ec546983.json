@@ -1,0 +1,1 @@
+{"column":{"description":"Committee's party affiliation, Democratic, Republican, or Other or none.","dimension":{"type":"categorical"},"name":"party"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

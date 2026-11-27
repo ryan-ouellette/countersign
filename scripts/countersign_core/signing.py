@@ -2,7 +2,8 @@
 
 Every sign-off is two steps, so a caller can always show the person what is about to happen:
     plan = plan_sign(...)        # or plan_import_yaml(...); checks everything, writes nothing
-    commit(plan)                 # writes one ledger entry per item, only if every check passed
+    commit(plan)                 # stores each signed definition (snapshots.py), then writes one
+                                 # ledger entry per item, only if every check passed
 
 Checks at sign-off, per item:
     the signer is listed in governance/signers.yml and git user.name/user.email match them
@@ -19,7 +20,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import ledger
+from . import ledger, snapshots
 from .dbt_state import DbtState, DbtStateError, load_state, stale_files, test_check
 from .identity import GitIdentity, git_identity, identity_problems
 from .items import Item, load_items, resolve
@@ -202,6 +203,12 @@ def commit(plan: SignPlan) -> list[dict]:
     """Write one ledger entry per item in the plan. Refuses unless every check passed."""
     if not plan.ok:
         raise ledger.LedgerError("Not signed: the plan has problems. Fix them and plan again.")
+    problems = ledger.verify_chain(plan.project.ledger)
+    if problems:
+        raise ledger.LedgerError("The ledger chain is broken, so nothing was written: " + "; ".join(problems))
+    # Snapshots first, ledger second, so an entry never points at a missing snapshot.
+    for check in plan.checks:
+        snapshots.write_snapshot(plan.project, check.item)
     signed_at = _now()
     new = []
     for check in plan.checks:
@@ -264,17 +271,18 @@ class VerifyResult:
     chain_problems: list[str]
     statuses: dict[str, ItemStatus]
     entry_count: int
+    snapshots: snapshots.SnapshotReport
 
     def by_status(self, status: str) -> list[ItemStatus]:
         return [s for s in self.statuses.values() if s.status == status]
 
     @property
     def strict_ok(self) -> bool:
-        """What --strict fails on: a broken chain, or any signed item edited since signing."""
-        return not self.chain_problems and not self.by_status(ledger.EDITED)
+        """What --strict fails on: a broken chain, an altered or missing snapshot, or an item edited since signing."""
+        return not self.chain_problems and self.snapshots.ok and not self.by_status(ledger.EDITED)
 
 
 def verify(project: Project | None = None) -> VerifyResult:
     project = project or Project()
     return VerifyResult(ledger.verify_chain(project.ledger), item_statuses(project),
-                        len(ledger.read_lines(project.ledger)))
+                        len(ledger.read_lines(project.ledger)), snapshots.verify_snapshots(project))

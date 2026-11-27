@@ -1,0 +1,1 @@
+{"column":{"description":"Election year from the candidate's Statement of Candidacy or the state ballot list.","dimension":{"type":"categorical"},"name":"election_year"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

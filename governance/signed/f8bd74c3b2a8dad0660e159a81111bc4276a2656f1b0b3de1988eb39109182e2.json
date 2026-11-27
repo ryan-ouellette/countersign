@@ -1,0 +1,1 @@
+{"column":{"description":"Office sought, House, Senate or President.","dimension":{"type":"categorical"},"name":"office"},"kind":"dimension","model":"dim_candidates","project_test_config":{},"tests":[],"unresolved_tests":[]}

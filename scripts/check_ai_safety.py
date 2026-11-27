@@ -291,14 +291,15 @@ def _():
     return "no apply, certify or sign tools; the server never writes the semantic layer"
 
 
-@check("agents", "the MCP server cannot sign or write the sign-off ledger")
+@check("agents", "the MCP server cannot sign, write the sign-off ledger or store snapshots")
 def _():
     source = (SCRIPTS / "mcp_server.py").read_text(encoding="utf-8")
-    forbidden = ["countersign_core.signing", "countersign_core.ledger", "from countersign_core import",
+    forbidden = ["countersign_core.signing", "countersign_core.ledger", "countersign_core.snapshots",
+                 "from countersign_core import", "write_snapshot", "backfill(",
                  "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke("]
     found = [f for f in forbidden if f in source]
     assert not found, f"the MCP server references signing code: {found}"
-    return "no ledger or signing code is reachable from the MCP server"
+    return "no ledger, signing or snapshot code is reachable from the MCP server"
 
 
 PERSON_ONLY = {"apply_draft", "reject_draft"}   # only a person applies or rejects a draft

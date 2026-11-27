@@ -1,0 +1,1 @@
+{"column":{"description":"FEC committee type in plain language, for example \"Super PAC (independent expenditure-only)\".","dimension":{"type":"categorical"},"name":"committee_type"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

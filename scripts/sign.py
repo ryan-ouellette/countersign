@@ -10,6 +10,7 @@ Usage (from the project root):
     python scripts/sign.py sign fct_independent_expenditures --signer ryan-ouellette --dry-run
     python scripts/sign.py revoke metric:candidates_targeted --signer ryan-ouellette --reason "..."
     python scripts/sign.py import-yaml --signer ryan-ouellette   # one-time: bring in the old signatures
+    python scripts/sign.py backfill-snapshots --dry-run          # one-time: store the imported definitions
 
 Run `dbt build` inside fec_semantic first: signing checks the tests from the last build.
 """
@@ -19,7 +20,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from countersign_core import ledger
+from countersign_core import ledger, snapshots
 from countersign_core.items import load_items
 from countersign_core.project import Project
 from countersign_core.signing import SignPlan, commit, item_statuses, plan_import_yaml, plan_sign, revoke, verify
@@ -87,6 +88,18 @@ def cmd_verify(args) -> int:
               f"the signature no longer counts)")
     for s in result.by_status(ledger.OLDER_RUBRIC):
         print(f"    OLD RUBRIC  {s.item.id}  (signed under rubric version {s.entry['rubric_version']})")
+    snap = result.snapshots
+    print(f"  Snapshots: {snap.count} in {project.rel(project.signed_dir)}"
+          + ("" if snap.ok else " (PROBLEMS)"))
+    for f in snap.altered:
+        print(f"    ALTERED     {f}  (its contents no longer match its name)")
+    for m in snap.missing:
+        print(f"    MISSING     {m}  (signed in the ledger, but its definition was not stored)")
+    if snap.imported_without:
+        print(f"    {len(snap.imported_without)} imported entries have no snapshot yet; the app falls back to git "
+              f"for them (python scripts/sign.py backfill-snapshots)")
+    if snap.unreferenced:
+        print(f"    {len(snap.unreferenced)} snapshot(s) no ledger entry refers to (not a problem)")
     if not result.strict_ok:
         if args.strict:
             print("Ledger check failed (--strict).")
@@ -128,6 +141,38 @@ def cmd_import(args) -> int:
     return 0
 
 
+def cmd_backfill(args) -> int:
+    project = Project()
+    plan = snapshots.plan_backfill(project)
+    print("Store the signed definition of each imported ledger entry whose item is unchanged since import.\n"
+          "This writes files to " + project.rel(project.signed_dir) + " only. It writes no ledger entry and "
+          "signs nothing.\n")
+    for fp, item in plan.to_write:
+        print(f"  write {item.id}  ->  {project.rel(snapshots.snapshot_path(project, fp))}")
+    for s in plan.skipped:
+        print(f"  skip  {s}")
+    if plan.already:
+        print(f"  {len(plan.already)} entries already have their snapshot")
+    print(f"\n{len(plan.to_write)} to write, {len(plan.skipped)} skipped, {len(plan.already)} already stored.")
+    if not plan.to_write:
+        print("Nothing to write.")
+        return 0
+    if args.dry_run:
+        print("Dry run: nothing written.")
+        return 0
+    if not confirm(f"Type yes to write {len(plan.to_write)} snapshot file(s): "):
+        print("Nothing written.")
+        return 1
+    try:
+        written = snapshots.backfill(plan)
+    except snapshots.SnapshotError as e:
+        print(e)
+        return 1
+    print(f"Wrote {len(written)} snapshot(s). The ledger was not changed. "
+          f"Commit {project.rel(project.signed_dir)} when you are ready.")
+    return 0
+
+
 def cmd_revoke(args) -> int:
     try:
         entry = revoke(Project(), args.item, args.signer, args.reason)
@@ -166,6 +211,11 @@ def main() -> None:
     p = sub.add_parser("import-yaml", help="One time: bring the signatures in the source files into the ledger")
     p.add_argument("--signer", required=True)
     p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("backfill-snapshots",
+                       help="One time: store the definitions of imported entries whose items are unchanged")
+    p.add_argument("--dry-run", action="store_true", help="Show what would be written, write nothing")
+    p.set_defaults(func=cmd_backfill)
 
     args = parser.parse_args()
     sys.exit(args.func(args))

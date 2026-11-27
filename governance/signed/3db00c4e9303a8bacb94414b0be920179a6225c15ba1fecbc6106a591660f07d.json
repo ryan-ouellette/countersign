@@ -1,0 +1,1 @@
+{"column":{"description":"One-letter FEC committee type code, for example O for super PAC.","dimension":{"type":"categorical"},"name":"committee_type_code"},"kind":"dimension","model":"dim_committees","project_test_config":{},"tests":[],"unresolved_tests":[]}

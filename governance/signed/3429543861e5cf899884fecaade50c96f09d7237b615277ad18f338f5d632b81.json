@@ -1,0 +1,1 @@
+{"column":{"description":"Date the FEC received the filing.","dimension":{"type":"time"},"granularity":"day","name":"filing_received_date"},"kind":"dimension","model":"fct_independent_expenditures","project_test_config":{},"tests":[],"unresolved_tests":[]}

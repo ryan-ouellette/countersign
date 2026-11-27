@@ -1,0 +1,1 @@
+{"column":{"description":"Election the spending was for, primary, general, special, runoff, convention or other.","dimension":{"type":"categorical"},"name":"election_type"},"kind":"dimension","model":"fct_independent_expenditures","project_test_config":{},"tests":[],"unresolved_tests":[]}
