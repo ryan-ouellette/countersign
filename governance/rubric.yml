@@ -1,19 +1,19 @@
-# Rubric as code: what every part of the semantic layer must carry before it can be certified
+# Rubric as code: what every part of the semantic layer must carry before it can be signed
 # or used by the AI. scripts/check_governance.py reads this file and the dbt manifest.
 #
 # Sections: models (with their dimensions and entities) and metrics.
 # Field paths starting with meta. refer to the object's config.meta block.
-# Rules under when_certified apply only once the object is marked certified: true.
+# Signatures are not part of the rubric: they live only in the sign-off ledger (scripts/sign.py).
 #
 # Each rule's source, so the standard can be explained and defended:
 #   description, label, owner, tests: dbt's documentation guidance (every model, column and metric documented)
 #   grain: Kimball dimensional modeling (declare the grain before anything else)
 #   source and lineage fields: so every number can be traced to the public file it came from
-#   certification fields: Countersign's own rule, "If it isn't signed, it doesn't count."
 #   evidence: traceability, so an AI-drafted definition shows what existing documentation it rests on
 
-# version: raise this whenever a rule changes. Sign-offs made under a lower version show as
-# "signed under an older rubric" until they are signed again (scripts/sign.py).
+# version: raise this when a rule gets stricter. Sign-offs made under a lower version show as
+# "signed under an older rubric" until they are signed again (scripts/sign.py). Loosening or
+# removing a rule does not raise it.
 version: 1
 
 models:
@@ -34,13 +34,6 @@ models:
       required: true
     meta.source_url:
       required: true
-  when_certified:
-    meta.certified_by:
-      required: true
-      not_allowed: [CHANGE-ME]
-    meta.certified_on:
-      required: true
-      date_format: "%Y-%m-%d"
 
 dimensions:
   rules:
@@ -82,10 +75,3 @@ metrics:
       required: true
       min_items: 1
       required_when_present: meta.drafted_model   # drafts made by scripts/draft_metric.py must show their sources
-  when_certified:
-    meta.certified_by:
-      required: true
-      not_allowed: [CHANGE-ME]
-    meta.certified_on:
-      required: true
-      date_format: "%Y-%m-%d"

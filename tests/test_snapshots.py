@@ -13,7 +13,7 @@ from tests.support import FACT_YML, IDENTITY, SIGNER, TempProject, needs_dbt_sta
 from countersign_core import ledger, snapshots
 from countersign_core.fingerprint import _normalize
 from countersign_core.items import load_items
-from countersign_core.signing import commit, item_statuses, plan_import_yaml, plan_sign, revoke, verify
+from countersign_core.signing import commit, item_statuses, plan_sign, revoke, verify
 
 METRIC = "metric:total_independent_expenditures"
 CYCLE = "dimension:fct_independent_expenditures.election_cycle"
@@ -114,8 +114,8 @@ class Snapshots(TempProject):
 
     # ---- one-time backfill of imported entries ----
     def imported_without_snapshots(self):
-        written = commit(plan_import_yaml(self.project, SIGNER, identity=IDENTITY))
-        shutil.rmtree(self.project.signed_dir)          # as if imported before snapshots existed
+        written = self.sign_everything(method="imported")   # like the 46 entries imported in 2026
+        shutil.rmtree(self.project.signed_dir)               # as if imported before snapshots existed
         return written
 
     def test_imported_entries_without_snapshots_are_not_a_failure(self):

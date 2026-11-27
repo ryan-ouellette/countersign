@@ -29,9 +29,10 @@ only signed metadata counts. This repo is the reference implementation on public
   ledger entry. Planned; it needs the Collibra connector, so don't build it yet.
 - **Ledger format changes need the owner's OK first**, and the existing entries must stay valid.
 - **Never commit** `.env`, `data/*.duckdb`, `drafts/` or `governance/ai_gateway_log.jsonl`.
-- **Signed items are the owner's.** Do not edit a block with `certified: true` (models and metrics in
-  `fec_semantic/models/marts/*.yml`, reviews in `fec_semantic/seeds/filing_reviews.csv`) without telling
-  him first: an edit voids the signature.
+- **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
+  status` lists what is signed). Do not edit a signed item (models, dimensions, entities and metrics in
+  `fec_semantic/models/marts/*.yml`, their SQL and upstream SQL, the seeds they depend on, and reviews in
+  `fec_semantic/seeds/filing_reviews.csv`) without telling him first: an edit voids the signature.
 - **Direction rules for future connectors:** never write to source systems (Snowflake, Fabric). Writes
   to Power BI models are metadata only: never data, never measure logic. Collibra is the source of truth.
 - Ask before adding dependencies, and pin every version in `requirements.txt`.
@@ -61,7 +62,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
-| `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, import-yaml) over the plain Python core: items, fingerprints, ledger, signing |
+| `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts |
+| `governance/signed/` | Signed-definition snapshots, one file per fingerprint; written when signing |
 | `governance/signers.yml` | Who may sign: each signer ID with the git user.name and user.email it must match (allowed roles, and each signer's role and admin flag, are planned in build step 4) |
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py` |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |

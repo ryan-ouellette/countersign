@@ -41,9 +41,11 @@ class ItemFingerprints(TempProject):
         self.assertEqual(self.changed_after(FACT_YML, "# ---- columns used by metrics ----", "# ---- metric columns ----"),
                          set())
 
-    def test_signature_fields_change_nothing(self):
-        self.assertEqual(self.changed_after(FACT_YML, "certified_on: 2026-11-24", "certified_on: 2026-12-01"), set())
-        self.assertEqual(self.changed_after(FACT_YML, "certified: true", "certified: false"), set())
+    def test_old_signature_fields_change_nothing(self):
+        # they no longer exist, but if one reappears it must never count toward a fingerprint
+        self.assertEqual(self.changed_after(FACT_YML, "        drafted_by: claude\n        source_data: FEC bulk file",
+                                            "        drafted_by: claude\n        certified: true\n"
+                                            "        certified_by: someone\n        source_data: FEC bulk file"), set())
 
     def test_metric_description_changes_only_that_metric(self):
         changed = self.changed_after(FACT_YML, "Each transaction counts once", "Each transaction counts exactly once")
@@ -87,7 +89,9 @@ class ItemFingerprints(TempProject):
     def test_review_signature_columns_do_not_count_but_reason_does(self):
         review = "review:1778759"
         self.assertIn(review, load_items(self.project))
-        self.assertEqual(self.changed_after(REVIEWS, ",claude,ryan-ouellette,", ",claude,someone-else,"), set())
+        # the old signature columns are gone; if they come back, they still don't count
+        self.assertEqual(self.changed_after(REVIEWS, "reason,proposed_by\n", "reason,proposed_by,reviewed_by,reviewed_on\n"),
+                         set())
         changed = self.changed_after(REVIEWS, "Implausible single expenditure of $9,978,412,568",
                                      "Implausible single expenditure of $9,978,412,569")
         self.assertEqual(changed, {review})

@@ -1,7 +1,7 @@
 """Signing: check an item at sign-off, then write the ledger.
 
 Every sign-off is two steps, so a caller can always show the person what is about to happen:
-    plan = plan_sign(...)        # or plan_import_yaml(...); checks everything, writes nothing
+    plan = plan_sign(...)        # checks everything, writes nothing
     commit(plan)                 # stores each signed definition (snapshots.py), then writes one
                                  # ledger entry per item, only if every check passed
 
@@ -52,11 +52,19 @@ def item_statuses(project: Project | None = None, items: dict[str, Item] | None 
 
 
 def model_is_signed(statuses: dict[str, ItemStatus], model_name: str) -> bool:
-    """A model counts as signed only when it and every one of its dimensions and entities are."""
+    """A model counts as signed only when it, every one of its dimensions and entities, and every row of
+    every row-signed seed upstream of it (the filing reviews) are signed."""
+    return not unsigned_parts(statuses, model_name, include_model=True)
+
+
+def unsigned_parts(statuses: dict[str, ItemStatus], model_name: str, include_model: bool = False) -> list[str]:
+    """The items that keep a model from counting as signed, each with its status."""
     model = statuses.get(f"model:{model_name}")
-    if model is None or not model.counts_as_signed:
-        return False
-    return all(statuses[c].counts_as_signed for c in model.item.children if c in statuses)
+    if model is None:
+        return [f"model:{model_name} ({ledger.UNSIGNED})"]
+    parts = [model.item.id] if include_model else []
+    parts += model.item.children + model.item.reviews
+    return [f"{p} ({statuses[p].status})" for p in parts if p in statuses and not statuses[p].counts_as_signed]
 
 
 # ---------------------------------------------------------------- planning a sign-off
@@ -77,12 +85,13 @@ class SignPlan:
     project: Project
     signer: str
     identity: GitIdentity
-    method: str                          # "sign" or "imported"
+    method: str                          # "sign" (the 46 entries imported in 2026 say "imported")
     checks: list[ItemCheck]
     problems: list[str]                  # problems with the whole plan (identity, ledger, dbt state)
     skipped: list[str]                   # items left out, with the reason, e.g. already signed
     rubric_version: int
     rubric_hash: str
+    notes: list[str] = field(default_factory=list)   # not blocking: e.g. reviews the model waits on
 
     @property
     def ok(self) -> bool:
@@ -156,41 +165,19 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
         _check_item(check, signer, project, state, rubric_results)
         checks.append(check)
 
+    # A model that depends on filing reviews counts as signed only once every review is signed. Reviews
+    # are decisions about filings, so they are signed on their own, never along with the model.
+    notes = []
+    for item_id, parent in wanted:
+        if parent is None and items[item_id].reviews:
+            waiting = [r for r in items[item_id].reviews if not statuses[r].counts_as_signed]
+            notes += [f"{r} is {statuses[r].status}: sign it on its own; {item_id} counts as signed only "
+                      f"once every review is" for r in waiting]
+
     if not checks and not problems:
         problems.append("nothing to sign")
     return SignPlan(project, signer, identity, "sign", checks, problems, skipped,
-                    rubric_version(rubric), rubric_hash(rubric))
-
-
-def plan_import_yaml(project: Project | None, signer: str, *, identity: GitIdentity | None = None) -> SignPlan:
-    """Turn the old in-file signatures (certified_by/certified_on, reviewed_by/reviewed_on) into ledger
-    entries, for items signed by `signer` that have no ledger entry yet. Dimensions and entities take
-    their model's signature. Each entry keeps the original sign-off date and is marked as imported."""
-    project = project or Project()
-    items = load_items(project)
-    statuses = item_statuses(project, items)
-    identity, rubric, problems, state, rubric_results = _context(project, signer, identity)
-
-    checks, skipped = [], []
-    for item_id, item in items.items():
-        sig = item.yaml_signature
-        if sig is None:
-            continue
-        if statuses[item_id].entry is not None:
-            skipped.append(f"{item_id}: already in the ledger")
-            continue
-        if sig["signer"] != signer:
-            skipped.append(f"{item_id}: signed in the file by {sig['signer']}, not {signer}")
-            continue
-        check = ItemCheck(item, statuses[item_id].status, sig["signed_on"],
-                          added_with=f"model:{item.model}" if item.kind in ("dimension", "entity") else None)
-        _check_item(check, signer, project, state, rubric_results)
-        checks.append(check)
-
-    if not checks and not problems:
-        problems.append("no in-file signatures left to import")
-    return SignPlan(project, signer, identity, "imported", checks, problems, skipped,
-                    rubric_version(rubric), rubric_hash(rubric))
+                    rubric_version(rubric), rubric_hash(rubric), notes)
 
 
 # ---------------------------------------------------------------- writing
@@ -228,8 +215,6 @@ def commit(plan: SignPlan) -> list[dict]:
             "tests_passed": check.tests_passed,
             "tests_warned": check.tests_warned,
         }
-        if plan.method == "imported":
-            entry["note"] = "imported from the signature fields in the source file"
         new.append(entry)
     return ledger.append(plan.project.ledger, new)
 

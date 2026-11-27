@@ -23,7 +23,8 @@ from .project import Project
 from .sensitivity import sensitivity_of
 
 FACT_MODEL = "fct_independent_expenditures"
-GOVERNANCE_FIELDS = ("owner", "drafted_by", "drafted_model", "certified", "certified_by", "certified_on")
+GOVERNANCE_FIELDS = ("owner", "drafted_by", "drafted_model")   # Countersign sets these, never the AI
+SIGNATURE_FIELDS = ("certified", "certified_by", "certified_on")  # old in-file signature: drafts never carry it
 METRIC_TYPES = {"simple", "ratio", "derived", "cumulative"}
 SIMPLE_AGGS = {"sum", "count", "count_distinct", "average", "min", "max", "median", "sum_boolean", "percentile"}
 SQL_WORDS = {
@@ -214,13 +215,34 @@ def stamp_governance(metric: dict, layer: dict, drafted_by: str, model: str,
                 stamped_items.append(item)
         meta["evidence"] = stamped_items
         meta.setdefault("conflicts", [])
-    for field in GOVERNANCE_FIELDS:
+    for field in GOVERNANCE_FIELDS + SIGNATURE_FIELDS:
         meta.pop(field, None)
     owner = layer["fact"].get("config", {}).get("meta", {}).get("owner")
-    stamped = {"owner": owner, "drafted_by": drafted_by, "drafted_model": model,
-               "certified": False, "certified_by": None, "certified_on": None}
+    stamped = {"owner": owner, "drafted_by": drafted_by, "drafted_model": model}
     metric["config"]["meta"] = {**stamped, **meta}
     return metric
+
+
+def signed_metric_names(project: Project | None = None) -> set[str] | None:
+    """Metrics signed in the ledger, as of the last governance check (governance/report.json).
+
+    Read from the report rather than the ledger so drafting code never loads the signing code. None when
+    there is no report yet.
+    """
+    report = _project(project).governance_dir / "report.json"
+    if not report.exists():
+        return None
+    data = json.loads(report.read_text(encoding="utf-8"))
+    return {m["metric"] for m in data.get("metrics", []) if m.get("certified")}
+
+
+def signature_field_errors(metric: dict) -> list[str]:
+    """Drafts never carry the old in-file signature fields: signatures live only in the sign-off ledger."""
+    meta = (metric.get("config") or {}).get("meta") or {}
+    found = [f for f in SIGNATURE_FIELDS if f in meta]
+    if not found:
+        return []
+    return [f"remove {', '.join(found)}: signatures live in the sign-off ledger, so a draft never carries them"]
 
 
 def check_draft(text: str, project: Project | None = None, layer: dict | None = None) -> dict:
@@ -232,9 +254,8 @@ def check_draft(text: str, project: Project | None = None, layer: dict | None = 
     layer = layer if layer is not None else load_layer(project)
     errors, warnings = check_metric(metric, layer)
     errors += check_evidence(metric, None)
+    errors += signature_field_errors(metric)
     meta = (metric.get("config") or {}).get("meta") or {}
-    if meta.get("certified"):
-        errors.append("drafts must arrive uncertified; sign it after it is in the layer and checked")
     conflicts = meta.get("conflicts") or []
     return {"metric": metric, "errors": errors, "warnings": warnings,
             "conflicts": conflicts if isinstance(conflicts, list) else [conflicts]}
@@ -341,17 +362,17 @@ def process_draft(text: str, request: str, layer: dict, evidence: dict[str, dict
 # ---------------------------------------------------------------- a person's decisions: apply or reject
 
 def apply_draft(name_or_path: str, project: Project | None = None) -> str:
-    """Add a checked draft to the fact model's YAML, uncertified. Only a person calls this."""
+    """Add a checked draft to the fact model's YAML, unsigned. Only a person calls this; signing comes after
+    a dbt build, through the sign-off ledger."""
     project = _project(project)
     path = _resolve(name_or_path, project)
     metric = extract_metric(path.read_text(encoding="utf-8"))
     layer = load_layer(project)
     errors, warnings = check_metric(metric, layer)
     errors += check_evidence(metric, None)
+    errors += signature_field_errors(metric)
     if errors:
         raise DraftError("Not applied:\n" + "\n".join(f"  - {e}" for e in errors))
-    if ((metric.get("config") or {}).get("meta") or {}).get("certified"):
-        raise DraftError("Not applied: drafts must arrive uncertified. Sign it after it is in the layer and checked.")
 
     fact_yaml = project.fact_yaml
     original = fact_yaml.read_text(encoding="utf-8")
@@ -368,7 +389,7 @@ def apply_draft(name_or_path: str, project: Project | None = None) -> str:
     notes = "".join(f"\nWARNING: {w}" for w in warnings)
     conflicts = ((metric.get("config") or {}).get("meta") or {}).get("conflicts") or []
     notes += "".join(f"\nCONFLICT for the owner to resolve before signing: {c}" for c in conflicts)
-    return f"Added {metric['name']} to {project.rel(fact_yaml)} (uncertified).{notes}"
+    return f"Added {metric['name']} to {project.rel(fact_yaml)} (unsigned).{notes}"
 
 
 def reject_draft(name: str, reason: str, who: str, project: Project | None = None) -> str:

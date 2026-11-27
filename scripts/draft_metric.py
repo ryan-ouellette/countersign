@@ -7,7 +7,8 @@ Two ways to draft, with the same checks:
       (scripts/mcp_server.py): the agent asks for draft context and submits its draft.
 
 Either way the AI only drafts. Countersign sets every governance field itself (owner, drafted_by,
-certified: false), checks the draft against the semantic layer, and never certifies anything.
+drafted_model; a draft is never signed), checks the draft against the semantic layer, and never signs
+anything.
 
 Usage (from the project root, with the virtual environment active):
     python scripts/draft_metric.py draft "spending supporting candidates"
@@ -152,8 +153,8 @@ def build_items(layer: dict, request: str, evidence: dict[str, dict],
                 user_input_sensitivity: str = "public") -> list[Item]:
     """Everything a drafter needs, as labelled pieces the gateway can filter one by one."""
     fact_level = sensitivity_of(layer["fact_node"])
-    certified = [m for m in layer["metrics"].values() if m.get("config", {}).get("meta", {}).get("certified")]
-    examples = certified or list(layer["metrics"].values())
+    signed = drafts.signed_metric_names() or set()     # signed in the ledger, per the last governance check
+    examples = [m for m in layer["metrics"].values() if m["name"] in signed] or list(layer["metrics"].values())
     items = [
         Item("instruction", f"Draft ONE new metric for this request:", "countersign", "public", "Task"),
         Item("request", f'"{request}"', "request", user_input_sensitivity, "Task"),
@@ -284,7 +285,7 @@ def main() -> None:
     p_draft.add_argument("--context", help="What the person asking means, in their words (cited as ctx:requester)")
     p_draft.add_argument("--response-file", help="Replay a saved model answer instead of calling a model (testing)")
     p_draft.set_defaults(func=cmd_draft)
-    p_apply = sub.add_parser("apply", help="Check a reviewed draft and add it to the semantic layer, uncertified")
+    p_apply = sub.add_parser("apply", help="Check a reviewed draft and add it to the semantic layer, unsigned")
     p_apply.add_argument("draft_file")
     p_apply.set_defaults(func=cmd_apply)
     p_models = sub.add_parser("models", help="List Gemini models your key can use")

@@ -4,6 +4,9 @@ project macro any of that SQL calls (including macros called by macros).
 Read straight from the files, so a model's fingerprint does not depend on a fresh dbt parse.
 Changing the amendment rule in int_ie__current_filings therefore changes the fingerprint of
 fct_independent_expenditures, which voids its signature.
+
+upstream_seeds() follows the same ref() chain to the seeds a model depends on, directly or through
+upstream models. items.py decides how each seed is covered (row by row, or by its contents).
 """
 
 from __future__ import annotations
@@ -78,6 +81,29 @@ def upstream_code(project: Project, model_name: str) -> dict[str, str]:
         pending_macros |= macros_called(text, macros) - seen_macros
 
     return {project.rel(path): code_fingerprint(text) for path, text in sorted(files.items())}
+
+
+def seed_files(project: Project) -> dict[str, Path]:
+    """Seed name -> its CSV file."""
+    return {p.stem: p for p in sorted(project.seeds_dir.glob("*.csv"))} if project.seeds_dir.exists() else {}
+
+
+def upstream_seeds(project: Project, model_name: str) -> list[str]:
+    """Every seed the model reaches through ref(), directly or through upstream models, sorted."""
+    sql_files = model_sql_files(project)
+    seeds = seed_files(project)
+    found: set[str] = set()
+    pending, seen = [model_name], set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if name in seeds:
+            found.add(name)
+        elif name in sql_files:
+            pending += sorted(refs_in(sql_files[name].read_text(encoding="utf-8")) - seen)
+    return sorted(found)
 
 
 def upstream_paths(project: Project, model_name: str) -> list[Path]:

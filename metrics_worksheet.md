@@ -102,6 +102,6 @@ from the `fec_semantic` folder.
 
 1. `dbt parse`, then `python scripts/check_governance.py` until it passes.
 2. Query it with `mf query` and check it against its known answer.
-3. Only then set `certified: true`, `certified_by` and `certified_on`. A metric that filters or
-   groups through `committee__` or `candidate__` also needs `dim_committees` or `dim_candidates`
-   certified before the AI can use it.
+3. Only then sign it: `python scripts/sign.py sign metric:<name> --signer <you>`. A metric that
+   filters or groups through `committee__` or `candidate__` also needs `dim_committees` or
+   `dim_candidates` signed before the AI can use it.

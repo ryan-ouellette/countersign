@@ -47,8 +47,6 @@ seeds:
         decision: varchar
         reason: varchar
         proposed_by: varchar
-        reviewed_by: varchar
-        reviewed_on: date
 
 flags:
   # dbt's parse cache reports false "duplicate metric" errors after metric YAML edits in the

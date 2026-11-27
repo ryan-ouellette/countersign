@@ -5,8 +5,8 @@ from rubric.governed_objects, the same IDs items.py gives the ledger.
 
 A metric is usable by the AI only when all of these hold:
     the metric is signed and passes the rubric
-    every model behind it is signed (with all its dimensions and entities) and passes the rubric,
-    including models reached through joins
+    every model behind it is signed (with all its dimensions and entities, and every filing review
+    when it depends on filing_reviews) and passes the rubric, including models reached through joins
     every dimension and entity its filters use is signed (named in the result, so an edited
     committee__committee_category shows up as the reason)
     every metric it is built from (ratio and derived inputs) is signed and passes the rubric
@@ -19,20 +19,13 @@ import re
 
 from .ledger import UNSIGNED
 from .project import Project
+from .items import old_signature_fields
 from .rubric import (apply, build_ctx, entity_to_semantic_model, get_field, governed_objects, load_rubric,
                      meta_of, model_node, models_behind, filters_of)
-from .signing import ItemStatus, item_statuses, model_is_signed
+from .signing import ItemStatus, item_statuses, unsigned_parts
 
 FILTER_REF = re.compile(r"""(Dimension|TimeDimension|Entity)\(\s*['"]([a-z0-9_]+)['"]""")
 GRAINS = {"day", "week", "month", "quarter", "year"}
-
-
-def ledger_note(yaml_certified: bool, signed: bool) -> str | None:
-    if yaml_certified and not signed:
-        return "YAML says certified, but the ledger has no current signature (the ledger wins)"
-    if signed and not yaml_certified:
-        return "signed in the ledger; the YAML certified field is out of date"
-    return None
 
 
 def _model_of_entity(manifest: dict, entity: str, entity_to_sm: dict) -> str | None:
@@ -96,23 +89,18 @@ def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] |
     for sm in sorted(manifest["semantic_models"].values(), key=lambda s: s["name"]):
         node = model_node(manifest, sm)
         name = node["name"]
-        yaml_certified = meta_of(node).get("certified") is True
-        is_signed = model_is_signed(statuses, name)
-        problems = apply(rubric.get("models", {}), node, ctx, yaml_certified)
-        unsigned_parts = []
+        problems = apply(rubric.get("models", {}), node, ctx)
         for item_id, section, obj in children.get(name, []):
-            for p in apply(rubric.get(section, {}), obj, ctx, False):
+            for p in apply(rubric.get(section, {}), obj, ctx):
                 problems.append(f"{item_id}: {p}")
-            if not signed(item_id):
-                unsigned_parts.append(f"{item_id} ({status(item_id)})")
+        parts = unsigned_parts(statuses, name)            # dimensions, entities and filing reviews
+        is_signed = signed(f"model:{name}") and not parts
         models[name] = {
             "model": name,
             "item": f"model:{name}",
             "certified": is_signed,
             "ledger_status": status(f"model:{name}"),
-            "unsigned_parts": unsigned_parts,
-            "yaml_certified": yaml_certified,
-            "ledger_note": ledger_note(yaml_certified, is_signed),
+            "unsigned_parts": parts,
             "drafted_by": meta_of(node).get("drafted_by"),
             "dimensions": len(sm["dimensions"]),
             "entities": len(sm["entities"]),
@@ -121,14 +109,12 @@ def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] |
         }
 
     metrics_by_name = {m["name"]: (uid, m) for uid, m in manifest.get("metrics", {}).items()}
-    metric_problems = {name: apply(rubric.get("metrics", {}), m, ctx, get_field(m, "meta.certified") is True)
-                       for name, (_, m) in metrics_by_name.items()}
+    metric_problems = {name: apply(rubric.get("metrics", {}), m, ctx) for name, (_, m) in metrics_by_name.items()}
 
     metrics = []
     for name in sorted(metrics_by_name):
         uid, metric = metrics_by_name[name]
         item_id = f"metric:{name}"
-        yaml_certified = get_field(metric, "meta.certified") is True
         is_signed = signed(item_id)
         problems = list(metric_problems[name])
         depends_on = sorted(models_behind(uid, manifest, entity_to_sm))
@@ -146,8 +132,6 @@ def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] |
             "item": item_id,
             "certified": is_signed,
             "ledger_status": status(item_id),
-            "yaml_certified": yaml_certified,
-            "ledger_note": ledger_note(yaml_certified, is_signed),
             "drafted_by": get_field(metric, "meta.drafted_by"),
             "depends_on_models": depends_on,
             "filters_on": sorted(filtered),
@@ -162,6 +146,7 @@ def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] |
     return {
         "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
         "signatures_from": project.rel(project.ledger),
+        "old_signature_fields": old_signature_fields(project),
         "models": list(models.values()),
         "metrics": metrics,
     }

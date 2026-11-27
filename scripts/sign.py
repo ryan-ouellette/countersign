@@ -9,8 +9,7 @@ Usage (from the project root):
     python scripts/sign.py sign metric:total_independent_expenditures --signer ryan-ouellette
     python scripts/sign.py sign fct_independent_expenditures --signer ryan-ouellette --dry-run
     python scripts/sign.py revoke metric:candidates_targeted --signer ryan-ouellette --reason "..."
-    python scripts/sign.py import-yaml --signer ryan-ouellette   # one-time: bring in the old signatures
-    python scripts/sign.py backfill-snapshots --dry-run          # one-time: store the imported definitions
+    python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
 
 Run `dbt build` inside fec_semantic first: signing checks the tests from the last build.
 """
@@ -23,7 +22,7 @@ import sys
 from countersign_core import ledger, snapshots
 from countersign_core.items import load_items
 from countersign_core.project import Project
-from countersign_core.signing import SignPlan, commit, item_statuses, plan_import_yaml, plan_sign, revoke, verify
+from countersign_core.signing import SignPlan, commit, item_statuses, plan_sign, revoke, verify
 
 LABELS = {
     ledger.SIGNED: "SIGNED",
@@ -46,6 +45,8 @@ def show_plan(plan: SignPlan, verb: str) -> None:
             print(f"         - {p}")
     for s in plan.skipped:
         print(f"  skip {s}")
+    for n in plan.notes:
+        print(f"  note {n}")
     for p in plan.problems:
         print(f"\n  Cannot sign: {p}")
     print()
@@ -125,22 +126,6 @@ def cmd_sign(args) -> int:
     return 0
 
 
-def cmd_import(args) -> int:
-    plan = plan_import_yaml(Project(), args.signer)
-    show_plan(plan, "Import the signatures in the source files into the ledger")
-    if not plan.ok:
-        print("Nothing written.")
-        return 1
-    print("Each entry keeps the original sign-off date and is marked as imported. Dimensions and entities\n"
-          "take their model's signature. By confirming, you sign each of these items as they are today.")
-    if not confirm(f"Type yes to write {len(plan.checks)} ledger entries: "):
-        print("Nothing written.")
-        return 1
-    written = commit(plan)
-    print(f"Imported {len(written)} signature(s) into {plan.project.rel(plan.project.ledger)}.")
-    return 0
-
-
 def cmd_backfill(args) -> int:
     project = Project()
     plan = snapshots.plan_backfill(project)
@@ -207,10 +192,6 @@ def main() -> None:
     p.add_argument("--signer", required=True)
     p.add_argument("--reason", required=True)
     p.set_defaults(func=cmd_revoke)
-
-    p = sub.add_parser("import-yaml", help="One time: bring the signatures in the source files into the ledger")
-    p.add_argument("--signer", required=True)
-    p.set_defaults(func=cmd_import)
 
     p = sub.add_parser("backfill-snapshots",
                        help="One time: store the definitions of imported entries whose items are unchanged")

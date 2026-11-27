@@ -9,9 +9,6 @@ models:
         owner: ryan-ouellette
         grain: One row per FEC candidate ID for the loaded election cycle.
         drafted_by: claude
-        certified: true
-        certified_by: ryan-ouellette
-        certified_on: 2026-11-24
         source_data: FEC candidate master file (cn<yy>.zip)
         source_url: https://www.fec.gov/campaign-finance-data/candidate-master-file-description/
     semantic_model:

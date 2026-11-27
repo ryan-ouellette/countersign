@@ -75,15 +75,11 @@ def applies(rule: dict, obj: dict) -> bool:
     return get_field(obj, other) not in (None, "", [])
 
 
-def apply(section: dict, obj: dict, ctx: dict, certified: bool) -> list[str]:
+def apply(section: dict, obj: dict, ctx: dict) -> list[str]:
     problems = []
     for path, rule in (section.get("rules") or {}).items():
         if applies(rule, obj):
             problems += check_rule(path, rule, get_field(obj, path), ctx)
-    if certified:
-        for path, rule in (section.get("when_certified") or {}).items():
-            if applies(rule, obj):
-                problems += check_rule(path, rule, get_field(obj, path), ctx)
     return problems
 
 
@@ -114,12 +110,10 @@ def governed_objects(manifest: dict):
 
 
 def rules_problems(manifest: dict, rubric: dict) -> dict[str, list[str]]:
-    """Problems against the rubric's rules (not its when_certified rules), per item ID.
-
-    when_certified rules cover the old in-file signature fields; the ledger now carries signatures.
-    """
+    """Problems against the rubric's rules, per item ID. Signatures are not part of the rubric: they live
+    in the sign-off ledger."""
     ctx = build_ctx(manifest)
-    return {item_id: apply(rubric.get(section, {}), obj, ctx, False)
+    return {item_id: apply(rubric.get(section, {}), obj, ctx)
             for item_id, section, obj, _ in governed_objects(manifest)}
 
 

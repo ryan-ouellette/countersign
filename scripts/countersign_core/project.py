@@ -25,8 +25,16 @@ class Project:
         return self.dbt_dir / "macros"
 
     @property
+    def seeds_dir(self) -> Path:
+        return self.dbt_dir / "seeds"
+
+    @property
+    def dbt_project_yml(self) -> Path:
+        return self.dbt_dir / "dbt_project.yml"
+
+    @property
     def reviews_csv(self) -> Path:
-        return self.dbt_dir / "seeds" / "filing_reviews.csv"
+        return self.seeds_dir / "filing_reviews.csv"
 
     @property
     def manifest(self) -> Path:

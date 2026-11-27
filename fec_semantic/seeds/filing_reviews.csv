@@ -1,8 +1,8 @@
-file_num,transaction_id,decision,reason,proposed_by,reviewed_by,reviewed_on
-1778759,,exclude,"Implausible single expenditure of $9,978,412,568 (about 2x FEC's total for all independent expenditures in the 2024 cycle)",claude,ryan-ouellette,2026-11-24
-1766664,,exclude,"Implausible single expenditure of $9,778,412,568 (about 2x FEC's total for all independent expenditures in the 2024 cycle)",claude,ryan-ouellette,2026-11-24
-1766323,,exclude,"Implausible single expenditure of $9,000,000,000 (about 2x FEC's total for all independent expenditures in the 2024 cycle)",claude,ryan-ouellette,2026-11-24
-1798067,,exclude,"Implausible single expenditure of $7,959,594,848 (more than FEC's total for all independent expenditures in the 2024 cycle)",claude,ryan-ouellette,2026-11-24
-1763978,,exclude,"Implausible single expenditure of $6,347,882,325 (more than FEC's total for all independent expenditures in the 2024 cycle)",claude,ryan-ouellette,2026-11-24
-1767013,,exclude,"Implausible single expenditure of $579,874,829 (about 19x the largest single expenditure by the cycle's biggest super PACs in this file)",claude,ryan-ouellette,2026-11-24
-1707511,,exclude,"Implausible single expenditure of $255,000,000 (about 8x the largest single expenditure by the cycle's biggest super PACs in this file)",claude,ryan-ouellette,2026-11-24
+file_num,transaction_id,decision,reason,proposed_by
+1778759,,exclude,"Implausible single expenditure of $9,978,412,568 (about 2x FEC's total for all independent expenditures in the 2024 cycle)",claude
+1766664,,exclude,"Implausible single expenditure of $9,778,412,568 (about 2x FEC's total for all independent expenditures in the 2024 cycle)",claude
+1766323,,exclude,"Implausible single expenditure of $9,000,000,000 (about 2x FEC's total for all independent expenditures in the 2024 cycle)",claude
+1798067,,exclude,"Implausible single expenditure of $7,959,594,848 (more than FEC's total for all independent expenditures in the 2024 cycle)",claude
+1763978,,exclude,"Implausible single expenditure of $6,347,882,325 (more than FEC's total for all independent expenditures in the 2024 cycle)",claude
+1767013,,exclude,"Implausible single expenditure of $579,874,829 (about 19x the largest single expenditure by the cycle's biggest super PACs in this file)",claude
+1707511,,exclude,"Implausible single expenditure of $255,000,000 (about 8x the largest single expenditure by the cycle's biggest super PACs in this file)",claude

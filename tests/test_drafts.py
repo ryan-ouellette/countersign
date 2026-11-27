@@ -25,7 +25,7 @@ class DraftTests(TempProject):
         self.fact_before = self.project.fact_yaml.read_text(encoding="utf-8")
 
     def good_metric(self, name: str = "test_total_spending") -> dict:
-        """A certified metric copied under a new name, stamped the way process_draft stamps a draft."""
+        """A signed metric copied under a new name, stamped the way process_draft stamps a draft."""
         base = copy.deepcopy(self.layer["metrics"]["total_independent_expenditures"])
         base["name"] = name
         base["config"]["meta"]["evidence"] = [
@@ -43,7 +43,11 @@ class DraftTests(TempProject):
     def test_good_draft_passes(self):
         result = drafts.check_draft(drafts.metric_to_yaml(self.good_metric()), self.project)
         self.assertEqual(result["errors"], [])
-        self.assertEqual(result["metric"]["config"]["meta"]["certified"], False)
+        meta = result["metric"]["config"]["meta"]
+        self.assertEqual((meta["owner"], meta["drafted_by"], meta["drafted_model"]),
+                         ("ryan-ouellette", "agent", "test-model"))
+        for field in ("certified", "certified_by", "certified_on"):
+            self.assertNotIn(field, meta)   # signatures live only in the ledger
 
     def test_check_catches_problems(self):
         m = self.good_metric("total_independent_expenditures")   # name already taken
@@ -59,11 +63,18 @@ class DraftTests(TempProject):
         self.assertIsNone(result["metric"])
         self.assertIn("not valid YAML", result["errors"][0])
 
-    def test_check_refuses_certified_draft(self):
+    def test_check_refuses_signature_fields(self):
+        for field, value in (("certified", True), ("certified", False), ("certified_by", "someone")):
+            m = self.good_metric()
+            m["config"]["meta"][field] = value
+            errors = drafts.check_draft(drafts.metric_to_yaml(m), self.project)["errors"]
+            self.assertTrue(any("sign-off ledger" in e for e in errors), (field, errors))
+
+    def test_stamping_drops_signature_fields_the_ai_supplied(self):
         m = self.good_metric()
-        m["config"]["meta"]["certified"] = True
-        errors = drafts.check_draft(drafts.metric_to_yaml(m), self.project)["errors"]
-        self.assertTrue(any("uncertified" in e for e in errors), errors)
+        m["config"]["meta"].update(certified=True, certified_by="agent", certified_on="2026-01-01")
+        stamped = drafts.stamp_governance(m, self.layer, "agent", "test-model")
+        self.assertEqual(drafts.signature_field_errors(stamped), [])
 
     def test_invented_evidence_is_an_error(self):
         m = self.good_metric()
@@ -84,18 +95,18 @@ class DraftTests(TempProject):
         self.assertFalse((self.project.root / "escape.yml").exists())
 
     # ---- apply ----
-    def test_apply_adds_metric_uncertified(self):
+    def test_apply_adds_metric_unsigned(self):
         m = self.good_metric()
         self.write_draft(m)
         message = drafts.apply_draft(m["name"], self.project)
-        self.assertIn(f"Added {m['name']} to {FACT_YML} (uncertified).", message)
+        self.assertIn(f"Added {m['name']} to {FACT_YML} (unsigned).", message)
         doc = yaml.safe_load(self.project.fact_yaml.read_text(encoding="utf-8"))
         fact = next(x for x in doc["models"] if x["name"] == drafts.FACT_MODEL)
         names = [x["name"] for x in fact["metrics"]]
         self.assertIn(m["name"], names)
         self.assertEqual(len(names), len(self.layer["metrics"]) + 1)
         added = next(x for x in fact["metrics"] if x["name"] == m["name"])
-        self.assertFalse(added["config"]["meta"]["certified"])
+        self.assertNotIn("certified", added["config"]["meta"])
         self.assertTrue(self.project.fact_yaml.read_text(encoding="utf-8").startswith(self.fact_before.rstrip("\n")))
         self.assertFalse(self.project.fact_yaml.with_suffix(".yml.bak").exists())
 
@@ -113,13 +124,13 @@ class DraftTests(TempProject):
         self.assertIn("Not applied", str(ctx.exception))
         self.assertEqual(self.project.fact_yaml.read_text(encoding="utf-8"), self.fact_before)
 
-    def test_apply_refuses_certified_draft_and_leaves_file(self):
+    def test_apply_refuses_draft_with_signature_fields_and_leaves_file(self):
         m = self.good_metric()
-        m["config"]["meta"]["certified"] = True
+        m["config"]["meta"]["certified"] = False      # even an honest "false" is refused
         self.write_draft(m)
         with self.assertRaises(drafts.DraftError) as ctx:
             drafts.apply_draft(m["name"], self.project)
-        self.assertIn("uncertified", str(ctx.exception))
+        self.assertIn("sign-off ledger", str(ctx.exception))
         self.assertEqual(self.project.fact_yaml.read_text(encoding="utf-8"), self.fact_before)
 
     # ---- reject ----

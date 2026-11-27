@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-11-26T21:40:36",
+  "checked_at": "2026-11-26T22:12:37",
   "policy_sha256": "86981843dfb0b0b4",
   "passed": 20,
   "total": 20,
@@ -62,7 +62,7 @@
       "group": "filters",
       "check": "the real semantic layer releases no sample values or unclassified pieces",
       "passed": true,
-      "detail": "112 pieces released, 18 withheld"
+      "detail": "110 pieces released, 18 withheld"
     },
     {
       "group": "agents",

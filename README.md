@@ -28,8 +28,8 @@ sensitive-looking content, and logs what was shared (`scripts/ai_gateway.py`).
 - AI sees only what `governance/ai_policy.yml` allows: definitions, descriptions, cited evidence and test
   names, at or below each audience's sensitivity ceiling. Data values are withheld by default.
 - Numbers always come from queries against the semantic layer, never from the AI.
-- A metric is usable by the AI only when the metric and every model it depends on are certified
-  and pass the rubric.
+- A metric is usable by the AI only when the metric and every model it depends on are signed in the
+  sign-off ledger and pass the rubric.
 
 ## Setup (Windows)
 
@@ -121,31 +121,34 @@ Every governed model (one with a semantic model) and every metric carries a bloc
 |---|---|
 | `owner` | Who answers for the definition. Ships as `CHANGE-ME`, which fails the rubric until replaced |
 | `drafted_by` | `human`, the AI provider (`claude`, `gemini`, `ollama`) or `agent` (via MCP), so AI drafts stay visible |
-| `certified`, `certified_by`, `certified_on` | The sign-off. Certifying a model covers its dimensions and entities |
 | `grain` (models) | What one row means, stated plainly |
 | `source_model`, `source_data`, `source_url` | Lineage back to the public FEC file |
 | `tests` (metrics) | dbt tests that must exist and pass for the metric |
 | `known_limitations` (metrics) | What the number does not cover, and how it was reconciled |
 
+Signatures are not in these files: each sign-off is an entry in the sign-off ledger
+(`governance/signoffs.jsonl`), written by `python scripts/sign.py sign`, which checks the rubric and the
+tests first. Editing a signed item voids its signature.
+
 `governance/rubric.yml` lists the rules and where each comes from. `scripts/check_governance.py`
 reads the dbt manifest, checks every model, dimension, entity and metric, and writes
 `governance/report.json`. It also works out which models each metric depends on, including
 models reached through joins, so a metric filtered on `committee__committee_category` stays
-unavailable to the AI until `dim_committees` is certified too. List what the AI may use with:
+unavailable to the AI until `dim_committees` is signed too. List what the AI may use with:
 
 ```powershell
 python scripts/check_governance.py --certified-only
 ```
 
-Everything ships **uncertified** and drafted by Claude. Replace `CHANGE-ME` with your handle,
+Everything ships **unsigned** and drafted by Claude. Replace `CHANGE-ME` with your handle,
 review each model and metric, and sign the ones you can stand behind.
 
 ## Drafting new metrics with AI (step 4)
 
 `scripts/draft_metric.py` asks an AI model to draft a metric in exactly the governed format, using the
-certified metrics as examples, the real columns and dimensions, the existing tests and the rubric. The
-AI only drafts: Countersign sets every governance field itself (owner, `drafted_by`, `drafted_model`,
-`certified: false`), checks the draft against the layer before writing anything, and never certifies.
+signed metrics as examples, the real columns and dimensions, the existing tests and the rubric. The
+AI only drafts: Countersign sets every governance field itself (owner, `drafted_by`, `drafted_model`),
+checks the draft against the layer before writing anything, and never signs.
 
 ```powershell
 python scripts/draft_metric.py draft "spending supporting candidates"    # writes drafts/<name>.yml

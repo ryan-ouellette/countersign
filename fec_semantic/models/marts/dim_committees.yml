@@ -10,9 +10,6 @@ models:
         owner: ryan-ouellette
         grain: One row per FEC committee or filer ID for the loaded election cycle.
         drafted_by: claude
-        certified: true
-        certified_by: ryan-ouellette
-        certified_on: 2026-11-24
         source_data: FEC committee master file (cm<yy>.zip)
         source_url: https://www.fec.gov/campaign-finance-data/committee-master-file-description/
     semantic_model:

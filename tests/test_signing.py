@@ -9,8 +9,7 @@ from tests.support import FACT_YML, IDENTITY, INT_SQL, SIGNER, TempProject, need
 
 from countersign_core import ledger
 from countersign_core.identity import GitIdentity
-from countersign_core.signing import (commit, item_statuses, model_is_signed, plan_import_yaml, plan_sign,
-                                      revoke, verify)
+from countersign_core.signing import commit, item_statuses, model_is_signed, plan_sign, revoke, verify
 
 METRIC = "metric:total_independent_expenditures"
 FACT = "model:fct_independent_expenditures"
@@ -46,6 +45,11 @@ class Signing(TempProject):
         self.assertIn(FACT, ids)
         self.assertIn(CYCLE, ids)
         self.assertIn("entity:fct_independent_expenditures.committee", ids)
+        self.assertFalse(any(i.startswith("review:") for i in ids))    # reviews are signed on their own
+        # the fact table depends on filing_reviews, so it counts as signed only once every review is
+        self.assertFalse(model_is_signed(item_statuses(self.project), "fct_independent_expenditures"))
+        reviews = [i for i in item_statuses(self.project) if i.startswith("review:")]
+        self.sign(*reviews)
         self.assertTrue(model_is_signed(item_statuses(self.project), "fct_independent_expenditures"))
 
     def test_already_signed_items_are_skipped(self):
@@ -153,23 +157,6 @@ class Signing(TempProject):
         self.assertEqual(self.status(METRIC), ledger.REVOKED)
         with self.assertRaises(ledger.LedgerError):
             revoke(self.project, METRIC, SIGNER, "again", identity=IDENTITY)
-
-    # ---- one-time import of the in-file signatures ----
-    def test_import_yaml_plans_everything_and_keeps_original_dates(self):
-        plan = plan_import_yaml(self.project, SIGNER, identity=IDENTITY)
-        self.assertTrue(plan.ok, plan.problems)
-        ids = {c.item.id for c in plan.checks}
-        self.assertIn(FACT, ids)
-        self.assertIn(CYCLE, ids)                         # dimensions inherit the model's signature
-        self.assertIn(METRIC, ids)
-        self.assertTrue(any(i.startswith("review:") for i in ids))
-        self.assertFalse(self.project.ledger.exists())    # planning writes nothing
-        written = commit(plan)
-        self.assertTrue(all(e["method"] == "imported" and e["signed_on"] == "2026-11-24" for e in written))
-        self.assertTrue(verify(self.project).strict_ok)
-        again = plan_import_yaml(self.project, SIGNER, identity=IDENTITY)
-        self.assertFalse(again.ok)
-        self.assertTrue(all("already in the ledger" in s for s in again.skipped))
 
 
 if __name__ == "__main__":

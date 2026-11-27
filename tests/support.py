@@ -17,7 +17,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import yaml  # noqa: E402
 
 from countersign_core.identity import GitIdentity  # noqa: E402
+from countersign_core.items import load_items  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
+from countersign_core.signing import commit, plan_sign  # noqa: E402
 
 HAS_DBT_STATE = (ROOT / "fec_semantic" / "target" / "manifest.json").exists() and \
                 (ROOT / "fec_semantic" / "target" / "run_results.json").exists()
@@ -78,6 +80,14 @@ class TempProject(unittest.TestCase):
         for p in (self.project.root / "fec_semantic").rglob("*"):
             if p.is_file() and "target" not in p.parts:
                 os.utime(p, (old, old))
+
+    def sign_everything(self, method: str = "sign") -> list[dict]:
+        """Sign every model (with its dimensions and entities), metric and review, as in the repo."""
+        ids = [i for i, it in load_items(self.project).items() if it.kind in ("model", "metric", "review")]
+        plan = plan_sign(self.project, ids, SIGNER, identity=IDENTITY)
+        self.assertTrue(plan.ok, [plan.problems] + [(c.item.id, c.problems) for c in plan.checks if c.problems])
+        plan.method = method
+        return commit(plan)
 
     def set_test_status(self, test_name: str, status: str) -> None:
         manifest = json.loads(self.project.manifest.read_text(encoding="utf-8"))

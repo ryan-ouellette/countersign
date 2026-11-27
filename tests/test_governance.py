@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import unittest
 
-from tests.support import IDENTITY, SIGNER, TempProject, needs_dbt_state
+from tests.support import TempProject, needs_dbt_state
 
 from countersign_core import ledger
 from countersign_core.governance import evaluate, filter_items, item_ids_named
 from countersign_core.items import load_items
 from countersign_core.rubric import entity_to_semantic_model
-from countersign_core.signing import commit, plan_import_yaml
 
 DIM_COMMITTEES_YML = "fec_semantic/models/marts/dim_committees.yml"
 FACT_YML = "fec_semantic/models/marts/fct_independent_expenditures.yml"
@@ -23,7 +22,7 @@ SUPER_PAC = "super_pac_independent_expenditures"
 class Governance(TempProject):
     def setUp(self):
         super().setUp()
-        commit(plan_import_yaml(self.project, SIGNER, identity=IDENTITY))   # everything signed, as in the repo
+        self.sign_everything()
         self.manifest = json.loads(self.project.manifest.read_text(encoding="utf-8"))
 
     def report(self) -> dict:

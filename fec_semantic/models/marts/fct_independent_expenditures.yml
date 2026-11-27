@@ -7,7 +7,7 @@
 #
 # Governance: every model and metric carries a block under config.meta. scripts/check_governance.py
 # enforces it using governance/rubric.yml. A metric is usable by the AI question-answering step only
-# when the metric AND every model it depends on are certified (certified: true, certified_by, certified_on).
+# when the metric AND every model it depends on are signed in the sign-off ledger (scripts/sign.py).
 
 models:
   - name: fct_independent_expenditures
@@ -21,9 +21,6 @@ models:
         owner: ryan-ouellette
         grain: One row per independent expenditure transaction, latest version of each filing only.
         drafted_by: claude
-        certified: true
-        certified_by: ryan-ouellette
-        certified_on: 2026-11-24
         source_data: FEC bulk file, independent expenditures (24- and 48-hour reports)
         source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
     semantic_model:
@@ -126,9 +123,6 @@ models:
           meta:
             owner: ryan-ouellette
             drafted_by: claude
-            certified: true
-            certified_by: ryan-ouellette
-            certified_on: 2026-11-24
             source_model: fct_independent_expenditures
             source_data: FEC bulk file, independent expenditures (24- and 48-hour reports)
             source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
@@ -167,9 +161,6 @@ models:
           meta:
             owner: ryan-ouellette
             drafted_by: claude
-            certified: true
-            certified_by: ryan-ouellette
-            certified_on: 2026-11-24
             source_model: fct_independent_expenditures
             source_data: FEC bulk file, independent expenditures
             source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
@@ -199,9 +190,6 @@ models:
           meta:
             owner: ryan-ouellette
             drafted_by: claude
-            certified: true
-            certified_by: ryan-ouellette
-            certified_on: 2026-11-24
             source_model: fct_independent_expenditures
             source_data: FEC bulk file, independent expenditures
             source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
@@ -227,9 +215,6 @@ models:
           meta:
             owner: ryan-ouellette
             drafted_by: claude
-            certified: true
-            certified_by: ryan-ouellette
-            certified_on: 2026-11-24
             source_model: fct_independent_expenditures
             source_data: FEC bulk file, independent expenditures
             source_url: https://www.fec.gov/campaign-finance-data/independent-expenditures-file-description/
@@ -258,9 +243,6 @@ models:
           meta:
             owner: ryan-ouellette
             drafted_by: claude
-            certified: true
-            certified_by: ryan-ouellette
-            certified_on: 2026-11-24
             source_model: fct_independent_expenditures
             source_data: FEC bulk files, independent expenditures and committee master
             source_url: https://www.fec.gov/campaign-finance-data/committee-type-code-descriptions/

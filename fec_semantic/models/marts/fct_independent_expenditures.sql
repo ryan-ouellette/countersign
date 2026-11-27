@@ -3,7 +3,7 @@
 -- Built in two governed steps:
 --   1. int_ie__current_filings keeps only the latest version of each amended filing.
 --   2. Rows set aside in seeds/filing_reviews.csv (decision = exclude) are removed here.
---      Each exclusion carries a reason and must be signed (reviewed_by, reviewed_on).
+--      Each exclusion carries a reason and must be signed in the sign-off ledger (scripts/sign.py).
 -- See models/utilities/audit_ie_reconciliation for the rows and dollars each step removes.
 --
 -- Candidate and committee attributes (official names, party, office, committee type) live in

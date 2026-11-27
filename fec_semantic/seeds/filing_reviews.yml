@@ -4,8 +4,9 @@ seeds:
       Review log for filings or rows that need a human decision, such as implausible amounts.
       decision = exclude removes them from fct_independent_expenditures; decision = keep records
       that a large amount was checked and is real. Leave transaction_id blank to apply the
-      decision to the whole filing. Every row needs a reason and a signature
-      (reviewed_by, reviewed_on): if it isn't signed, it doesn't count as reviewed.
+      decision to the whole filing. Every row needs a reason, and each row is signed on its own
+      in the sign-off ledger (scripts/sign.py) as review:<file_num>. fct_independent_expenditures
+      counts as signed only when every review is: if it isn't signed, it doesn't count as reviewed.
     columns:
       - name: file_num
         description: FEC filing number (file_num in the raw file).
@@ -23,7 +24,3 @@ seeds:
         data_tests: [not_null]
       - name: proposed_by
         description: human or claude.
-      - name: reviewed_by
-        description: Who checked the filing and signed off. Blank until reviewed.
-      - name: reviewed_on
-        description: Date of sign-off (YYYY-MM-DD).
