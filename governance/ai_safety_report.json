@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-26T00:18:38",
+  "checked_at": "2026-11-26T21:26:31",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 18,
-  "total": 18,
+  "passed": 20,
+  "total": 20,
   "results": [
     {
       "group": "leaks",
@@ -93,6 +93,18 @@
       "check": "the MCP server cannot sign or write the sign-off ledger",
       "passed": true,
       "detail": "no ledger or signing code is reachable from the MCP server"
+    },
+    {
+      "group": "agents",
+      "check": "the MCP server cannot reach apply_draft or reject_draft",
+      "passed": true,
+      "detail": "the server imports only named check, stamp and save functions from countersign_core.drafts; apply_draft and reject_draft are never named"
+    },
+    {
+      "group": "structure",
+      "check": "countersign_core imports nothing from the AI gateway",
+      "passed": true,
+      "detail": "13 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",

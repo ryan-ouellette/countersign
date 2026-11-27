@@ -46,6 +46,8 @@ class TempProject(unittest.TestCase):
         (root / "governance").mkdir()
         for name in ("rubric.yml", "signers.yml"):
             shutil.copy2(ROOT / "governance" / name, root / "governance" / name)
+        if (ROOT / "profiles").exists():
+            shutil.copytree(ROOT / "profiles", root / "profiles")
         if HAS_DBT_STATE:
             (root / "fec_semantic" / "target").mkdir()
             for name in ("manifest.json", "run_results.json"):

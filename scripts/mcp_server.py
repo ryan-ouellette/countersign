@@ -36,7 +36,11 @@ from mcp.types import ToolAnnotations
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ai_gateway import Gateway, Item, load_env, sensitivity_of  # noqa: E402
-import draft_metric as core  # noqa: E402
+import draft_metric as core  # noqa: E402  (evidence and prompts, which go through the gateway)
+# Checking, stamping and saving drafts come from the core, by name only. The server never imports
+# anything that applies or rejects a draft; scripts/check_ai_safety.py enforces that.
+from countersign_core.drafts import (FACT_MODEL, DraftError, load_layer, metric_to_yaml,  # noqa: E402
+                                     process_draft)
 
 AUDIENCE = "mcp_agent"
 REPORT = core.PROJECT_ROOT / "governance" / "report.json"
@@ -89,7 +93,7 @@ def governed_tool(name: str, description: str, read_only: bool = True):
             try:
                 with contextlib.redirect_stdout(sys.stderr):  # stdout carries the MCP protocol
                     items = fn(**kwargs)
-            except core.DraftError as e:
+            except DraftError as e:
                 items = [_status(f"Countersign could not do that: {e}")]
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc(file=sys.stderr)
@@ -138,7 +142,7 @@ def _draft_inputs(request: str, context: str):
     """Rebuild exactly what get_draft_context showed, so citations are checked against the same evidence."""
     gateway = Gateway()
     env = load_env()
-    layer = core.load_layer()
+    layer = load_layer()
     db_path = Path(env.get("FEC_DUCKDB_PATH", str(core.DEFAULT_DB)))
     evidence = core.gather_evidence(layer, request, context or None, db_path, _user_level(gateway))
     items = core.build_items(layer, request, evidence, _user_level(gateway))
@@ -150,7 +154,7 @@ def _draft_inputs(request: str, context: str):
 @governed_tool("list_metrics", "List every metric in the semantic layer with its label, owner and certification "
                "status. Only metrics marked 'certified and usable for answers' may be used to answer questions.")
 def list_metrics() -> list[Item]:
-    layer = core.load_layer()
+    layer = load_layer()
     status, note = _governance_report()
     level = sensitivity_of(layer["fact_node"])
     items = [_status(note)]
@@ -158,21 +162,21 @@ def list_metrics() -> list[Item]:
         meta = (m.get("config") or {}).get("meta") or {}
         items.append(Item("definition",
                           f"- {name}: {m.get('label', '')} (owner {meta.get('owner')}; {_metric_status(name, status)})",
-                          f"dbt:{core.FACT_MODEL}.metrics.{name}", level, "Metrics"))
+                          f"dbt:{FACT_MODEL}.metrics.{name}", level, "Metrics"))
     return items
 
 
 @governed_tool("get_metric", "Get one metric's full governed definition: what it counts and excludes, its tests, "
                "known limitations, evidence and who certified it.")
 def get_metric(name: str) -> list[Item]:
-    layer = core.load_layer()
+    layer = load_layer()
     metric = layer["metrics"].get(name)
     if not metric:
         return [_status(f"No metric named {name!r}. Call list_metrics to see the names.")]
     status, note = _governance_report()
     return [
         _status(f"{note} {name}: {_metric_status(name, status)}."),
-        Item("definition", core.metric_to_yaml(metric), f"dbt:{core.FACT_MODEL}.metrics.{name}",
+        Item("definition", metric_to_yaml(metric), f"dbt:{FACT_MODEL}.metrics.{name}",
              sensitivity_of(layer["fact_node"]), "Definition"),
     ]
 
@@ -180,7 +184,7 @@ def get_metric(name: str) -> list[Item]:
 @governed_tool("list_dimensions", "List the dimensions metrics can be sliced or filtered by, with descriptions. "
                "Use the names exactly as shown, for example in a filter {{ Dimension('candidate__party_group') }}.")
 def list_dimensions() -> list[Item]:
-    layer = core.load_layer()
+    layer = load_layer()
     return [Item("description", f"- {name}: {d['description'] or '(no description)'}",
                  f"dbt:{d['model']}.{name.split('__', 1)[1]}", d["sensitivity"], "Dimensions")
             for name, d in sorted(layer["dimensions"].items())]
@@ -208,7 +212,7 @@ def submit_metric_draft(yaml_text: str, request: str, context: str = "") -> list
         return [_status(f"Rejected and not saved: the draft contains sensitive-looking content ({kinds}). "
                         "Remove it and submit again.")]
     citable = core.released_evidence(gateway, AUDIENCE, items, evidence)
-    result = core.process_draft(yaml_text, request, layer, citable, drafted_by="agent", model="mcp-client")
+    result = process_draft(yaml_text, request, layer, citable, drafted_by="agent", model="mcp-client")
     level = sensitivity_of(layer["fact_node"])
     lines = [f"Check result: {'PASS' if not result['errors'] else 'FAIL'}. Saved to {result['draft_file']} "
              "(uncertified)."]
@@ -219,7 +223,7 @@ def submit_metric_draft(yaml_text: str, request: str, context: str = "") -> list
                  "A person must now review it and run: python scripts/draft_metric.py apply " + result["draft_file"]
                  + ". It cannot be applied or certified through this connection.")
     return [_status("\n".join(lines), level, "Result"),
-            Item("definition", core.metric_to_yaml(result["metric"]), f"draft:{result['metric']['name']}",
+            Item("definition", metric_to_yaml(result["metric"]), f"draft:{result['metric']['name']}",
                  level, "Draft as saved (with the governance fields Countersign set)")]
 
 

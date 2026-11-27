@@ -29,6 +29,8 @@ from typing import Callable
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY = PROJECT_ROOT / "governance" / "ai_policy.yml"
 LEVELS = ["public", "internal", "confidential", "restricted"]
@@ -52,31 +54,9 @@ class GatewayBlocked(Exception):
 
 # ---------------------------------------------------------------- classification helpers
 
-def _meta(obj: dict) -> dict:
-    return {**(obj.get("meta") or {}), **((obj.get("config") or {}).get("meta") or {})}
-
-
-def sensitivity_of(node: dict | None, column: dict | None = None) -> str | None:
-    """Column level overrides model or source level. Returns None when nothing is classified."""
-    for obj in (column, node):
-        if obj:
-            level = _meta(obj).get("sensitivity")
-            if level:
-                return str(level).lower()
-    if node and node.get("resource_type") == "source":
-        level = (node.get("source_meta") or {}).get("sensitivity")
-        if level:
-            return str(level).lower()
-    return None
-
-
-def sensitivity_of_document(text: str) -> str | None:
-    """Reference documents declare their level on a line like 'Sensitivity: public' near the top."""
-    for line in text.splitlines()[:10]:
-        match = re.match(r"\s*sensitivity\s*:\s*([a-z]+)", line, re.IGNORECASE)
-        if match:
-            return match.group(1).lower()
-    return None
+# sensitivity_of and sensitivity_of_document live in the core (plain lookups, no network) so the
+# drafting core can classify content without importing the gateway. Re-exported here unchanged.
+from countersign_core.sensitivity import sensitivity_of, sensitivity_of_document  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- detectors

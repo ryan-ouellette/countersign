@@ -301,6 +301,67 @@ def _():
     return "no ledger or signing code is reachable from the MCP server"
 
 
+PERSON_ONLY = {"apply_draft", "reject_draft"}   # only a person applies or rejects a draft
+MCP_CORE_ALLOWED = {"countersign_core.drafts"}  # core modules the MCP server may import names from
+
+
+@check("agents", "the MCP server cannot reach apply_draft or reject_draft")
+def _():
+    tree = ast.parse((SCRIPTS / "mcp_server.py").read_text(encoding="utf-8"))
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in PERSON_ONLY:
+            found.append(f"line {node.lineno}: name {node.id}")
+        elif isinstance(node, ast.Attribute) and node.attr in PERSON_ONLY:
+            found.append(f"line {node.lineno}: attribute .{node.attr}")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and \
+                any(p in node.value for p in PERSON_ONLY):
+            found.append(f"line {node.lineno}: string naming a person-only function")
+        elif isinstance(node, ast.Import):
+            found += [f"line {node.lineno}: import {a.name} (whole module)" for a in node.names
+                      if a.name.split(".")[0] == "countersign_core"]
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "countersign_core":
+            if node.module not in MCP_CORE_ALLOWED:
+                found.append(f"line {node.lineno}: imports from {node.module}")
+            for a in node.names:
+                if a.name == "*" or a.name in PERSON_ONLY:
+                    found.append(f"line {node.lineno}: imports {a.name} from {node.module}")
+    assert not found, "; ".join(found)
+    import mcp_server
+    leaked = sorted(n for n in PERSON_ONLY if n in vars(mcp_server))
+    assert not leaked, f"the MCP server's namespace holds {leaked}"
+    return ("the server imports only named check, stamp and save functions from countersign_core.drafts; "
+            "apply_draft and reject_draft are never named")
+
+
+# ---------------------------------------------------------------- the core stays free of AI
+
+CORE = SCRIPTS / "countersign_core"
+AI_MODULES = {"ai_gateway", "draft_metric", "mcp_server"}   # the gateway and the scripts that load it
+
+
+@check("structure", "countersign_core imports nothing from the AI gateway")
+def _():
+    offenders = []
+    for f in sorted(CORE.glob("*.py")):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else []
+            offenders += [f"{f.name}: imports {n}" for n in names if n.split(".")[0] in AI_MODULES]
+    assert not offenders, "; ".join(offenders)
+    modules = sorted(f"countersign_core.{f.stem}" for f in CORE.glob("*.py") if f.stem != "__init__")
+    probe = ("import importlib, sys\n"
+             f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+             f"for m in {modules!r}: importlib.import_module(m)\n"
+             f"print(','.join(sorted(m for m in {sorted(AI_MODULES)!r} if m in sys.modules)))\n")
+    import subprocess
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"importing the core failed: {run.stderr.strip()[-500:]}"
+    loaded = run.stdout.strip()
+    assert not loaded, f"importing the core loaded {loaded}"
+    return f"{len(modules)} core modules import cleanly without loading the gateway or the drafting script"
+
+
 # ---------------------------------------------------------------- structure
 
 MODEL_ENDPOINTS = re.compile(r"generativelanguage\.googleapis|api\.anthropic\.com|api\.openai\.com|"

@@ -1,0 +1,187 @@
+"""Drafts in the core: check, save, apply and reject, on a temporary copy of the project."""
+
+from __future__ import annotations
+
+import copy
+import json
+import sys
+import unittest
+
+import yaml
+
+from tests.support import FACT_YML, ROOT, TempProject, needs_dbt_state
+
+from countersign_core import drafts  # noqa: E402
+
+EVIDENCE = {"dbt:fct_independent_expenditures.amount": {
+    "kind": "dbt column description", "location": FACT_YML, "text": "Amount in US dollars."}}
+
+
+@needs_dbt_state
+class DraftTests(TempProject):
+    def setUp(self):
+        super().setUp()
+        self.layer = drafts.load_layer(self.project)
+        self.fact_before = self.project.fact_yaml.read_text(encoding="utf-8")
+
+    def good_metric(self, name: str = "test_total_spending") -> dict:
+        """A certified metric copied under a new name, stamped the way process_draft stamps a draft."""
+        base = copy.deepcopy(self.layer["metrics"]["total_independent_expenditures"])
+        base["name"] = name
+        base["config"]["meta"]["evidence"] = [
+            {"id": "dbt:fct_independent_expenditures.amount", "used_for": "The amount summed."}]
+        return drafts.stamp_governance(base, self.layer, "agent", "test-model", EVIDENCE)
+
+    def write_draft(self, metric: dict) -> str:
+        return drafts.save_draft(metric["name"], "# a draft\n" + drafts.metric_to_yaml(metric), self.project)
+
+    def log_lines(self) -> list[dict]:
+        log = self.project.draft_log
+        return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+    # ---- check ----
+    def test_good_draft_passes(self):
+        result = drafts.check_draft(drafts.metric_to_yaml(self.good_metric()), self.project)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["metric"]["config"]["meta"]["certified"], False)
+
+    def test_check_catches_problems(self):
+        m = self.good_metric("total_independent_expenditures")   # name already taken
+        m["config"]["meta"]["evidence"][0].pop("excerpt")       # hand-edited evidence
+        m["config"]["meta"]["tests"] = ["no_such_test"]
+        errors = drafts.check_draft(drafts.metric_to_yaml(m), self.project)["errors"]
+        self.assertTrue(any("already exists" in e for e in errors), errors)
+        self.assertTrue(any("no excerpt" in e for e in errors), errors)
+        self.assertTrue(any("do not exist" in e for e in errors), errors)
+
+    def test_check_reports_bad_yaml_without_raising(self):
+        result = drafts.check_draft("- name: [unclosed", self.project)
+        self.assertIsNone(result["metric"])
+        self.assertIn("not valid YAML", result["errors"][0])
+
+    def test_check_refuses_certified_draft(self):
+        m = self.good_metric()
+        m["config"]["meta"]["certified"] = True
+        errors = drafts.check_draft(drafts.metric_to_yaml(m), self.project)["errors"]
+        self.assertTrue(any("uncertified" in e for e in errors), errors)
+
+    def test_invented_evidence_is_an_error(self):
+        m = self.good_metric()
+        self.assertTrue(drafts.check_evidence(m, {}))   # cites an ID that was not supplied
+
+    # ---- save, list, load ----
+    def test_save_list_load(self):
+        m = self.good_metric()
+        rel = self.write_draft(m)
+        self.assertEqual(rel, f"drafts/{m['name']}.yml")
+        self.assertEqual(drafts.list_drafts(self.project), [m["name"]])
+        self.assertIn(m["name"], drafts.load_draft(m["name"], self.project))
+
+    def test_save_refuses_unsafe_names(self):
+        for bad in ("../escape", "drafts/x", "Bad-Name", ""):
+            with self.assertRaises(drafts.DraftError):
+                drafts.save_draft(bad, "x", self.project)
+        self.assertFalse((self.project.root / "escape.yml").exists())
+
+    # ---- apply ----
+    def test_apply_adds_metric_uncertified(self):
+        m = self.good_metric()
+        self.write_draft(m)
+        message = drafts.apply_draft(m["name"], self.project)
+        self.assertIn(f"Added {m['name']} to {FACT_YML} (uncertified).", message)
+        doc = yaml.safe_load(self.project.fact_yaml.read_text(encoding="utf-8"))
+        fact = next(x for x in doc["models"] if x["name"] == drafts.FACT_MODEL)
+        names = [x["name"] for x in fact["metrics"]]
+        self.assertIn(m["name"], names)
+        self.assertEqual(len(names), len(self.layer["metrics"]) + 1)
+        added = next(x for x in fact["metrics"] if x["name"] == m["name"])
+        self.assertFalse(added["config"]["meta"]["certified"])
+        self.assertTrue(self.project.fact_yaml.read_text(encoding="utf-8").startswith(self.fact_before.rstrip("\n")))
+        self.assertFalse(self.project.fact_yaml.with_suffix(".yml.bak").exists())
+
+    def test_apply_accepts_a_path_like_the_cli(self):
+        m = self.good_metric()
+        rel = self.write_draft(m)
+        self.assertIn("Added", drafts.apply_draft(rel, self.project))
+
+    def test_apply_refuses_failing_draft_and_leaves_file(self):
+        m = self.good_metric()
+        m["description"] = "too short"
+        self.write_draft(m)
+        with self.assertRaises(drafts.DraftError) as ctx:
+            drafts.apply_draft(m["name"], self.project)
+        self.assertIn("Not applied", str(ctx.exception))
+        self.assertEqual(self.project.fact_yaml.read_text(encoding="utf-8"), self.fact_before)
+
+    def test_apply_refuses_certified_draft_and_leaves_file(self):
+        m = self.good_metric()
+        m["config"]["meta"]["certified"] = True
+        self.write_draft(m)
+        with self.assertRaises(drafts.DraftError) as ctx:
+            drafts.apply_draft(m["name"], self.project)
+        self.assertIn("uncertified", str(ctx.exception))
+        self.assertEqual(self.project.fact_yaml.read_text(encoding="utf-8"), self.fact_before)
+
+    # ---- reject ----
+    def test_reject_moves_and_logs(self):
+        m = self.good_metric()
+        self.write_draft(m)
+        moved = drafts.reject_draft(m["name"], "Counts the wrong thing", "ryan-ouellette", self.project)
+        self.assertEqual(moved, f"drafts/rejected/{m['name']}.yml")
+        self.assertFalse((self.project.drafts_dir / f"{m['name']}.yml").exists())
+        self.assertTrue((self.project.root / moved).exists())
+        self.assertEqual(drafts.list_drafts(self.project), [])
+        entry = self.log_lines()[-1]
+        self.assertEqual((entry["event"], entry["metric"], entry["reason"], entry["rejected_by"], entry["moved_to"]),
+                         ("rejected", m["name"], "Counts the wrong thing", "ryan-ouellette", moved))
+
+    def test_reject_keeps_an_earlier_rejection(self):
+        m = self.good_metric()
+        self.write_draft(m)
+        first = drafts.reject_draft(m["name"], "first", "ryan-ouellette", self.project)
+        self.write_draft(m)
+        second = drafts.reject_draft(m["name"], "second", "ryan-ouellette", self.project)
+        self.assertNotEqual(first, second)
+        self.assertTrue((self.project.root / first).exists() and (self.project.root / second).exists())
+        self.assertEqual(len(self.log_lines()), 2)
+
+    def test_reject_needs_reason_who_and_an_existing_draft(self):
+        m = self.good_metric()
+        self.write_draft(m)
+        for reason, who in (("", "ryan-ouellette"), ("why", "  ")):
+            with self.assertRaises(drafts.DraftError):
+                drafts.reject_draft(m["name"], reason, who, self.project)
+        with self.assertRaises(drafts.DraftError):
+            drafts.reject_draft("no_such_draft", "why", "ryan-ouellette", self.project)
+        self.assertEqual(drafts.list_drafts(self.project), [m["name"]])
+        self.assertEqual(self.log_lines(), [])
+
+    # ---- process_draft (the path the CLI and MCP server use) ----
+    def test_process_draft_writes_only_inside_the_project(self):
+        real_log = ROOT / "governance" / "draft_log.jsonl"
+        real_before = real_log.read_bytes() if real_log.exists() else None
+        m = self.good_metric()
+        response = "```yaml\n" + drafts.metric_to_yaml(m) + "```"
+        result = drafts.process_draft(response, "test request", self.layer, EVIDENCE, "agent", "test-model",
+                                      self.project)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["draft_file"], f"drafts/{m['name']}.yml")
+        saved = drafts.load_draft(m["name"], self.project)
+        self.assertTrue(saved.startswith("# DRAFT"))
+        self.assertIn("# Check result: PASS", saved)
+        self.assertEqual(self.log_lines()[-1]["metric"], m["name"])
+        self.assertEqual(real_log.read_bytes() if real_log.exists() else None, real_before)
+        self.assertEqual(drafts.check_draft(saved, self.project)["errors"], [])
+
+
+class CoreHasNoAiTests(unittest.TestCase):
+    def test_drafts_module_does_not_load_the_gateway(self):
+        import subprocess
+        probe = (f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); import countersign_core.drafts; "
+                 "print('ai_gateway' in sys.modules)")
+        out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), "False")
+
+
+if __name__ == "__main__":
+    unittest.main()

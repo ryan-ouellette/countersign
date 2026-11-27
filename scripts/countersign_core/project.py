@@ -52,6 +52,26 @@ class Project:
     def signers(self) -> Path:
         return self.governance_dir / "signers.yml"
 
+    @property
+    def fact_yaml(self) -> Path:
+        return self.models_dir / "marts" / "fct_independent_expenditures.yml"
+
+    @property
+    def profile(self) -> Path:
+        return self.root / "profiles" / "main.fct_independent_expenditures.json"
+
+    @property
+    def drafts_dir(self) -> Path:
+        return self.root / "drafts"
+
+    @property
+    def rejected_dir(self) -> Path:
+        return self.drafts_dir / "rejected"
+
+    @property
+    def draft_log(self) -> Path:
+        return self.governance_dir / "draft_log.jsonl"
+
     def rel(self, path: Path) -> str:
         try:
             return path.resolve().relative_to(self.root.resolve()).as_posix()
