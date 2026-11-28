@@ -67,11 +67,29 @@ class Settings(unittest.TestCase):
         launcher = self.project.root / "run_app.ps1"
         launcher.write_text("streamlit run scripts/review_app/app.py --server.address 127.0.0.1\n", encoding="utf-8")
         problems = settings_problems(self.project)
-        self.assertEqual(len(problems), 2)
+        self.assertEqual(len(problems), 3)
         self.assertTrue(all("does not pass" in p for p in problems))
         launcher.write_text("streamlit run scripts/review_app/app.py --server.address 127.0.0.1 `\n"
                             "  --browser.gatherUsageStats false --server.headless true\n", encoding="utf-8")
+        self.assertEqual(settings_problems(self.project), ["run_app.ps1 does not pass --client.toolbarMode minimal"])
+        launcher.write_text("streamlit run scripts/review_app/app.py --server.address 127.0.0.1 `\n"
+                            "  --browser.gatherUsageStats false --server.headless true --client.toolbarMode minimal\n",
+                            encoding="utf-8")
         self.assertEqual(settings_problems(self.project), [])
+
+    def test_the_deploy_button_must_stay_hidden(self):
+        for toolbar in ('toolbarMode = "auto"', 'toolbarMode = "developer"'):
+            self.write(GOOD.replace('toolbarMode = "minimal"', toolbar))
+            self.assertEqual(settings_problems(self.project),
+                             [f"client.toolbarMode is {toolbar.split(' = ')[1].strip(chr(34))!r}, must be 'minimal'"])
+        self.write(GOOD.replace('[client]\ntoolbarMode = "minimal"', "[client]"))
+        self.assertEqual(settings_problems(self.project), ["client.toolbarMode is '(not set)', must be 'minimal'"])
+
+    def test_the_real_launcher_passes_every_flag(self):
+        text = " ".join((ROOT / "run_app.ps1").read_text(encoding="utf-8").split())
+        for flag in ("--server.address 127.0.0.1", "--browser.gatherUsageStats false", "--server.headless true",
+                     "--client.toolbarMode minimal"):
+            self.assertIn(flag, text)
 
 
 class Imports(unittest.TestCase):

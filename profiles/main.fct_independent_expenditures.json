@@ -1,7 +1,7 @@
 {
   "table": "main.fct_independent_expenditures",
   "row_count": 61416,
-  "profiled_at": "2026-11-27T23:28:23",
+  "profiled_at": "2026-11-27T23:34:46",
   "columns": [
     {
       "name": "ie_id",
@@ -12,23 +12,23 @@
       "max": "ffff96b7bbc1dfa558c340ec9455db80",
       "top_values": [
         {
-          "value": "faf7e4c41625bdd3e70679f4c734d88f",
+          "value": "32dfadf2b1d2bf44563d5262ba1ca879",
           "rows": 1
         },
         {
-          "value": "ea72226c76623aaebeebddfc7474eac8",
+          "value": "ce8cf3fbc2abbf052d4ca9dd1e81fb2b",
           "rows": 1
         },
         {
-          "value": "c27b362cd1c91021bffd45e3f8cf5ba0",
+          "value": "bc3be37a35eaf1abc3c8af720046fb95",
           "rows": 1
         },
         {
-          "value": "518cc7e872a88e97858d3a0b09fbf150",
+          "value": "66c74b7ded6ae14c43977ca404c5ef58",
           "rows": 1
         },
         {
-          "value": "af132594728134a1b0991fc3bc131190",
+          "value": "b8eedac70f0f911893b70660975cbf55",
           "rows": 1
         }
       ]
@@ -494,23 +494,23 @@
       "max": "202604299866728208",
       "top_values": [
         {
-          "value": "202410059684796143",
+          "value": "202409239684692810",
           "rows": 3
         },
         {
-          "value": "202410049684792353",
+          "value": "202410219710026990",
           "rows": 3
         },
         {
-          "value": "202410219710039780",
-          "rows": 3
-        },
-        {
-          "value": "202410099684833430",
+          "value": "202410249713190637",
           "rows": 3
         },
         {
           "value": "202410239710159762",
+          "rows": 3
+        },
+        {
+          "value": "202410249713190663",
           "rows": 3
         }
       ]

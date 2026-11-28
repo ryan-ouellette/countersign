@@ -389,8 +389,8 @@ def _():
     from countersign_core.app_settings import REQUIRED, settings_problems
     problems = settings_problems()
     assert not problems, "; ".join(problems)
-    return ("Streamlit listens on 127.0.0.1 only, headless, usage statistics off, CORS and XSRF protection on "
-            f"({len(REQUIRED)} settings in .streamlit/config.toml)")
+    return ("Streamlit listens on 127.0.0.1 only, headless, usage statistics off, Deploy button hidden, CORS and "
+            f"XSRF protection on ({len(REQUIRED)} settings in .streamlit/config.toml, flags in run_app.ps1)")
 
 
 @check("structure", "the Status screen only reads")

@@ -23,8 +23,10 @@ REQUIRED = {                                   # (section, option) -> required v
     ("server", "enableCORS"): True,
     ("server", "enableXsrfProtection"): True,
     ("browser", "gatherUsageStats"): False,
+    ("client", "toolbarMode"): "minimal",      # no Deploy button: the app is never published
 }
-LAUNCHER_FLAGS = ("--server.address 127.0.0.1", "--browser.gatherUsageStats false", "--server.headless true")
+LAUNCHER_FLAGS = ("--server.address 127.0.0.1", "--browser.gatherUsageStats false", "--server.headless true",
+                  "--client.toolbarMode minimal")
 APP_DIR = "review_app"
 AI_SIDE = {"ai_gateway", "draft_metric", "mcp_server"}
 

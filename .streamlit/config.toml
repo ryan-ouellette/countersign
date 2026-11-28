@@ -6,6 +6,9 @@
 [browser]
 gatherUsageStats = false      # send no usage statistics to Streamlit
 
+[client]
+toolbarMode = "minimal"       # hide Streamlit's Deploy button and developer menu: this app is never published
+
 [server]
 address = "127.0.0.1"         # listen on this machine only, never on the local network
 headless = true               # don't open a browser or ask for an email on first run
