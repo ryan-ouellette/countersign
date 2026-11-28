@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 
 from . import ledger, snapshots
 from .dbt_state import DbtState, DbtStateError, load_state, stale_files, test_check
-from .identity import GitIdentity, git_identity, identity_problems, role_problems, signer_role
+from .identity import (GitIdentity, Signer, git_identity, identity_problems, role_problems,  # noqa: F401
+                       signer_for, signer_role)
 from .items import Item, load_items, resolve
 from .project import Project
 from .rubric import load_rubric, rubric_hash, rubric_version, rules_problems
@@ -228,6 +229,33 @@ def commit(plan: SignPlan) -> list[dict]:
         }
         new.append(entry)
     return ledger.append(plan.project.ledger, new)
+
+
+def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, str], *, confirmed: bool,
+                  identity: GitIdentity | None = None, today: dt.date | None = None) -> list[dict]:
+    """Sign exactly what the person was shown: the review app's Sign button.
+
+    expected maps each item ID the screen displayed to the fingerprint it displayed (review_item's
+    `displayed`). The signer is whoever this machine's git identity belongs to; there is no picker.
+    Plans again, and refuses unless the person confirmed, every planned item was displayed, no
+    fingerprint changed since, and every sign-off check passes. Only then commits.
+    """
+    project = project or Project()
+    if not confirmed:
+        raise ledger.LedgerError("Not signed: confirm that you have reviewed the definition, its evidence and its tests")
+    identity = identity or git_identity(project)
+    signer = signer_for(identity, project)
+    if signer is None:
+        raise ledger.LedgerError(f"Not signed: git identity {identity.name} <{identity.email}> is not a listed signer")
+    plan = plan_sign(project, refs, signer.id, identity=identity, today=today)
+    changed = [c.item.id for c in plan.checks
+               if c.item.id not in expected or expected[c.item.id] != c.item.fingerprint]
+    if changed:
+        raise ledger.LedgerError("Not signed: changed while you were reviewing; reload. (" + ", ".join(changed) + ")")
+    if not plan.ok:
+        problems = plan.problems + [f"{c.item.id}: {p}" for c in plan.checks for p in c.problems]
+        raise ledger.LedgerError("Not signed: " + "; ".join(problems))
+    return commit(plan)
 
 
 def revoke(project: Project | None, ref: str, signer: str, reason: str, *,

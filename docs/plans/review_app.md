@@ -45,10 +45,10 @@ a function in `scripts/countersign_core/`, the same core the CLI (`scripts/sign.
 |---|---|---|
 | `countersign_core/drafts.py` (moved from `draft_metric.py`) | `list_drafts()`, `load_draft(name)`, `check_draft(text)`, `save_draft(name, text)`, `apply_draft(name)`, `reject_draft(name, reason, who)` | The checks are the existing metric and evidence checks. `reject_draft` moves the file to `drafts/rejected/` and logs a reject line. `draft_metric.py` and the MCP server import from here, so their behaviour doesn't change. |
 | `countersign_core/inbox.py` | `build_inbox(project)` | One list made from: drafts waiting; items edited since signing; items failing the rubric; items that are unsigned or revoked; items signed under an older rubric. A broken chain or a bad snapshot shows as a banner. |
-| `countersign_core/review.py` | `review_item(project, item_id)`, `review_draft(project, name)`, `signed_definition(project, item_id)`, `diff(old, new)` | Gathers everything the Review screen shows. `signed_definition` reads the snapshot, or for imported entries falls back to git (section 4). |
+| `countersign_core/review.py` | `review_item(project, item_id)`, `review_draft(project, name)`, `signed_definition(project, item_id)`, `diff(old, new)` | Gathers everything the Review screen shows. `signed_definition` reads the snapshot only: every entry has one since the backfill, so there is no git fallback (decided 2026-11-27); a missing snapshot shows as "signed definition not stored". SQL and macro changes are named by file, not by line. |
 | `countersign_core/snapshots.py` | `write_snapshot(project, item)`, `read_snapshot(project, fingerprint)`, `verify_snapshots(project)`, `plan_backfill(project)`, `backfill(plan)` | Decisions B and H, section 4. |
 | `countersign_core/lineage.py` and `items.py` (changes) | `upstream_seeds(project, model)`, plus seed contents in model definitions | Decision G, section 5a. |
-| `countersign_core/signing.py` (additions) | `signer_for(identity)`, `sign_reviewed(project, expected)` | Section 3. `commit()` writes snapshots before appending to the ledger. `signer_for` returns the signer ID with their role and admin flag. |
+| `countersign_core/signing.py` (additions) | `signer_for(identity)`, `sign_reviewed(project, refs, expected, confirmed=...)` | Section 3. `commit()` writes snapshots before appending to the ledger. `signer_for` (in `identity.py`, re-exported) returns the signer ID and role; the admin flag comes with L2. `sign_reviewed` refuses unless `confirmed=True`. `reject_draft` takes who from the git identity the same way. |
 | `countersign_core/identity.py` (changes) | `load_signers`, `allowed_roles(project)`, `role_problems(project, signer)` | Decision I, section 3a. `plan_sign` and `revoke` add the role check to the identity check. |
 | `countersign_core/policy.py` (later, with the Collibra connector) | `separation_of_duties(project, model)`, `plan_policy(project, scope, enabled, signer, reason)`, `commit_policy(plan)` | Decision K, section 3a. Planned, not built. |
 | `countersign_core/dbt_state.py` (addition) | `run_build(project)` | Runs `dbt build` in `fec_semantic` with `PYTHONUTF8=1` and returns the exit code and the log tail. |
@@ -385,7 +385,9 @@ All automated tests run in `run_pipeline.ps1`.
 4. Signer roles (decision I): `signers.yml`, the role check in `plan_sign` and `revoke`, and their unit
    tests, plus `signer_role` on new entries (L1, approved). Done 2026-11-27: The owner is Business Owner; allowed
    roles are the three; the admin flag waits for L2.
-5. Inbox and Review core functions, plus the `signing.py` additions, with their unit tests.
+5. Inbox and Review core functions, plus the `signing.py` additions, with their unit tests. Done 2026-11-27.
+   Left for later: hashes of cited evidence excerpts in the draft log (so Review can flag an edited excerpt),
+   and `run_build`, which comes with its button in step 7.
 6. Confirm the Streamlit release and pin it (decision A).
 7. Status screen (read-only), then Inbox, then Review with signing. Roles show on Review and Status.
 8. Screen tests, safety checks, the manual walk-through, and the `CLAUDE.md` Key files table.

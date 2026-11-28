@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-27T22:24:09",
+  "checked_at": "2026-11-27T22:52:19",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 23,
-  "total": 23,
+  "passed": 24,
+  "total": 24,
   "results": [
     {
       "group": "leaks",
@@ -110,7 +110,13 @@
       "group": "structure",
       "check": "countersign_core imports nothing from the AI gateway",
       "passed": true,
-      "detail": "14 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "16 core modules import cleanly without loading the gateway or the drafting script"
+    },
+    {
+      "group": "structure",
+      "check": "AI-side scripts import nothing from signing, snapshots, inbox or review",
+      "passed": true,
+      "detail": "ai_gateway, draft_metric, mcp_server load none of inbox, review, signing, snapshots, directly or indirectly"
     },
     {
       "group": "structure",

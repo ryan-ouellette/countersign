@@ -19,6 +19,7 @@ from pathlib import Path
 
 import yaml
 
+from .identity import GitIdentity, acting_signer, git_identity
 from .project import Project
 from .sensitivity import sensitivity_of
 
@@ -400,21 +401,28 @@ def apply_draft(name_or_path: str, project: Project | None = None) -> str:
     return f"Added {metric['name']} to {project.rel(fact_yaml)} (unsigned).{notes}"
 
 
-def reject_draft(name: str, reason: str, who: str, project: Project | None = None) -> str:
+def reject_draft(name: str, reason: str, project: Project | None = None, *,
+                 identity: GitIdentity | None = None) -> str:
     """Move a draft to drafts/rejected/ and record who rejected it and why. Only a person calls this.
+
+    Who comes from this machine's git identity, never from typed text: it must match a signer listed in
+    governance/signers.yml with an allowed role, the same rule as signing. The draft log line records
+    the signer ID, role, git name and git email.
 
     Returns the new path relative to the project root. An earlier rejected draft of the same name is
     kept: the new one gets a timestamp in its file name.
     """
     project = _project(project)
-    reason, who = (reason or "").strip(), (who or "").strip()
+    reason = (reason or "").strip()
     if not reason:
         raise DraftError("Give a reason for rejecting the draft")
-    if not who:
-        raise DraftError("Say who is rejecting the draft")
     path = _draft_path(name, project)
     if not path.exists():
         raise DraftError(f"No draft named {name!r}")
+    identity = identity or git_identity(project)
+    signer, problems = acting_signer(project, identity)
+    if problems:
+        raise DraftError("Not rejected: " + "; ".join(problems))
     project.rejected_dir.mkdir(parents=True, exist_ok=True)
     now = dt.datetime.now()
     target = project.rejected_dir / path.name
@@ -428,6 +436,7 @@ def reject_draft(name: str, reason: str, who: str, project: Project | None = Non
     rel = project.rel(target)
     log_draft_event({
         "at": now.isoformat(timespec="seconds"), "event": "rejected", "metric": name,
-        "draft_file": project.rel(path), "moved_to": rel, "reason": reason, "rejected_by": who,
+        "draft_file": project.rel(path), "moved_to": rel, "reason": reason, "rejected_by": signer.id,
+        "signer_role": signer.role, "git_name": identity.name, "git_email": identity.email,
     }, project)
     return rel

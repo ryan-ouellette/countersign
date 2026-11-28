@@ -52,6 +52,38 @@ def signer_role(project: Project, signer: str) -> str | None:
     return str(role) if role else None
 
 
+@dataclass(frozen=True)
+class Signer:
+    id: str              # the signer ID used in owner fields and in the ledger
+    name: str
+    email: str
+    role: str | None
+
+
+def signer_for(identity: GitIdentity, project: Project | None = None) -> Signer | None:
+    """The listed signer whose git user.name and user.email match this identity, or None.
+
+    This is how the review app knows who is acting: from git on this machine, never from typed text.
+    """
+    project = project or Project()
+    if not identity.name or not identity.email:
+        return None
+    for signer_id, entry in load_signers(project).items():
+        if identity.name == str(entry.get("name", "")) and identity.email.lower() == str(entry.get("email", "")).lower():
+            return Signer(signer_id, str(entry.get("name")), str(entry.get("email")), signer_role(project, signer_id))
+    return None
+
+
+def acting_signer(project: Project, identity: GitIdentity | None = None) -> tuple[Signer | None, list[str]]:
+    """The signer this machine's git identity belongs to, and why they can't act (empty when they can)."""
+    identity = identity or git_identity(project)
+    signer = signer_for(identity, project)
+    if signer is None:
+        return None, [f"git identity {identity.name or '(no user.name)'} <{identity.email or 'no user.email'}> "
+                      f"does not match anyone listed in {project.rel(project.signers)}"]
+    return signer, role_problems(project, signer.id)
+
+
 def role_problems(project: Project, signer: str, typed_role: str | None = None) -> list[str]:
     """Why this signer can't sign in their role. Empty means the role is allowed."""
     where = project.rel(project.signers)

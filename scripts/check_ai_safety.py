@@ -384,6 +384,37 @@ def _():
     return f"{len(modules)} core modules import cleanly without loading the gateway or the drafting script"
 
 
+PERSON_MODULES = {"signing", "snapshots", "inbox", "review"}   # signing, signed definitions, and the person's screens
+AI_SCRIPTS = ("ai_gateway", "draft_metric", "mcp_server")
+
+
+@check("structure", "AI-side scripts import nothing from signing, snapshots, inbox or review")
+def _():
+    offenders = []
+    for script in AI_SCRIPTS:
+        for node in ast.walk(ast.parse((SCRIPTS / f"{script}.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("countersign_core"):
+                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            else:
+                continue
+            offenders += [f"{script}.py imports {n}" for n in names
+                          if n.startswith("countersign_core.") and n.split(".")[1] in PERSON_MODULES]
+    assert not offenders, "; ".join(offenders)
+    probe = ("import sys\n"
+             f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+             f"for m in {list(AI_SCRIPTS)!r}: __import__(m)\n"
+             f"print(','.join(sorted(m for m in sys.modules if m.startswith('countersign_core.') "
+             f"and m.split('.')[1] in {sorted(PERSON_MODULES)!r})))\n")
+    import subprocess
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"could not import the AI-side scripts: {run.stderr.strip()[-300:]}"
+    loaded = run.stdout.strip().splitlines()[-1] if run.stdout.strip() else ""
+    assert not loaded, f"importing the AI-side scripts loaded {loaded}"
+    return f"{', '.join(AI_SCRIPTS)} load none of {', '.join(sorted(PERSON_MODULES))}, directly or indirectly"
+
+
 # ---------------------------------------------------------------- structure
 
 MODEL_ENDPOINTS = re.compile(r"generativelanguage\.googleapis|api\.anthropic\.com|api\.openai\.com|"

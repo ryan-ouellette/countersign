@@ -9,7 +9,9 @@ import unittest
 
 import yaml
 
-from tests.support import FACT_YML, ROOT, TempProject, needs_dbt_state
+from tests.support import FACT_YML, IDENTITY, ROOT, TempProject, needs_dbt_state
+
+from countersign_core.identity import GitIdentity  # noqa: E402
 
 from countersign_core import drafts  # noqa: E402
 
@@ -137,7 +139,7 @@ class DraftTests(TempProject):
     def test_reject_moves_and_logs(self):
         m = self.good_metric()
         self.write_draft(m)
-        moved = drafts.reject_draft(m["name"], "Counts the wrong thing", "ryan-ouellette", self.project)
+        moved = drafts.reject_draft(m["name"], "Counts the wrong thing", self.project, identity=IDENTITY)
         self.assertEqual(moved, f"drafts/rejected/{m['name']}.yml")
         self.assertFalse((self.project.drafts_dir / f"{m['name']}.yml").exists())
         self.assertTrue((self.project.root / moved).exists())
@@ -145,25 +147,32 @@ class DraftTests(TempProject):
         entry = self.log_lines()[-1]
         self.assertEqual((entry["event"], entry["metric"], entry["reason"], entry["rejected_by"], entry["moved_to"]),
                          ("rejected", m["name"], "Counts the wrong thing", "ryan-ouellette", moved))
+        # who comes from the git identity, never typed text
+        self.assertEqual((entry["signer_role"], entry["git_name"], entry["git_email"]),
+                         ("Business Owner", IDENTITY.name, IDENTITY.email))
 
     def test_reject_keeps_an_earlier_rejection(self):
         m = self.good_metric()
         self.write_draft(m)
-        first = drafts.reject_draft(m["name"], "first", "ryan-ouellette", self.project)
+        first = drafts.reject_draft(m["name"], "first", self.project, identity=IDENTITY)
         self.write_draft(m)
-        second = drafts.reject_draft(m["name"], "second", "ryan-ouellette", self.project)
+        second = drafts.reject_draft(m["name"], "second", self.project, identity=IDENTITY)
         self.assertNotEqual(first, second)
         self.assertTrue((self.project.root / first).exists() and (self.project.root / second).exists())
         self.assertEqual(len(self.log_lines()), 2)
 
-    def test_reject_needs_reason_who_and_an_existing_draft(self):
+    def test_reject_needs_a_reason_a_listed_signer_and_an_existing_draft(self):
         m = self.good_metric()
         self.write_draft(m)
-        for reason, who in (("", "ryan-ouellette"), ("why", "  ")):
-            with self.assertRaises(drafts.DraftError):
-                drafts.reject_draft(m["name"], reason, who, self.project)
         with self.assertRaises(drafts.DraftError):
-            drafts.reject_draft("no_such_draft", "why", "ryan-ouellette", self.project)
+            drafts.reject_draft(m["name"], "  ", self.project, identity=IDENTITY)
+        for stranger in (GitIdentity("Someone Else", "else@example.com"), GitIdentity(IDENTITY.name, "other@example.com"),
+                         GitIdentity("", "")):
+            with self.assertRaises(drafts.DraftError) as ctx:
+                drafts.reject_draft(m["name"], "why", self.project, identity=stranger)
+            self.assertIn("does not match anyone listed", str(ctx.exception))
+        with self.assertRaises(drafts.DraftError):
+            drafts.reject_draft("no_such_draft", "why", self.project, identity=IDENTITY)
         self.assertEqual(drafts.list_drafts(self.project), [m["name"]])
         self.assertEqual(self.log_lines(), [])
 
