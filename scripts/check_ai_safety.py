@@ -335,6 +335,27 @@ def _():
             "apply_draft and reject_draft are never named")
 
 
+ROLE_WORDS = ("role", "signer", "certif")   # no MCP tool parameter may carry a signature or a signer role
+
+
+@check("agents", "the MCP server cannot set a signer role")
+def _():
+    import mcp_server
+    from countersign_core import drafts
+    params = []
+    for tool in asyncio.run(mcp_server.server.list_tools()):
+        schema = getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None) or {}
+        params += [f"{tool.name}.{p}" for p in (schema.get("properties") or {})]
+    assert params, "could not read the MCP tools' parameters"
+    bad = [p for p in params if any(w in p.split(".", 1)[1].lower() for w in ROLE_WORDS)]
+    assert not bad, f"MCP tool parameters that could set a signature or role: {bad}"
+    source = (SCRIPTS / "mcp_server.py").read_text(encoding="utf-8")
+    assert "signer_role" not in source, "the MCP server mentions signer_role"
+    assert "signer_role" in drafts.SIGNATURE_FIELDS, "drafts would not reject and strip a submitted signer_role"
+    return (f"no tool parameter names a role or signature ({len(params)} parameters checked); a draft that "
+            "carries signer_role fails its check and is saved without it")
+
+
 # ---------------------------------------------------------------- the core stays free of AI
 
 CORE = SCRIPTS / "countersign_core"
@@ -430,6 +451,23 @@ def _():
     assert not problems, "; ".join(problems)
     return (f"block on detection, unclassified as {_policy['unclassified_as']}, "
             f"{len(_policy['detectors'])} detectors, ceiling {_policy.get('max_sensitivity_sent')}")
+
+
+@check("policy", "every listed signer has a git name, email and an allowed role")
+def _():
+    from countersign_core.identity import load_signers, role_problems
+    from countersign_core.project import Project
+    project = Project()
+    signers = load_signers(project)
+    assert signers, "governance/signers.yml lists no signers"
+    problems = []
+    for signer_id, entry in signers.items():
+        if not entry.get("name") or not entry.get("email"):
+            problems.append(f"{signer_id} needs both a git name and email")
+        problems += role_problems(project, signer_id)
+    assert not problems, "; ".join(problems)
+    roles = sorted({str(e.get("role")) for e in signers.values()})
+    return f"{len(signers)} signer(s), roles: {', '.join(roles)}"
 
 
 def main() -> None:

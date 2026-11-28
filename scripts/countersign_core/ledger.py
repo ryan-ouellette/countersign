@@ -2,7 +2,17 @@
 
 One JSON object per line. Each entry stores `prev`, the hash of the line before it (the first entry
 stores GENESIS), so editing, deleting or reordering any past line breaks the chain from that point
-on, and verify_chain() reports where.
+on, and verify_chain() reports where. The hash covers the whole line as stored, so every field in an
+entry, signer_role included, is protected by the entry after it.
+
+Known limit: the newest entry has no entry after it, so an edit to the last line is not caught by
+the chain. Git history is the anchor for that line (the ledger is committed after each sign-off);
+an external anchor such as a signed tag would close the gap and is not built yet.
+
+Entry formats (verify_entries() checks them):
+    schema 1   no "schema" key: the 55 entries written before signer roles. No signer_role.
+    schema 2   "schema": 2 and "signer_role", one of ROLES. Every entry from the first schema 2
+               entry on must be schema 2, so a role can't be dropped later.
 
 An item's status comes from its latest entry:
     signed                        latest entry is a sign whose fingerprint matches the item today
@@ -31,6 +41,10 @@ REVOKED = "revoked"
 UNSIGNED = "unsigned"
 STATUSES = (SIGNED, OLDER_RUBRIC, EDITED, REVOKED, UNSIGNED)
 COUNTS_AS_SIGNED = (SIGNED, OLDER_RUBRIC)
+
+SCHEMA = 2                       # written on every new entry
+SCHEMAS = (1, 2)
+ROLES = ("Business Analyst", "Business Owner", "Product Owner")   # the only roles that can ever sign
 
 
 class LedgerError(RuntimeError):
@@ -93,12 +107,49 @@ def verify_chain(path: Path) -> list[str]:
     return problems
 
 
+def entry_problems(numbered: list[tuple[int, dict]]) -> list[str]:
+    """Format problems in (line number, entry) pairs, in ledger order. See the module docstring."""
+    problems = []
+    seen_schema_2 = None
+    for number, entry in numbered:
+        schema = entry.get("schema", 1)
+        role = entry.get("signer_role")
+        if schema not in SCHEMAS:
+            problems.append(f"line {number}: unknown schema {schema!r} (known: {', '.join(map(str, SCHEMAS))})")
+            continue
+        if schema == 1:
+            if seen_schema_2 is not None:
+                problems.append(f"line {number}: an entry without a schema (no signer role) after the schema 2 "
+                                f"entry on line {seen_schema_2}; every entry from then on must record a role")
+            if "signer_role" in entry:
+                problems.append(f"line {number}: signer_role on an entry without a schema")
+        else:
+            seen_schema_2 = seen_schema_2 or number
+            if not role:
+                problems.append(f"line {number}: schema 2 entry without a signer_role")
+        if role and role not in ROLES:
+            problems.append(f"line {number}: signer_role {role!r} is not one of {', '.join(ROLES)}")
+    return problems
+
+
+def verify_entries(path: Path) -> list[str]:
+    """Every entry-format problem in the ledger (schema and signer role). Empty means all entries are valid.
+    Roles are checked against the fixed list of roles, never against today's signers.yml."""
+    return entry_problems([(line.number, line.entry) for line in read_lines(path) if line.entry is not None])
+
+
 def append(path: Path, new_entries: list[dict]) -> list[dict]:
-    """Chain and append entries. Refuses to write onto a broken chain."""
+    """Chain and append entries. Refuses to write onto a broken chain or an invalid entry, old or new."""
     problems = verify_chain(path)
     if problems:
         raise LedgerError("The ledger chain is broken, so nothing was written: " + "; ".join(problems))
     lines = read_lines(path)
+    numbered = [(line.number, line.entry) for line in lines if line.entry is not None]
+    last = lines[-1].number if lines else 0
+    numbered += [(last + i, e) for i, e in enumerate(new_entries, start=1)]
+    problems = entry_problems(numbered)
+    if problems:
+        raise LedgerError("Invalid ledger entries, so nothing was written: " + "; ".join(problems))
     prev = line_hash(lines[-1].raw) if lines else GENESIS
     written, out = [], []
     for entry in new_entries:

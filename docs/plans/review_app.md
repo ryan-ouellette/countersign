@@ -181,9 +181,18 @@ The rule: the person who signed an item in Countersign can't also be its approve
 Both are additions. `REQUIRED_FIELDS`, the hash chain and every existing line stay as they are, so the 46
 existing entries remain valid and `verify` keeps passing.
 
-**L1. `signer_role` on new entries (approved 2026-11-26).** Each new sign and revoke entry records the signer's role at the time,
-for example `"signer_role": "Business Owner"`. It is optional: entries without it (the 46 imported ones)
-show as "role not recorded". It doesn't affect status.
+**L1. `signer_role` on new entries (approved 2026-11-26, built in step 4 on 2026-11-27).** Each new sign
+and revoke entry records the signer's role at the time, for example `"signer_role": "Business Owner"`,
+with `"schema": 2`. Entries without a `schema` key are schema 1: the 55 entries written before roles,
+which stay byte-for-byte unchanged and show as "role not recorded". From the first schema 2 entry on,
+every entry must be schema 2 with a role; `verify` fails an entry that drops back to schema 1, a schema 2
+entry with no role, an unknown schema number and a role outside the three. Roles are checked against
+that fixed list, never against today's `signers.yml`. A role doesn't affect status.
+
+**Known limit of the chain.** Each entry's `prev` hashes the whole line before it, so a change to any
+field of an entry (its role included) breaks the chain at the next entry. The newest entry has no entry
+after it, so an edit to the last line is not caught by the chain; git history is the anchor for that
+line. An external anchor, such as a signed tag on each ledger commit, would close the gap. Not built.
 
 **L2. `policy` entries for separation of duties (proposal, not approved; decide with the Collibra connector).** One new action, written only by `sign.py policy`:
 
@@ -374,7 +383,8 @@ All automated tests run in `run_pipeline.ps1`.
 3. Decisions C and G together: re-measure the 9-item list on a scratch copy and show it, make the
    changes, and have the owner re-sign the 9 items (in the app later, or with `sign.py` now).
 4. Signer roles (decision I): `signers.yml`, the role check in `plan_sign` and `revoke`, and their unit
-   tests, plus `signer_role` on new entries (L1, approved).
+   tests, plus `signer_role` on new entries (L1, approved). Done 2026-11-27: The owner is Business Owner; allowed
+   roles are the three; the admin flag waits for L2.
 5. Inbox and Review core functions, plus the `signing.py` additions, with their unit tests.
 6. Confirm the Streamlit release and pin it (decision A).
 7. Status screen (read-only), then Inbox, then Review with signing. Roles show on Review and Status.

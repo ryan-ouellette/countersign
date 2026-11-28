@@ -118,6 +118,10 @@ class SignedSeeds(TempProject):
         plan = plan_sign(self.project, [FACT], SIGNER, identity=IDENTITY)
         self.assertEqual([c.item.id for c in plan.checks], [FACT])
         self.assertTrue(any(n.startswith("review:1707511 is edited since signing") for n in plan.notes), plan.notes)
+        # a review named in the same command is being signed, so it gets no "sign it on its own" note
+        together = plan_sign(self.project, [FACT, "review:1707511"], SIGNER, identity=IDENTITY)
+        self.assertEqual(sorted(c.item.id for c in together.checks), [FACT, "review:1707511"])
+        self.assertEqual(together.notes, [])
 
     def test_a_new_row_in_a_content_signed_seed_voids_dim_committees(self):
         self.path(GROUPS).write_text(GROUPS_HEADER + "\n" + ROW_A + "\n", encoding="utf-8")

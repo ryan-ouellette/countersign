@@ -12,6 +12,8 @@ Usage (from the project root):
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
 
 Run `dbt build` inside fec_semantic first: signing checks the tests from the last build.
+The signer's role comes from governance/signers.yml and is recorded in each new entry. --role is
+optional on sign and revoke; when given, it must match that role.
 """
 
 from __future__ import annotations
@@ -34,8 +36,8 @@ LABELS = {
 
 
 def show_plan(plan: SignPlan, verb: str) -> None:
-    print(f"{verb} as {plan.signer} (git: {plan.identity.name} <{plan.identity.email}>), "
-          f"rubric version {plan.rubric_version}\n")
+    print(f"{verb} as {plan.signer}, role {plan.signer_role or '(none)'} "
+          f"(git: {plan.identity.name} <{plan.identity.email}>), rubric version {plan.rubric_version}\n")
     for c in plan.checks:
         mark = "ok  " if not c.problems else "FAIL"
         extra = f"  (with {c.added_with})" if c.added_with else ""
@@ -67,7 +69,8 @@ def cmd_status(args) -> int:
     for item_id, s in statuses.items():
         if args.kind and s.item.kind != args.kind:
             continue
-        who = f"  by {s.entry['signer']} on {s.entry['signed_on']}" if s.entry else ""
+        role = (s.entry.get("signer_role") or "role not recorded") if s.entry else ""
+        who = f"  by {s.entry['signer']} ({role}) on {s.entry['signed_on']}" if s.entry else ""
         print(f"  {LABELS[s.status]:<10} {item_id}{who}")
     return 0
 
@@ -82,6 +85,10 @@ def cmd_verify(args) -> int:
             print(f"    - {p}")
     else:
         print("  Chain: intact" if result.entry_count else "  Chain: empty (nothing signed in the ledger yet)")
+    if result.entry_problems:
+        print("  Entries: INVALID")
+        for p in result.entry_problems:
+            print(f"    - {p}")
     counts = ", ".join(f"{len(result.by_status(s))} {s}" for s in ledger.STATUSES)
     print(f"  Items: {counts}")
     for s in result.by_status(ledger.EDITED):
@@ -110,7 +117,7 @@ def cmd_verify(args) -> int:
 
 
 def cmd_sign(args) -> int:
-    plan = plan_sign(Project(), args.items, args.signer)
+    plan = plan_sign(Project(), args.items, args.signer, role=args.role)
     show_plan(plan, "Sign")
     if not plan.ok:
         print("Nothing written.")
@@ -160,7 +167,7 @@ def cmd_backfill(args) -> int:
 
 def cmd_revoke(args) -> int:
     try:
-        entry = revoke(Project(), args.item, args.signer, args.reason)
+        entry = revoke(Project(), args.item, args.signer, args.reason, role=args.role)
     except (ledger.LedgerError, KeyError) as e:
         print(e)
         return 1
@@ -185,12 +192,14 @@ def main() -> None:
     p.add_argument("--signer", required=True)
     p.add_argument("--dry-run", action="store_true", help="Run every check, write nothing")
     p.add_argument("--yes", action="store_true", help="Skip the confirmation prompt")
+    p.add_argument("--role", help="Optional; must match your role in governance/signers.yml")
     p.set_defaults(func=cmd_sign)
 
     p = sub.add_parser("revoke", help="Withdraw a signature without editing the item")
     p.add_argument("item")
     p.add_argument("--signer", required=True)
     p.add_argument("--reason", required=True)
+    p.add_argument("--role", help="Optional; must match your role in governance/signers.yml")
     p.set_defaults(func=cmd_revoke)
 
     p = sub.add_parser("backfill-snapshots",

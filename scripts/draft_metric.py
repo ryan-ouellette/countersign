@@ -191,7 +191,8 @@ Rules:
   definition has no supporting evidence, say so in known_limitations instead of citing something.
 - In config.meta include conflicts, a list of plain sentences describing any place where the evidence
   disagrees. Use an empty list if there are none. Do not resolve conflicts yourself; the domain owner decides.
-- Do NOT include owner, drafted_by, drafted_model, certified, certified_by or certified_on. Countersign sets those.
+- Do NOT include owner, drafted_by or drafted_model (Countersign sets those), and never certified, certified_by,
+  certified_on or signer_role: signatures and roles come only from the sign-off ledger.
 - The metric name must not already exist: {', '.join(sorted(layer['metrics']))}
 
 Return only the new metric as a single YAML list item starting with "- name:", inside one ```yaml block."""

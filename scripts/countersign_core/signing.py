@@ -7,6 +7,8 @@ Every sign-off is two steps, so a caller can always show the person what is abou
 
 Checks at sign-off, per item:
     the signer is listed in governance/signers.yml and git user.name/user.email match them
+    the signer's role in signers.yml is one of the allowed roles (a role typed on the command must
+    match it); the role is recorded in each entry as signer_role, with "schema": 2
     the signer is the item's owner (dimensions and entities: the model's owner; reviews: anyone listed)
     the item passes the rubric's rules (scripts/check_governance.py shows the same results)
     the item's dbt tests passed in the last dbt build, and its files have not changed since
@@ -22,7 +24,7 @@ from dataclasses import dataclass, field
 
 from . import ledger, snapshots
 from .dbt_state import DbtState, DbtStateError, load_state, stale_files, test_check
-from .identity import GitIdentity, git_identity, identity_problems
+from .identity import GitIdentity, git_identity, identity_problems, role_problems, signer_role
 from .items import Item, load_items, resolve
 from .project import Project
 from .rubric import load_rubric, rubric_hash, rubric_version, rules_problems
@@ -92,17 +94,23 @@ class SignPlan:
     rubric_version: int
     rubric_hash: str
     notes: list[str] = field(default_factory=list)   # not blocking: e.g. reviews the model waits on
+    signer_role: str | None = None       # from signers.yml; recorded in every entry
 
     @property
     def ok(self) -> bool:
         return bool(self.checks) and not self.problems and not any(c.problems for c in self.checks)
 
 
-def _context(project: Project, signer: str, identity: GitIdentity | None):
+def _ledger_problems(project: Project) -> list[str]:
+    return ledger.verify_chain(project.ledger) + ledger.verify_entries(project.ledger)
+
+
+def _context(project: Project, signer: str, identity: GitIdentity | None, role: str | None = None):
     identity = identity or git_identity(project)
     rubric = load_rubric(project)
     problems = identity_problems(project, signer, identity)
-    problems += [f"ledger: {p}" for p in ledger.verify_chain(project.ledger)]
+    problems += role_problems(project, signer, role)
+    problems += [f"ledger: {p}" for p in _ledger_problems(project)]
     state: DbtState | None = None
     rubric_results: dict[str, list[str]] = {}
     try:
@@ -134,11 +142,12 @@ def _check_item(check: ItemCheck, signer: str, project: Project, state: DbtState
 
 
 def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity: GitIdentity | None = None,
-              today: dt.date | None = None) -> SignPlan:
+              today: dt.date | None = None, role: str | None = None) -> SignPlan:
+    """role: optional; when given it must match the signer's role in signers.yml."""
     project = project or Project()
     items = load_items(project)
     statuses = item_statuses(project, items)
-    identity, rubric, problems, state, rubric_results = _context(project, signer, identity)
+    identity, rubric, problems, state, rubric_results = _context(project, signer, identity, role)
     signed_on = (today or dt.date.today()).isoformat()
 
     wanted: list[tuple[str, str | None]] = []
@@ -170,14 +179,14 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
     notes = []
     for item_id, parent in wanted:
         if parent is None and items[item_id].reviews:
-            waiting = [r for r in items[item_id].reviews if not statuses[r].counts_as_signed]
+            waiting = [r for r in items[item_id].reviews if not statuses[r].counts_as_signed and r not in seen]
             notes += [f"{r} is {statuses[r].status}: sign it on its own; {item_id} counts as signed only "
                       f"once every review is" for r in waiting]
 
     if not checks and not problems:
         problems.append("nothing to sign")
     return SignPlan(project, signer, identity, "sign", checks, problems, skipped,
-                    rubric_version(rubric), rubric_hash(rubric), notes)
+                    rubric_version(rubric), rubric_hash(rubric), notes, signer_role(project, signer))
 
 
 # ---------------------------------------------------------------- writing
@@ -190,9 +199,9 @@ def commit(plan: SignPlan) -> list[dict]:
     """Write one ledger entry per item in the plan. Refuses unless every check passed."""
     if not plan.ok:
         raise ledger.LedgerError("Not signed: the plan has problems. Fix them and plan again.")
-    problems = ledger.verify_chain(plan.project.ledger)
+    problems = _ledger_problems(plan.project)
     if problems:
-        raise ledger.LedgerError("The ledger chain is broken, so nothing was written: " + "; ".join(problems))
+        raise ledger.LedgerError("The ledger has problems, so nothing was written: " + "; ".join(problems))
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
     for check in plan.checks:
         snapshots.write_snapshot(plan.project, check.item)
@@ -203,9 +212,11 @@ def commit(plan: SignPlan) -> list[dict]:
             "item": check.item.id,
             "kind": check.item.kind,
             "action": "sign",
+            "schema": ledger.SCHEMA,
             "method": plan.method,
             "fingerprint": check.item.fingerprint,
             "signer": plan.signer,
+            "signer_role": plan.signer_role,
             "git_name": plan.identity.name,
             "git_email": plan.identity.email,
             "signed_on": check.signed_on,
@@ -220,14 +231,14 @@ def commit(plan: SignPlan) -> list[dict]:
 
 
 def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
-           identity: GitIdentity | None = None) -> dict:
+           identity: GitIdentity | None = None, role: str | None = None) -> dict:
     """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer)."""
     project = project or Project()
     items = load_items(project)
     item_id = resolve(items, ref)
     item = items[item_id]
     identity = identity or git_identity(project)
-    problems = identity_problems(project, signer, identity)
+    problems = identity_problems(project, signer, identity) + role_problems(project, signer, role)
     if item.owner and item.owner != signer:
         problems.append(f"the owner is {item.owner}; only the owner can revoke it")
     if not reason.strip():
@@ -239,8 +250,8 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         raise ledger.LedgerError("Not revoked: " + "; ".join(problems))
     rubric = load_rubric(project)
     entry = {
-        "item": item_id, "kind": item.kind, "action": "revoke", "method": "revoke",
-        "fingerprint": item.fingerprint, "signer": signer,
+        "item": item_id, "kind": item.kind, "action": "revoke", "schema": ledger.SCHEMA, "method": "revoke",
+        "fingerprint": item.fingerprint, "signer": signer, "signer_role": signer_role(project, signer),
         "git_name": identity.name, "git_email": identity.email,
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
@@ -257,17 +268,21 @@ class VerifyResult:
     statuses: dict[str, ItemStatus]
     entry_count: int
     snapshots: snapshots.SnapshotReport
+    entry_problems: list[str] = field(default_factory=list)   # schema and signer_role (ledger.verify_entries)
 
     def by_status(self, status: str) -> list[ItemStatus]:
         return [s for s in self.statuses.values() if s.status == status]
 
     @property
     def strict_ok(self) -> bool:
-        """What --strict fails on: a broken chain, an altered or missing snapshot, or an item edited since signing."""
-        return not self.chain_problems and self.snapshots.ok and not self.by_status(ledger.EDITED)
+        """What --strict fails on: a broken chain, an invalid entry, an altered or missing snapshot, or an item
+        edited since signing."""
+        return (not self.chain_problems and not self.entry_problems and self.snapshots.ok
+                and not self.by_status(ledger.EDITED))
 
 
 def verify(project: Project | None = None) -> VerifyResult:
     project = project or Project()
     return VerifyResult(ledger.verify_chain(project.ledger), item_statuses(project),
-                        len(ledger.read_lines(project.ledger)), snapshots.verify_snapshots(project))
+                        len(ledger.read_lines(project.ledger)), snapshots.verify_snapshots(project),
+                        ledger.verify_entries(project.ledger))

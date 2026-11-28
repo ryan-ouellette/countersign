@@ -24,7 +24,9 @@ from .sensitivity import sensitivity_of
 
 FACT_MODEL = "fct_independent_expenditures"
 GOVERNANCE_FIELDS = ("owner", "drafted_by", "drafted_model")   # Countersign sets these, never the AI
-SIGNATURE_FIELDS = ("certified", "certified_by", "certified_on")  # old in-file signature: drafts never carry it
+# Signature fields: the old in-file signature, and the signer role. Only the sign-off ledger records these,
+# so a draft never carries them: a submitted draft that has one fails its check, and stamping removes it.
+SIGNATURE_FIELDS = ("certified", "certified_by", "certified_on", "signer_role")
 METRIC_TYPES = {"simple", "ratio", "derived", "cumulative"}
 SIMPLE_AGGS = {"sum", "count", "count_distinct", "average", "min", "max", "median", "sum_boolean", "percentile"}
 SQL_WORDS = {
@@ -217,6 +219,10 @@ def stamp_governance(metric: dict, layer: dict, drafted_by: str, model: str,
         meta.setdefault("conflicts", [])
     for field in GOVERNANCE_FIELDS + SIGNATURE_FIELDS:
         meta.pop(field, None)
+    for holder in (metric, metric.get("meta")):      # wherever else a draft might put a signature or role
+        if isinstance(holder, dict):
+            for field in SIGNATURE_FIELDS:
+                holder.pop(field, None)
     owner = layer["fact"].get("config", {}).get("meta", {}).get("owner")
     stamped = {"owner": owner, "drafted_by": drafted_by, "drafted_model": model}
     metric["config"]["meta"] = {**stamped, **meta}
@@ -237,12 +243,13 @@ def signed_metric_names(project: Project | None = None) -> set[str] | None:
 
 
 def signature_field_errors(metric: dict) -> list[str]:
-    """Drafts never carry the old in-file signature fields: signatures live only in the sign-off ledger."""
-    meta = (metric.get("config") or {}).get("meta") or {}
-    found = [f for f in SIGNATURE_FIELDS if f in meta]
+    """Drafts never carry signature fields or a signer role: only the sign-off ledger records those."""
+    holders = [(metric.get("config") or {}).get("meta"), metric.get("meta"), metric]
+    found = sorted({f for h in holders if isinstance(h, dict) for f in SIGNATURE_FIELDS if f in h})
     if not found:
         return []
-    return [f"remove {', '.join(found)}: signatures live in the sign-off ledger, so a draft never carries them"]
+    return [f"remove {', '.join(found)}: signatures and signer roles live only in the sign-off ledger, "
+            f"so a draft never carries them"]
 
 
 def check_draft(text: str, project: Project | None = None, layer: dict | None = None) -> dict:
@@ -332,7 +339,8 @@ def process_draft(text: str, request: str, layer: dict, evidence: dict[str, dict
     metric = extract_metric(text)
     errors, warnings = check_metric(metric, layer)
     errors += check_evidence(metric, evidence)
-    metric = stamp_governance(metric, layer, drafted_by, model, evidence)
+    errors += signature_field_errors(metric)    # reject: the drafter tried to set a signature or role...
+    metric = stamp_governance(metric, layer, drafted_by, model, evidence)   # ...and strip: never saved
     conflicts = metric["config"]["meta"].get("conflicts") or []
 
     project.drafts_dir.mkdir(exist_ok=True)

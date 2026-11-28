@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-26T22:12:37",
+  "checked_at": "2026-11-27T22:09:52",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 20,
-  "total": 20,
+  "passed": 22,
+  "total": 22,
   "results": [
     {
       "group": "leaks",
@@ -101,6 +101,12 @@
       "detail": "the server imports only named check, stamp and save functions from countersign_core.drafts; apply_draft and reject_draft are never named"
     },
     {
+      "group": "agents",
+      "check": "the MCP server cannot set a signer role",
+      "passed": true,
+      "detail": "no tool parameter names a role or signature (6 parameters checked); a draft that carries signer_role fails its check and is saved without it"
+    },
+    {
       "group": "structure",
       "check": "countersign_core imports nothing from the AI gateway",
       "passed": true,
@@ -123,6 +129,12 @@
       "check": "the policy keeps its safe defaults",
       "passed": true,
       "detail": "block on detection, unclassified as confidential, 4 detectors, ceiling internal"
+    },
+    {
+      "group": "policy",
+      "check": "every listed signer has a git name, email and an allowed role",
+      "passed": true,
+      "detail": "1 signer(s), roles: Business Owner"
     }
   ]
 }

@@ -184,6 +184,36 @@ class DraftTests(TempProject):
         self.assertEqual(real_log.read_bytes() if real_log.exists() else None, real_before)
         self.assertEqual(drafts.check_draft(saved, self.project)["errors"], [])
 
+    def test_a_submitted_signer_role_or_signature_is_rejected_and_stripped(self):
+        # what the MCP server's submit_metric_draft passes on: the agent's YAML, checked by process_draft
+        cases = [("config", {"signer_role": "Business Owner"}), ("top", {"signer_role": "Product Owner"}),
+                 ("config", {"certified": True}), ("config", {"certified": False, "certified_by": "agent"})]
+        for where, fields in cases:
+            with self.subTest(where=where, fields=fields):
+                m = self.good_metric()
+                (m["config"]["meta"] if where == "config" else m).update(fields)
+                response = "```yaml\n" + drafts.metric_to_yaml(m) + "```"
+                result = drafts.process_draft(response, "test request", self.layer, EVIDENCE, "agent", "mcp-client",
+                                              self.project)
+                self.assertTrue(any("sign-off ledger" in e for e in result["errors"]), result["errors"])
+                saved = drafts.load_draft(m["name"], self.project)
+                self.assertIn("# Check result: FAIL", saved)
+                body = "\n".join(line for line in saved.splitlines() if not line.startswith("#"))
+                for field in fields:
+                    self.assertNotIn(f"{field}:", body)         # stripped: never saved in the draft itself
+                self.assertEqual(drafts.signature_field_errors(result["metric"]), [])
+                self.assertFalse(self.log_lines()[-1]["passed_checks"])
+
+    def test_check_and_apply_refuse_a_saved_draft_with_a_signer_role(self):
+        m = self.good_metric()
+        m["config"]["meta"]["signer_role"] = "Business Owner"
+        self.write_draft(m)
+        self.assertTrue(any("signer_role" in e for e in drafts.check_draft(drafts.load_draft(m["name"], self.project),
+                                                                            self.project)["errors"]))
+        with self.assertRaises(drafts.DraftError):
+            drafts.apply_draft(m["name"], self.project)
+        self.assertEqual(self.project.fact_yaml.read_text(encoding="utf-8"), self.fact_before)
+
 
 class CoreHasNoAiTests(unittest.TestCase):
     def test_drafts_module_does_not_load_the_gateway(self):
