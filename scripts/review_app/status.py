@@ -22,7 +22,8 @@ def _governance(status) -> None:
     if status.governance_problem:
         st.warning(f"Governance can't be checked: {status.governance_problem}")
         return
-    st.caption(f"{len(status.models)} models; {status.usable_metrics} of {len(status.metrics)} metrics usable by the AI")
+    st.caption(f"{status.models_signed_and_passing} of {len(status.models)} models signed and passing the rubric; "
+               f"{status.usable_metrics} of {len(status.metrics)} metrics usable by the AI")
     st.dataframe([{
         "model": m["model"], "passes rubric": _yes(m["passes_rubric"]),
         "signed": "signed" if m["certified"] else f"not signed ({m['ledger_status']})",

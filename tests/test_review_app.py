@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -15,7 +17,7 @@ from countersign_core import ledger
 from countersign_core.app_settings import write_problems
 from countersign_core.identity import GitIdentity
 from countersign_core.project import DEFAULT_ROOT, ROOT_VARIABLE, Project
-from countersign_core.status import build_status
+from countersign_core.status import _without_title, build_status, friendly_time, friendly_timestamps
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -25,6 +27,33 @@ needs_streamlit = unittest.skipIf(AppTest is None, "Streamlit is not installed")
 
 APP = str(ROOT / "scripts" / "review_app" / "app.py")
 CYCLE = "dimension:fct_independent_expenditures.election_cycle"
+
+
+FRIENDLY = r"[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M"      # e.g. Nov 27, 2026, 11:34 PM
+ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
+
+
+class FriendlyTimes(unittest.TestCase):
+    def test_one_friendly_local_format(self):
+        self.assertEqual(friendly_time("2026-11-27T23:34:10"), "Nov 27, 2026, 11:34 PM")
+        self.assertEqual(friendly_time("2026-11-27T00:05:00"), "Nov 27, 2026, 12:05 AM")
+        self.assertEqual(friendly_time("2026-11-27T12:00:00"), "Nov 27, 2026, 12:00 PM")
+        self.assertEqual(friendly_time("2026-01-03T09:07:00"), "Jan 3, 2026, 9:07 AM")
+        aware = dt.datetime(2026, 11, 28, 4, 34, tzinfo=dt.timezone.utc)
+        self.assertEqual(friendly_time(aware), friendly_time(aware.astimezone().replace(tzinfo=None)))
+        self.assertIsNone(friendly_time(None))
+        self.assertEqual(friendly_time("not a time"), "not a time")
+
+    def test_timestamps_inside_text_are_rewritten(self):
+        text = "Generated 2026-11-27T23:11:21 from the log; period 2026-11-25T23:33:40 to 2026-11-25 23:34."
+        out = friendly_timestamps(text)
+        self.assertIsNone(ISO.search(out), out)
+        self.assertIn("Generated Nov 27, 2026, 11:11 PM from the log", out)
+        self.assertEqual(friendly_timestamps("file 2026-11-27 only"), "file 2026-11-27 only")   # dates alone stay
+
+    def test_the_report_title_is_dropped(self):
+        self.assertEqual(_without_title("# AI exposure report\n\nGenerated now.\n## Who"), "Generated now.\n## Who")
+        self.assertEqual(_without_title("No title here"), "No title here")
 
 
 class ProjectRoot(unittest.TestCase):
@@ -123,11 +152,18 @@ class StatusScreen(TempProject):
         text = self.text(at)
         self.assertIn("Countersign status", text)
         self.assertIn("Signing as:", text)
-        self.assertIn("3 models; 5 of 5 metrics usable by the AI", text)
+        self.assertIn("3 of 3 models signed and passing the rubric; 5 of 5 metrics usable by the AI", text)
+        self.assertRegex(text, rf"Last build: {FRIENDLY}")
+        self.assertRegex(text, rf"Read at {FRIENDLY}\.")
+        self.assertIsNone(ISO.search(text), "an ISO timestamp is still shown")
         self.assertIn("Chain intact:", text)
         self.assertIn("46 signed", text)
         self.assertIn("Allowed roles: Business Analyst, Business Owner, Product Owner", text)
-        self.assertRegex(text, r"\d+ of \d+ AI safety checks passed at")
+        self.assertRegex(text, rf"\d+ of \d+ AI safety checks passed at {FRIENDLY}")
+        exposure = [m.value for m in at.markdown if "Who received content" in str(m.value)]
+        self.assertEqual(len(exposure), 1)
+        self.assertNotIn("# AI exposure report", exposure[0])          # the expander already says it
+        self.assertIsNone(ISO.search(exposure[0]))
         self.assertEqual(len(at.dataframe), 4)        # models, metrics, signers, every safety check
 
     def test_an_edited_item_shows_up(self):
@@ -135,7 +171,7 @@ class StatusScreen(TempProject):
                   "Two-year FEC election cycle, for example 2026.")
         text = self.text(self.run_app())
         self.assertIn("1 edited since signing", text)
-        self.assertIn("0 of 5 metrics usable by the AI", text)
+        self.assertIn("2 of 3 models signed and passing the rubric; 0 of 5 metrics usable by the AI", text)
         self.assertIn("Changed since the last build", text)
 
     def test_no_dbt_build_shows_a_warning(self):

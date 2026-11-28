@@ -10,13 +10,47 @@ Sections, each of which carries a `problem` instead of failing when its source i
     build       when dbt last built, and which files changed since
     signers     the allowed roles, and each signer with their role (no email addresses)
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline
+
+Every date and time is shown in one friendly local format, for example "Nov 27, 2026, 11:34 PM"
+(friendly_time), including the timestamps inside the exposure report.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from dataclasses import dataclass, field
+
+ISO_TIMESTAMP = re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b")
+
+
+def friendly_time(value: dt.datetime | str | None) -> str | None:
+    """'Nov 27, 2026, 11:34 PM' in this machine's local time. Times without a zone are taken as local."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return value
+    if value.tzinfo is not None:
+        value = value.astimezone()
+    hour = value.hour % 12 or 12
+    return f"{value:%b} {value.day}, {value.year}, {hour}:{value:%M} {'AM' if value.hour < 12 else 'PM'}"
+
+
+def friendly_timestamps(text: str) -> str:
+    """Every ISO timestamp in a piece of text, rewritten in the friendly format."""
+    return ISO_TIMESTAMP.sub(lambda m: friendly_time(m.group(0)) or m.group(0), text)
+
+
+def _without_title(markdown: str) -> str:
+    """Drop a leading '# Title' line: the screen already labels the section."""
+    lines = markdown.lstrip("\n").splitlines()
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+    return "\n".join(lines).lstrip("\n")
 
 from . import ledger
 from .dbt_state import DbtStateError, load_state, stale_files
@@ -99,6 +133,10 @@ class Status:
     def usable_metrics(self) -> int:
         return sum(1 for m in self.metrics if m.get("usable_by_ai"))
 
+    @property
+    def models_signed_and_passing(self) -> int:
+        return sum(1 for m in self.models if m.get("certified") and m.get("passes_rubric"))
+
 
 def _who(project: Project, identity: GitIdentity | None) -> Who:
     identity = identity or git_identity(project)
@@ -127,15 +165,16 @@ def _safety(project: Project) -> SafetySection:
     report = project.governance_dir / "ai_safety_report.json"
     if report.exists():
         data = json.loads(report.read_text(encoding="utf-8"))
-        section.checked_at = data.get("checked_at")
+        section.checked_at = friendly_time(data.get("checked_at"))
         section.passed, section.total = int(data.get("passed", 0)), int(data.get("total", 0))
-        section.checks = data.get("results") or []
+        section.checks = [{**r, "detail": friendly_timestamps(str(r.get("detail") or ""))}
+                          for r in data.get("results") or []]
         section.failing = [r["check"] for r in section.checks if not r.get("passed")]
     else:
         section.problem = "No AI safety report yet: run the pipeline (scripts/check_ai_safety.py)."
     exposure = project.governance_dir / "ai_exposure_report.md"
     if exposure.exists():
-        section.exposure_markdown = exposure.read_text(encoding="utf-8")
+        section.exposure_markdown = friendly_timestamps(_without_title(exposure.read_text(encoding="utf-8")))
     return section
 
 
@@ -150,8 +189,7 @@ def build_status(project: Project | None = None, identity: GitIdentity | None = 
     else:
         report = evaluate(project, state.manifest)
         models, metrics = report["models"], report["metrics"]
-        built = state.built_at.astimezone().replace(microsecond=0)
-        build.built_at = built.isoformat(sep=" ")
+        build.built_at = friendly_time(state.built_at)
         build.stale = sorted({f for it in load_items(project).values() for f in stale_files(it, state, project)})
 
     allowed = allowed_roles(project)
@@ -163,4 +201,4 @@ def build_status(project: Project | None = None, identity: GitIdentity | None = 
 
 
 def generated_at() -> str:
-    return dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" ")
+    return friendly_time(dt.datetime.now().astimezone())

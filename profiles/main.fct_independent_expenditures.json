@@ -1,7 +1,7 @@
 {
   "table": "main.fct_independent_expenditures",
   "row_count": 61416,
-  "profiled_at": "2026-11-27T23:34:46",
+  "profiled_at": "2026-11-27T23:50:21",
   "columns": [
     {
       "name": "ie_id",
@@ -12,23 +12,23 @@
       "max": "ffff96b7bbc1dfa558c340ec9455db80",
       "top_values": [
         {
-          "value": "32dfadf2b1d2bf44563d5262ba1ca879",
+          "value": "2b6d1dfb7abfcbf4771f98f5e5099718",
           "rows": 1
         },
         {
-          "value": "ce8cf3fbc2abbf052d4ca9dd1e81fb2b",
+          "value": "57e41ec8891c2bf3dae4d135571294ba",
           "rows": 1
         },
         {
-          "value": "bc3be37a35eaf1abc3c8af720046fb95",
+          "value": "21c960c2c25f8ccb7aca7126e59f8582",
           "rows": 1
         },
         {
-          "value": "66c74b7ded6ae14c43977ca404c5ef58",
+          "value": "a7a18637cd1901266714525fbbb569ca",
           "rows": 1
         },
         {
-          "value": "b8eedac70f0f911893b70660975cbf55",
+          "value": "f7d1b113950dc2307beb9e5db13957a2",
           "rows": 1
         }
       ]
@@ -360,7 +360,7 @@
           "rows": 1138
         },
         {
-          "value": "PHONEBANK PAYROLL SERVICES(ESTIMATE)",
+          "value": "PHONEBANK IT/TECH SUPPORT(ESTIMATE)",
           "rows": 1136
         }
       ]
@@ -378,11 +378,11 @@
           "rows": 1138
         },
         {
-          "value": "WIRED4DATA",
+          "value": "LAV SERVICES LLC",
           "rows": 1136
         },
         {
-          "value": "LAV SERVICES LLC",
+          "value": "WIRED4DATA",
           "rows": 1136
         },
         {
@@ -494,23 +494,23 @@
       "max": "202604299866728208",
       "top_values": [
         {
-          "value": "202409239684692810",
+          "value": "202403199622521732",
           "rows": 3
         },
         {
-          "value": "202410219710026990",
+          "value": "202406149649027506",
           "rows": 3
         },
         {
-          "value": "202410249713190637",
+          "value": "202410229710088168",
           "rows": 3
         },
         {
-          "value": "202410239710159762",
+          "value": "202410039684787899",
           "rows": 3
         },
         {
-          "value": "202410249713190663",
+          "value": "202410289719662424",
           "rows": 3
         }
       ]
