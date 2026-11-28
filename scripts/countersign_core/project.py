@@ -1,16 +1,27 @@
-"""Where Countersign's files live. Tests point a Project at a temporary copy of the repo."""
+"""Where Countersign's files live. Tests point a Project at a temporary copy of the repo.
+
+Project() uses the repository this file is in, unless the COUNTERSIGN_ROOT environment variable names
+another folder: the review app's screen tests set it to point the app at a temporary copy.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
+ROOT_VARIABLE = "COUNTERSIGN_ROOT"
+
+
+def _root_from_environment() -> Path:
+    override = os.environ.get(ROOT_VARIABLE, "").strip()
+    return Path(override).resolve() if override else DEFAULT_ROOT
 
 
 @dataclass(frozen=True)
 class Project:
-    root: Path = DEFAULT_ROOT
+    root: Path = field(default_factory=_root_from_environment)
 
     @property
     def dbt_dir(self) -> Path:

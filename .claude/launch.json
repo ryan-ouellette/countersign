@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "review-app",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-ExecutionPolicy", "Bypass", "-File", "run_app.ps1"],
+      "port": 8501,
+      "url": "http://127.0.0.1:8501"
+    }
+  ]
+}

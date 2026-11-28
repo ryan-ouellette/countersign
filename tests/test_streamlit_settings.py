@@ -94,9 +94,10 @@ class Imports(unittest.TestCase):
         self.assertTrue(any(p.startswith("countersign_core/scratch.py imports streamlit") for p in problems))
 
     def test_the_app_may_import_streamlit_but_not_the_ai_side(self):
-        app = self.scripts / "review_app"
-        app.mkdir()
-        (app / "app.py").write_text("import streamlit as st\nfrom countersign_core import inbox\n", encoding="utf-8")
+        app = self.scripts / "review_app"          # a copy of the real app folder (it exists since step 7)
+        app.mkdir(exist_ok=True)
+        (app / "scratch_screen.py").write_text("import streamlit as st\nfrom countersign_core import inbox\n",
+                                               encoding="utf-8")
         self.assertEqual(import_problems(self.scripts), [])
         (app / "bad.py").write_text("import draft_metric\nfrom ai_gateway import Gateway\n", encoding="utf-8")
         problems = import_problems(self.scripts)

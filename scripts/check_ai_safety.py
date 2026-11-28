@@ -393,6 +393,14 @@ def _():
             f"({len(REQUIRED)} settings in .streamlit/config.toml)")
 
 
+@check("structure", "the Status screen only reads")
+def _():
+    from countersign_core.app_settings import READ_ONLY_FILES, read_only_problems
+    problems = read_only_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    return (f"{', '.join(READ_ONLY_FILES)} name no sign, reject, apply, run-a-program or file-writing call")
+
+
 @check("structure", "only the review app imports Streamlit")
 def _():
     from countersign_core.app_settings import import_problems

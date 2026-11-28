@@ -58,6 +58,45 @@ def settings_problems(project: Project | None = None) -> list[str]:
     return problems
 
 
+READ_ONLY_FILES = ("review_app/app.py", "review_app/status.py", "countersign_core/status.py")
+WRITE_NAMES = {"commit", "sign_reviewed", "revoke", "apply_draft", "reject_draft", "save_draft", "process_draft",
+               "backfill", "write_snapshot", "log_draft_event", "run_build",
+               "write_text", "write_bytes", "unlink", "rmdir", "mkdir", "rename", "touch", "rmtree", "move"}
+WRITE_MODULES = {"subprocess", "shutil"}
+
+
+def write_problems(path: Path) -> list[str]:
+    """Anything in this file that could sign, reject, apply, run a program or change a file."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Name) and node.id in WRITE_NAMES:
+            found.append(f"line {node.lineno}: {node.id}")
+        elif isinstance(node, ast.Attribute) and (node.attr in WRITE_NAMES or
+                                                  (node.attr == "append" and getattr(node.value, "id", "") == "ledger")):
+            found.append(f"line {node.lineno}: .{node.attr}")
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in node.names] + ([node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
+            found += [f"line {node.lineno}: imports {n}" for n in names
+                      if n.split(".")[0] in WRITE_MODULES or n.split(".")[-1] in WRITE_NAMES]
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "open":
+            mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
+            if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and not set(mode.value) & set("wax+")):
+                if mode is not None:
+                    found.append(f"line {node.lineno}: open() with a write mode")
+    return found
+
+
+def read_only_problems(scripts_dir: Path) -> list[str]:
+    problems = []
+    for rel in READ_ONLY_FILES:
+        path = scripts_dir / rel
+        if not path.exists():
+            problems.append(f"{rel} is missing")
+            continue
+        problems += [f"{rel} {p}" for p in write_problems(path)]
+    return problems
+
+
 def _imports(path: Path) -> list[str]:
     names = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

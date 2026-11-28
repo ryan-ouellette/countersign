@@ -394,6 +394,10 @@ All automated tests run in `run_pipeline.ps1`.
    these settings and that only `scripts/review_app/` imports Streamlit. `run_app.ps1` (step 7) passes the same
    settings as flags.
 7. Status screen (read-only), then Inbox, then Review with signing. Roles show on Review and Status.
+   Part 1 done 2026-11-27: `run_app.ps1`, `scripts/review_app/app.py` and the Status screen, over the read-only
+   `countersign_core/status.py`. Refresh is its only control; the "Run safety checks" button was left off
+   because it would rewrite the safety report. The Inbox, then Review with signing, each start only when
+   the owner asks, with a plan for his approval.
 8. Screen tests, safety checks, the manual walk-through, and the `CLAUDE.md` Key files table.
 
 Later, with the Collibra connector (not in this build order): separation of duties (decision K) and its

@@ -1,7 +1,7 @@
 {
   "table": "main.fct_independent_expenditures",
   "row_count": 61416,
-  "profiled_at": "2026-11-27T23:09:32",
+  "profiled_at": "2026-11-27T23:28:23",
   "columns": [
     {
       "name": "ie_id",
@@ -12,23 +12,23 @@
       "max": "ffff96b7bbc1dfa558c340ec9455db80",
       "top_values": [
         {
-          "value": "2b6d1dfb7abfcbf4771f98f5e5099718",
+          "value": "faf7e4c41625bdd3e70679f4c734d88f",
           "rows": 1
         },
         {
-          "value": "57e41ec8891c2bf3dae4d135571294ba",
+          "value": "ea72226c76623aaebeebddfc7474eac8",
           "rows": 1
         },
         {
-          "value": "21c960c2c25f8ccb7aca7126e59f8582",
+          "value": "c27b362cd1c91021bffd45e3f8cf5ba0",
           "rows": 1
         },
         {
-          "value": "a7a18637cd1901266714525fbbb569ca",
+          "value": "518cc7e872a88e97858d3a0b09fbf150",
           "rows": 1
         },
         {
-          "value": "f7d1b113950dc2307beb9e5db13957a2",
+          "value": "af132594728134a1b0991fc3bc131190",
           "rows": 1
         }
       ]
@@ -378,11 +378,11 @@
           "rows": 1138
         },
         {
-          "value": "LAV SERVICES LLC",
+          "value": "WIRED4DATA",
           "rows": 1136
         },
         {
-          "value": "WIRED4DATA",
+          "value": "LAV SERVICES LLC",
           "rows": 1136
         },
         {
@@ -494,23 +494,23 @@
       "max": "202604299866728208",
       "top_values": [
         {
-          "value": "202403199622521732",
+          "value": "202410059684796143",
           "rows": 3
         },
         {
-          "value": "202406149649027506",
+          "value": "202410049684792353",
           "rows": 3
         },
         {
-          "value": "202403249627394269",
+          "value": "202410219710039780",
           "rows": 3
         },
         {
-          "value": "202410039684787899",
+          "value": "202410099684833430",
           "rows": 3
         },
         {
-          "value": "202405169646043438",
+          "value": "202410239710159762",
           "rows": 3
         }
       ]

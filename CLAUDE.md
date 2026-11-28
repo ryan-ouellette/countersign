@@ -69,6 +69,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts, and the read-only inbox and review used by the review app |
 | `governance/signed/` | Signed-definition snapshots, one file per fingerprint; written when signing |
+| `run_app.ps1` + `scripts/review_app/` | The review app (Streamlit): start it with `run_app.ps1`, then open http://127.0.0.1:8501. Status screen so far (read only); Inbox and Review come next |
 | `governance/signers.yml` | Who may sign: `allowed_roles`, and each signer ID with the git user.name and user.email it must match and their role (no default role; the admin flag comes with L2) |
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`. Entries from the first `"schema": 2` entry on record `signer_role`; the 55 earlier entries have none |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |

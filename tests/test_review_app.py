@@ -1,0 +1,158 @@
+"""Step 7, part 1: the Status screen (with Streamlit's built-in test runner, no browser) and its read-only core."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.support import FACT_YML, IDENTITY, ROOT, TempProject, needs_dbt_state
+
+from countersign_core import ledger
+from countersign_core.app_settings import write_problems
+from countersign_core.identity import GitIdentity
+from countersign_core.project import DEFAULT_ROOT, ROOT_VARIABLE, Project
+from countersign_core.status import build_status
+
+try:
+    from streamlit.testing.v1 import AppTest
+except ImportError:          # the screen tests skip without Streamlit; the core tests still run
+    AppTest = None
+needs_streamlit = unittest.skipIf(AppTest is None, "Streamlit is not installed")
+
+APP = str(ROOT / "scripts" / "review_app" / "app.py")
+CYCLE = "dimension:fct_independent_expenditures.election_cycle"
+
+
+class ProjectRoot(unittest.TestCase):
+    def test_countersign_root_points_project_elsewhere(self):
+        saved = os.environ.pop(ROOT_VARIABLE, None)
+        try:
+            self.assertEqual(Project().root, DEFAULT_ROOT)
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ[ROOT_VARIABLE] = tmp
+                self.assertEqual(Project().root, Path(tmp).resolve())
+                self.assertEqual(Project(Path("x")).root, Path("x"))     # an explicit root still wins
+        finally:
+            os.environ.pop(ROOT_VARIABLE, None)
+            if saved is not None:
+                os.environ[ROOT_VARIABLE] = saved
+
+
+class WriteDetection(unittest.TestCase):
+    def check(self, code: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "screen.py"
+            path.write_text(code, encoding="utf-8")
+            return write_problems(path)
+
+    def test_reading_is_allowed(self):
+        self.assertEqual(self.check("import json\nrows = []\nrows.append(1)\ntext = open('x').read()\n"
+                                    "data = open('y', 'rb').read()\n"), [])
+
+    def test_signing_writing_and_running_are_caught(self):
+        for code in ("from countersign_core.signing import commit\n", "signing.sign_reviewed(p, [], {}, confirmed=True)\n",
+                     "drafts.reject_draft('x', 'y')\n", "import subprocess\n", "Path('x').write_text('y')\n",
+                     "open('x', 'w')\n", "ledger.append(path, [])\n", "import shutil\n"):
+            self.assertTrue(self.check(code), code)
+
+
+@needs_dbt_state
+class StatusCore(TempProject):
+    def test_everything_signed(self):
+        self.sign_everything()
+        status = build_status(self.project, IDENTITY)
+        self.assertEqual(status.who.label, "the owner, Business Owner")
+        self.assertEqual((len(status.models), status.usable_metrics, len(status.metrics)), (3, 5, 5))
+        self.assertTrue(status.ledger.ok)
+        self.assertEqual(status.ledger.counts[ledger.SIGNED], 46)
+        self.assertEqual(status.ledger.without_role, 0)                  # new entries all record a role
+        self.assertEqual([(s.signer_id, s.role, s.allowed) for s in status.signers],
+                         [("ryan-ouellette", "Business Owner", True)])
+        self.assertIsNotNone(status.safety.problem)                      # no safety report in a fresh copy
+
+    def test_an_unknown_identity_is_not_a_signer(self):
+        status = build_status(self.project, GitIdentity("Someone Else", "else@example.com"))
+        self.assertIsNone(status.who.signer_id)
+        self.assertIn("not a listed signer", status.who.label)
+
+    def test_no_dbt_build_is_a_warning_not_a_failure(self):
+        shutil.rmtree(self.project.dbt_dir / "target")
+        status = build_status(self.project, IDENTITY)
+        self.assertIn("No dbt build results", status.governance_problem)
+        self.assertEqual(status.models, [])
+
+
+@needs_streamlit
+@needs_dbt_state
+class StatusScreen(TempProject):
+    def setUp(self):
+        super().setUp()
+        self.sign_everything()
+        for name in ("ai_safety_report.json", "ai_exposure_report.md"):
+            shutil.copy2(ROOT / "governance" / name, self.project.governance_dir / name)
+        self._saved = os.environ.get(ROOT_VARIABLE)
+        os.environ[ROOT_VARIABLE] = str(self.project.root)
+
+    def tearDown(self):
+        if self._saved is None:
+            os.environ.pop(ROOT_VARIABLE, None)
+        else:
+            os.environ[ROOT_VARIABLE] = self._saved
+        super().tearDown()
+
+    def run_app(self):
+        at = AppTest.from_file(APP, default_timeout=120).run()
+        self.assertEqual([e.value for e in at.exception], [])
+        return at
+
+    def text(self, at) -> str:
+        parts = [e.value for kind in ("title", "caption", "markdown", "success", "warning", "error", "subheader")
+                 for e in getattr(at, kind)]
+        return "\n".join(str(p) for p in parts)
+
+    def file_hashes(self) -> dict[str, str]:
+        return {p.relative_to(self.project.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(self.project.root.rglob("*")) if p.is_file()}
+
+    def test_the_status_screen_renders_everything(self):
+        at = self.run_app()
+        text = self.text(at)
+        self.assertIn("Countersign status", text)
+        self.assertIn("Signing as:", text)
+        self.assertIn("3 models; 5 of 5 metrics usable by the AI", text)
+        self.assertIn("Chain intact:", text)
+        self.assertIn("46 signed", text)
+        self.assertIn("Allowed roles: Business Analyst, Business Owner, Product Owner", text)
+        self.assertRegex(text, r"\d+ of \d+ AI safety checks passed at")
+        self.assertEqual(len(at.dataframe), 4)        # models, metrics, signers, every safety check
+
+    def test_an_edited_item_shows_up(self):
+        self.edit(FACT_YML, "Two-year FEC election cycle, for example 2024.",
+                  "Two-year FEC election cycle, for example 2026.")
+        text = self.text(self.run_app())
+        self.assertIn("1 edited since signing", text)
+        self.assertIn("0 of 5 metrics usable by the AI", text)
+        self.assertIn("Changed since the last build", text)
+
+    def test_no_dbt_build_shows_a_warning(self):
+        shutil.rmtree(self.project.dbt_dir / "target")
+        self.assertIn("Governance can't be checked", self.text(self.run_app()))
+
+    def test_refresh_is_the_only_control_and_nothing_changes(self):
+        before = self.file_hashes()
+        at = self.run_app()
+        self.assertEqual([b.label for b in at.button], ["Refresh"])
+        for kind in ("checkbox", "text_input", "text_area", "selectbox", "multiselect", "radio", "toggle",
+                     "number_input", "date_input", "slider"):
+            self.assertEqual(len(getattr(at, kind)), 0, kind)
+        at.button[0].click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertEqual(self.file_hashes(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
