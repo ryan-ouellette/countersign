@@ -1,0 +1,13 @@
+# Streamlit settings for the Countersign review app (scripts/review_app/).
+# The app runs on this machine only and sends nothing to Streamlit. run_app.ps1 passes the same settings
+# as command-line flags, which override any personal ~/.streamlit/config.toml.
+# scripts/check_ai_safety.py fails if any of these change.
+
+[browser]
+gatherUsageStats = false      # send no usage statistics to Streamlit
+
+[server]
+address = "127.0.0.1"         # listen on this machine only, never on the local network
+headless = true               # don't open a browser or ask for an email on first run
+enableCORS = true             # Streamlit's defaults, set explicitly so a later edit stands out
+enableXsrfProtection = true

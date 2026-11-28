@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-27T22:52:19",
+  "checked_at": "2026-11-27T23:11:21",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 24,
-  "total": 24,
+  "passed": 26,
+  "total": 26,
   "results": [
     {
       "group": "leaks",
@@ -110,7 +110,19 @@
       "group": "structure",
       "check": "countersign_core imports nothing from the AI gateway",
       "passed": true,
-      "detail": "16 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "17 core modules import cleanly without loading the gateway or the drafting script"
+    },
+    {
+      "group": "structure",
+      "check": "the review app stays on this machine with usage statistics off",
+      "passed": true,
+      "detail": "Streamlit listens on 127.0.0.1 only, headless, usage statistics off, CORS and XSRF protection on (5 settings in .streamlit/config.toml)"
+    },
+    {
+      "group": "structure",
+      "check": "only the review app imports Streamlit",
+      "passed": true,
+      "detail": "Streamlit is imported only under scripts/review_app/, never by countersign_core (directly or indirectly), and the app imports nothing from the AI side"
     },
     {
       "group": "structure",

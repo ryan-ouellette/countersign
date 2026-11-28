@@ -17,6 +17,10 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Every exchange with AI goes through `scripts/ai_gateway.py`.** No other script may name a model
   endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exception
   is `scripts/load_fec.py`, which may reach www.fec.gov.
+- **The review app is the one local web server.** Streamlit runs only under `scripts/review_app/`, bound
+  to 127.0.0.1 with usage statistics off (`.streamlit/config.toml`, and the same flags in `run_app.ps1`).
+  `countersign_core` never imports Streamlit, and the app imports nothing from the AI side. Safety checks
+  enforce all three.
 - **AI only drafts. The AI never signs.** Only a person signs. The MCP server (`scripts/mcp_server.py`)
   has no tool to apply, certify, sign, revoke or change a signing policy, and must stay that way. Every
   MCP tool is registered through `governed_tool`. `governance/signers.yml` lists people only.
@@ -44,7 +48,8 @@ only signed metadata counts. This repo is the reference implementation on public
 - Virtual environment: `.\.venv\Scripts\Activate.ps1` (Python 3.11).
 - Set `$env:PYTHONUTF8 = "1"` before running dbt or mf.
 - Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
-- Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0.
+- Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0,
+  streamlit 1.67.0.
 
 ## Check your work before saying it's done
 

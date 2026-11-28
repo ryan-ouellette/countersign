@@ -384,6 +384,33 @@ def _():
     return f"{len(modules)} core modules import cleanly without loading the gateway or the drafting script"
 
 
+@check("structure", "the review app stays on this machine with usage statistics off")
+def _():
+    from countersign_core.app_settings import REQUIRED, settings_problems
+    problems = settings_problems()
+    assert not problems, "; ".join(problems)
+    return ("Streamlit listens on 127.0.0.1 only, headless, usage statistics off, CORS and XSRF protection on "
+            f"({len(REQUIRED)} settings in .streamlit/config.toml)")
+
+
+@check("structure", "only the review app imports Streamlit")
+def _():
+    from countersign_core.app_settings import import_problems
+    problems = import_problems(SCRIPTS)
+    assert not problems, "; ".join(problems)
+    modules = sorted(f"countersign_core.{f.stem}" for f in CORE.glob("*.py") if f.stem != "__init__")
+    probe = ("import importlib, sys\n"
+             f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+             f"for m in {modules!r}: importlib.import_module(m)\n"
+             "print(sorted(m for m in sys.modules if m == 'streamlit' or m.startswith('streamlit.')))\n")
+    import subprocess
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"could not import the core: {run.stderr.strip()[-300:]}"
+    assert run.stdout.strip().endswith("[]"), f"importing countersign_core loaded Streamlit: {run.stdout.strip()}"
+    return ("Streamlit is imported only under scripts/review_app/, never by countersign_core (directly or "
+            "indirectly), and the app imports nothing from the AI side")
+
+
 PERSON_MODULES = {"signing", "snapshots", "inbox", "review"}   # signing, signed definitions, and the person's screens
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "mcp_server")
 

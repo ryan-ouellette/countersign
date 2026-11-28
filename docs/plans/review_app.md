@@ -388,7 +388,11 @@ All automated tests run in `run_pipeline.ps1`.
 5. Inbox and Review core functions, plus the `signing.py` additions, with their unit tests. Done 2026-11-27.
    Left for later: hashes of cited evidence excerpts in the draft log (so Review can flag an edited excerpt),
    and `run_build`, which comes with its button in step 7.
-6. Confirm the Streamlit release and pin it (decision A).
+6. Confirm the Streamlit release and pin it (decision A). Done 2026-11-27: `streamlit==1.67.0`, the current
+   stable release (Python 3.11 and up); the install added 11 packages and changed none. `.streamlit/config.toml`
+   sets 127.0.0.1, headless, usage statistics off and CORS and XSRF protection on. Two safety checks enforce
+   these settings and that only `scripts/review_app/` imports Streamlit. `run_app.ps1` (step 7) passes the same
+   settings as flags.
 7. Status screen (read-only), then Inbox, then Review with signing. Roles show on Review and Status.
 8. Screen tests, safety checks, the manual walk-through, and the `CLAUDE.md` Key files table.
 

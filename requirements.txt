@@ -9,4 +9,8 @@ pyyaml>=6.0
 # MCP: Countersign's own MCP server (scripts/mcp_server.py), and the test client in the safety checks.
 mcp==2.3.0
 
+# Streamlit: the local review app (scripts/review_app/). It runs a web server bound to 127.0.0.1 only,
+# with usage statistics off (.streamlit/config.toml, and the same settings as flags in run_app.ps1).
+streamlit==1.67.0
+
 # AI models are called with the Python standard library, through scripts/ai_gateway.py only.
