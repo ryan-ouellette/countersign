@@ -1,7 +1,7 @@
 {
   "table": "main.fct_independent_expenditures",
   "row_count": 61416,
-  "profiled_at": "2026-11-27T22:08:50",
+  "profiled_at": "2026-11-27T22:23:04",
   "columns": [
     {
       "name": "ie_id",
@@ -12,23 +12,23 @@
       "max": "ffff96b7bbc1dfa558c340ec9455db80",
       "top_values": [
         {
-          "value": "d01e69ce188e1b9e84ee9db3753d606f",
+          "value": "20686e4820548bfc563b998f0968bc06",
           "rows": 1
         },
         {
-          "value": "f9728edd90b8c92f7442925623af25f9",
+          "value": "db932e2eaa0e508b9ffdfebb489af77c",
           "rows": 1
         },
         {
-          "value": "5e07f462fc13bfb1d44b9b82aedb4f54",
+          "value": "97691c6884c18389eb5f13363a8bea60",
           "rows": 1
         },
         {
-          "value": "57dd94df0caaa4876932375fb777cd05",
+          "value": "b1b5fb024694278e4146226dd98233cf",
           "rows": 1
         },
         {
-          "value": "e6e118bdd670f240b77c916814af0c97",
+          "value": "de0a5e4faa048e3f50411db235a279b1",
           "rows": 1
         }
       ]
@@ -114,11 +114,11 @@
           "rows": 1766
         },
         {
-          "value": "Republican Accountability PAC",
+          "value": "SENATE CONSERVATIVES FUND",
           "rows": 1428
         },
         {
-          "value": "SENATE CONSERVATIVES FUND",
+          "value": "Republican Accountability PAC",
           "rows": 1428
         }
       ]
@@ -360,7 +360,7 @@
           "rows": 1138
         },
         {
-          "value": "PHONEBANK IT/TECH SUPPORT(ESTIMATE)",
+          "value": "PHONEBANK PAYROLL SERVICES(ESTIMATE)",
           "rows": 1136
         }
       ]
@@ -378,11 +378,11 @@
           "rows": 1138
         },
         {
-          "value": "WIRED4DATA",
+          "value": "LAV SERVICES LLC",
           "rows": 1136
         },
         {
-          "value": "LAV SERVICES LLC",
+          "value": "WIRED4DATA",
           "rows": 1136
         },
         {
@@ -494,23 +494,23 @@
       "max": "202604299866728208",
       "top_values": [
         {
+          "value": "202405169646043373",
+          "rows": 3
+        },
+        {
+          "value": "202405169646043438",
+          "rows": 3
+        },
+        {
+          "value": "202410079684804257",
+          "rows": 3
+        },
+        {
+          "value": "202409269684737429",
+          "rows": 3
+        },
+        {
           "value": "202410179698612343",
-          "rows": 3
-        },
-        {
-          "value": "202410189699219742",
-          "rows": 3
-        },
-        {
-          "value": "202410229710088165",
-          "rows": 3
-        },
-        {
-          "value": "202410199699232925",
-          "rows": 3
-        },
-        {
-          "value": "202410249713190577",
           "rows": 3
         }
       ]

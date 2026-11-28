@@ -1,4 +1,7 @@
 * text=auto eol=lf
 
+# Sign-off ledger: each entry's prev hashes the line before it. Keep it plain LF text, set explicitly.
+governance/signoffs.jsonl text eol=lf
+
 # Signed-definition snapshots: the file bytes must hash to the file name, so git must never convert them.
 governance/signed/*.json -text

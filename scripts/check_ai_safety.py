@@ -430,6 +430,28 @@ def _():
     return "PROVIDERS is called only from Gateway.send"
 
 
+@check("structure", "the sign-off ledger and snapshots are protected from line-ending conversion")
+def _():
+    import subprocess
+    ledger_file = "governance/signoffs.jsonl"
+    snapshot = "governance/signed/example.json"      # attributes apply by pattern; the file need not exist
+    run = subprocess.run(["git", "check-attr", "text", "eol", "--", ledger_file, snapshot],
+                         cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, f"git check-attr failed: {run.stderr.strip()}"
+    attrs = {}
+    for line in run.stdout.splitlines():
+        path, name, value = (part.strip() for part in line.rsplit(":", 2))
+        attrs[(path, name)] = value
+    expected = {(ledger_file, "text"): "set", (ledger_file, "eol"): "lf", (snapshot, "text"): "unset"}
+    wrong = [f"{p} {n} is {attrs.get((p, n))!r}, expected {v!r}" for (p, n), v in expected.items()
+             if attrs.get((p, n)) != v]
+    assert not wrong, "; ".join(wrong) + " (see .gitattributes)"
+    path = PROJECT_ROOT / ledger_file
+    if path.exists():
+        assert b"\r" not in path.read_bytes(), f"{ledger_file} contains Windows line endings"
+    return "ledger is explicit LF text with no CR bytes; snapshots are never converted"
+
+
 # ---------------------------------------------------------------- policy
 
 @check("policy", "the policy keeps its safe defaults")

@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-27T22:09:52",
+  "checked_at": "2026-11-27T22:24:09",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 22,
-  "total": 22,
+  "passed": 23,
+  "total": 23,
   "results": [
     {
       "group": "leaks",
@@ -123,6 +123,12 @@
       "check": "the gateway sends nothing except through send()",
       "passed": true,
       "detail": "PROVIDERS is called only from Gateway.send"
+    },
+    {
+      "group": "structure",
+      "check": "the sign-off ledger and snapshots are protected from line-ending conversion",
+      "passed": true,
+      "detail": "ledger is explicit LF text with no CR bytes; snapshots are never converted"
     },
     {
       "group": "policy",
