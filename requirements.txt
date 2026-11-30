@@ -1,10 +1,10 @@
-# Versions tested together on 2026-11-23 with Python 3.12.
+# Versions tested together with Python 3.11 (local .venv 3.11.9; CI uses the latest 3.11). Updated 2026-11-29.
 # dbt-core 1.12+ is required for the metrics-in-model YAML format used in this project.
 dbt-core==1.12.7
 dbt-duckdb==1.11.1
 dbt-metricflow[dbt-duckdb]==0.16.0
 duckdb==2.0.1
-pyyaml>=6.0
+pyyaml==6.0.4
 
 # MCP: Countersign's own MCP server (scripts/mcp_server.py), and the test client in the safety checks.
 mcp==2.3.0

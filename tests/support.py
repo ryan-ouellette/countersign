@@ -16,14 +16,57 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import yaml  # noqa: E402
 
+from countersign_core import runtime  # noqa: E402
+from countersign_core.dbt_state import STAND_IN_LABEL  # noqa: E402
 from countersign_core.identity import GitIdentity  # noqa: E402
 from countersign_core.items import load_items  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.signing import commit, plan_sign  # noqa: E402
 
-HAS_DBT_STATE = (ROOT / "fec_semantic" / "target" / "manifest.json").exists() and \
-                (ROOT / "fec_semantic" / "target" / "run_results.json").exists()
+REAL_TARGET = ROOT / "fec_semantic" / "target"
+HAS_MANIFEST = (REAL_TARGET / "manifest.json").exists()
+HAS_REAL_BUILD = HAS_MANIFEST and (REAL_TARGET / "run_results.json").exists()
+# In CI there is no data, so no dbt build: only a manifest from `dbt parse`. Temporary test projects then get
+# labelled stand-in build results instead (decision N10). Never on a person's machine: see write_stand_in_results.
+USES_STAND_INS = not HAS_REAL_BUILD and HAS_MANIFEST and runtime.stand_ins_allowed()
+HAS_DBT_STATE = HAS_REAL_BUILD or USES_STAND_INS
 needs_dbt_state = unittest.skipUnless(HAS_DBT_STATE, "needs a dbt build (fec_semantic/target)")
+needs_real_build = unittest.skipUnless(HAS_REAL_BUILD, "needs real dbt build results, not CI stand-ins")
+
+
+class StandInRefused(RuntimeError):
+    pass
+
+
+def write_stand_in_results(project: Project) -> Path:
+    """Write labelled stand-in dbt build results into a temporary test project. CI only.
+
+    The manifest is the real one from `dbt parse`; only run_results.json is a stand-in: every test passes,
+    every model and seed succeeds, and the build time is the manifest's own time (so files aged by
+    age_sources look older than the build). The file says what it is in its metadata (STAND_IN_LABEL), and
+    countersign_core.dbt_state.load_state refuses it outside CI and in the real repository.
+    """
+    if not runtime.stand_ins_allowed():
+        raise StandInRefused("stand-in build results can only be made in CI (CI or TF_BUILD, plus COUNTERSIGN_OFFLINE=1)")
+    if project.root.resolve() == ROOT.resolve():
+        raise StandInRefused("stand-in build results are never written into the repository itself")
+    manifest = json.loads(project.manifest.read_text(encoding="utf-8"))
+    results = [{"unique_id": uid, "status": "pass" if node["resource_type"] == "test" else "success",
+                "message": "stand-in", "failures": 0 if node["resource_type"] == "test" else None}
+               for uid, node in sorted(manifest["nodes"].items())
+               if node["resource_type"] in ("test", "model", "seed")]
+    run_results = {
+        "metadata": {
+            STAND_IN_LABEL: True,
+            "dbt_version": manifest["metadata"].get("dbt_version"),
+            "generated_at": manifest["metadata"]["generated_at"],
+            "invocation_id": "countersign-stand-in",
+        },
+        "args": {"note": "Stand-in made by tests/support.py for CI tests. Not a real dbt build."},
+        "results": results,
+    }
+    project.run_results.write_text(json.dumps(run_results, indent=1), encoding="utf-8")
+    return project.run_results
 
 _signers = yaml.safe_load((ROOT / "governance" / "signers.yml").read_text(encoding="utf-8"))["signers"]
 SIGNER = "ryan-ouellette"
@@ -50,11 +93,15 @@ class TempProject(unittest.TestCase):
             shutil.copy2(ROOT / "governance" / name, root / "governance" / name)
         if (ROOT / "profiles").exists():
             shutil.copytree(ROOT / "profiles", root / "profiles")
-        if HAS_DBT_STATE:
+        self.project = Project(root)
+        if HAS_REAL_BUILD:
             (root / "fec_semantic" / "target").mkdir()
             for name in ("manifest.json", "run_results.json"):
                 shutil.copy2(dbt / "target" / name, root / "fec_semantic" / "target" / name)
-        self.project = Project(root)
+        elif USES_STAND_INS:
+            (root / "fec_semantic" / "target").mkdir()
+            shutil.copy2(dbt / "target" / "manifest.json", root / "fec_semantic" / "target" / "manifest.json")
+            write_stand_in_results(self.project)
         self.age_sources()
 
     def tearDown(self):

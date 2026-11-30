@@ -6,8 +6,14 @@ import datetime as dt
 import json
 from dataclasses import dataclass
 
+from . import runtime
 from .items import Item
-from .project import Project
+from .project import DEFAULT_ROOT, Project
+
+# Set to true in the metadata of stand-in build results, which tests/support.py writes into temporary test
+# projects in CI only (no data there, so no dbt build). load_state refuses them everywhere else, so
+# signing, the rubric and the review app can never use results no build produced.
+STAND_IN_LABEL = "countersign_stand_in"
 
 
 @dataclass
@@ -36,6 +42,14 @@ def load_state(project: Project) -> DbtState:
         raise DbtStateError("No dbt build results found. Run `dbt build` inside fec_semantic first.")
     manifest = json.loads(project.manifest.read_text(encoding="utf-8"))
     run_results = json.loads(project.run_results.read_text(encoding="utf-8"))
+    if (run_results.get("metadata") or {}).get(STAND_IN_LABEL):
+        if not runtime.stand_ins_allowed():
+            raise DbtStateError("These dbt build results are stand-ins made for CI tests, not a real build. "
+                                "They can't be used for signing, the rubric or the review app. "
+                                "Run `dbt build` inside fec_semantic.")
+        if project.root.resolve() == DEFAULT_ROOT.resolve():
+            raise DbtStateError("Stand-in build results are only allowed in a temporary test project, "
+                                "never in the repository's own fec_semantic/target.")
     built_at = min(_parse_time(run_results["metadata"]["generated_at"]),
                    _parse_time(manifest["metadata"]["generated_at"]))
     return DbtState(manifest, run_results, built_at, manifest["metadata"].get("project_name", "fec_semantic"))

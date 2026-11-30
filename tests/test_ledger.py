@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-import tests.support  # noqa: F401  (puts scripts/ on the import path)
+from tests.support import FACT_YML, TempProject, needs_dbt_state  # also puts scripts/ on the import path
 
 from countersign_core import ledger
+from countersign_core.project import ROOT_VARIABLE
 
 
 def entry(item: str, fp: str = "sha256:aaa", rubric_version: int = 1, action: str = "sign") -> dict:
@@ -91,6 +97,46 @@ class Statuses(unittest.TestCase):
 
     def test_edited_beats_older_rubric(self):
         self.assertEqual(ledger.status_of("sha256:y", entry("m", "sha256:x", rubric_version=1), 2), ledger.EDITED)
+
+
+@needs_dbt_state
+class StrictLedger(TempProject):
+    """sign.py verify --strict-ledger (CI and run_pipeline): a damaged ledger fails, an edited item only warns."""
+
+    def run_verify(self) -> tuple[int, str]:
+        import sign
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(self.project.root), "GITHUB_ACTIONS": "true"}), \
+                contextlib.redirect_stdout(out):
+            code = sign.cmd_verify(argparse.Namespace(strict=False, strict_ledger=True))
+        return code, out.getvalue()
+
+    def test_a_broken_chain_or_altered_snapshot_fails(self):
+        self.sign_everything()
+        self.assertEqual(self.run_verify()[0], 0)
+        snap = next(self.project.signed_dir.glob("*.json"))
+        original = snap.read_bytes()
+        snap.write_bytes(original.replace(b"{", b"{ ", 1))
+        code, text = self.run_verify()
+        self.assertEqual(code, 1)
+        self.assertIn("ALTERED", text)
+        snap.write_bytes(original)
+        lines = self.project.ledger.read_text(encoding="utf-8").splitlines()
+        lines[0] = lines[0].replace('"ryan-ouellette"', '"someone-else"', 1)
+        self.project.ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        code, text = self.run_verify()
+        self.assertEqual(code, 1)
+        self.assertIn("Chain: BROKEN", text)
+
+    def test_an_edited_item_only_warns(self):
+        self.sign_everything()
+        self.edit(FACT_YML, "Two-year FEC election cycle, for example 2024.",
+                  "Two-year FEC election cycle, for example 2026.")
+        code, text = self.run_verify()
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Edited since signing::dimension:fct_independent_expenditures.election_cycle",
+                      text)
+        self.assertIn("a warning, not a failure", text)
 
 
 if __name__ == "__main__":

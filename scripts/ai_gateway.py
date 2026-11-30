@@ -11,6 +11,9 @@ governance/ai_policy.yml before anything leaves this machine:
 
 The model's answer is checked by the same detectors on the way back. Model connections live only
 in this file; scripts/check_ai_safety.py fails if any other file tries to reach a model directly.
+
+Offline mode (countersign_core.runtime.offline: on in CI, or with COUNTERSIGN_OFFLINE=1) refuses every
+real model call and never reads .env. A test stand-in model (responder) still works.
 """
 
 from __future__ import annotations
@@ -57,6 +60,12 @@ class GatewayBlocked(Exception):
 # sensitivity_of and sensitivity_of_document live in the core (plain lookups, no network) so the
 # drafting core can classify content without importing the gateway. Re-exported here unchanged.
 from countersign_core.sensitivity import sensitivity_of, sensitivity_of_document  # noqa: E402,F401
+from countersign_core import runtime  # noqa: E402
+
+
+def offline_message() -> str:
+    return (f"Offline mode: real model calls are switched off (turned on by {runtime.offline_reason()}). "
+            "CI never calls a model; unset COUNTERSIGN_OFFLINE to draft with a real model on your machine.")
 
 
 # ---------------------------------------------------------------- detectors
@@ -155,6 +164,11 @@ class Gateway:
     def send(self, provider: str, system: str, items: list[Item], purpose: str) -> tuple[str, str]:
         if provider not in PROVIDERS and self.responder is None:
             raise GatewayBlocked(f"Provider '{provider}' is not supported by the gateway.", [])
+        if self.responder is None and runtime.offline():
+            self._log({"at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose,
+                       "provider": provider, "model": self._model_name(provider), "items_sent": 0,
+                       "decision": "blocked_offline", "offline_by": runtime.offline_reason()})
+            raise GatewayBlocked(offline_message(), [])
         sent, withheld = self.prepare(provider, items)
         prompt = self.assemble(sent)
         model = self._model_name(provider)
@@ -251,6 +265,8 @@ class Gateway:
     def list_models(self, provider: str = "gemini") -> list[str]:
         if provider != "gemini":
             raise GatewayBlocked("Listing models is only supported for gemini.", [])
+        if runtime.offline():
+            raise GatewayBlocked(offline_message(), [])
         key = self.env.get("GEMINI_API_KEY")
         if not key:
             sys.exit("No GEMINI_API_KEY in .env.")
@@ -285,8 +301,17 @@ def _public_findings(findings: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- settings and model connections
 
+OFFLINE_ENV_PREFIXES = ("COUNTERSIGN_", "FEC_")
+
+
 def load_env() -> dict:
-    """Read KEY=VALUE lines from .env without printing them anywhere."""
+    """Read KEY=VALUE lines from .env without printing them anywhere.
+
+    Offline, .env is never opened and provider variables (keys, models, hosts) are ignored even when they
+    are set in the environment: only COUNTERSIGN_* and FEC_* variables are returned.
+    """
+    if runtime.offline():
+        return {k: v for k, v in os.environ.items() if k.startswith(OFFLINE_ENV_PREFIXES)}
     values = {}
     env_file = PROJECT_ROOT / ".env"
     if env_file.exists():
@@ -302,6 +327,8 @@ def load_env() -> dict:
 
 
 def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -> dict:
+    if runtime.offline():          # second lock: refuse even if a future code path skips send()
+        raise GatewayBlocked(offline_message(), [])
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **headers},
                                      method="POST" if body is not None else "GET")

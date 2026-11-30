@@ -518,6 +518,187 @@ def _():
     return "ledger is explicit LF text with no CR bytes; snapshots are never converted"
 
 
+# ---------------------------------------------------------------- ci
+
+WORKFLOW = PROJECT_ROOT / ".github" / "workflows" / "checks.yml"
+PROVIDER_VARIABLES = re.compile(r"_API_KEY|GEMINI_|ANTHROPIC_|OLLAMA_|OPENAI_", re.IGNORECASE)
+CI_SWITCHES = ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE")
+
+
+def _workflow() -> tuple[str, dict]:
+    assert WORKFLOW.exists(), f"{WORKFLOW.relative_to(PROJECT_ROOT).as_posix()} is missing"
+    text = WORKFLOW.read_text(encoding="utf-8")
+    return text, yaml.safe_load(text)
+
+
+def _ci_environment(**variables: str):
+    """os.environ with no CI or offline switch, plus the given variables (restored afterwards)."""
+    from unittest import mock
+    import os
+    base = {k: v for k, v in os.environ.items() if k not in CI_SWITCHES}
+    return mock.patch.dict(os.environ, {**base, **variables}, clear=True)
+
+
+@check("ci", "the CI workflow has a read-only token and uses no secrets")
+def _():
+    text, doc = _workflow()
+    problems = []
+    if doc.get("permissions") != {"contents": "read"}:
+        problems.append(f"permissions must be exactly contents: read, not {doc.get('permissions')!r}")
+    triggers = doc.get("on", doc.get(True)) or {}            # YAML 1.1 reads the key `on` as True
+    if "pull_request_target" in triggers:
+        problems.append("pull_request_target runs fork code with a write token")
+    if re.search(r"secrets\.|secrets\[", text):
+        problems.append("the workflow refers to secrets")
+    steps = [s for job in (doc.get("jobs") or {}).values() for s in job.get("steps") or []]
+    for name, job in (doc.get("jobs") or {}).items():
+        if "permissions" in job:
+            problems.append(f"job {name} sets its own permissions")
+    for step in steps:
+        uses = step.get("uses")
+        if uses and not re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses):
+            problems.append(f"{uses} is not pinned to a full commit ID")
+        if uses and uses.startswith("actions/checkout@") and (step.get("with") or {}).get("persist-credentials") is not False:
+            problems.append("checkout must set persist-credentials: false")
+    assert not problems, "; ".join(problems)
+    pinned = sum(1 for s in steps if s.get("uses"))
+    return f"contents: read only, no secrets, {pinned} actions pinned to commit IDs, checkout keeps no credentials"
+
+
+@check("ci", "CI runs the gateway offline: no real model call, no .env, no provider key")
+def _():
+    text, doc = _workflow()
+    problems = []
+    if str((doc.get("env") or {}).get("COUNTERSIGN_OFFLINE")) != "1":
+        problems.append("the workflow must set COUNTERSIGN_OFFLINE: \"1\" for every step")
+    named = sorted(set(PROVIDER_VARIABLES.findall(text)))
+    if named:
+        problems.append(f"the workflow names provider variables: {', '.join(named)}")
+    assert not problems, "; ".join(problems)
+
+    # Offline mode itself, on a planted .env in a throwaway folder: never opened, no key returned, no call made.
+    from unittest import mock
+    root = TMP / "offline_probe"
+    root.mkdir(exist_ok=True)
+    (root / ".env").write_text("ANTHROPIC_API_KEY=planted-not-a-key\n", encoding="utf-8")
+    opened = []
+    real_read_text = Path.read_text
+
+    def spy(path, *args, **kwargs):
+        opened.append(Path(path).name)
+        return real_read_text(path, *args, **kwargs)
+
+    with mock.patch.object(ai_gateway, "PROJECT_ROOT", root), mock.patch.object(Path, "read_text", spy), \
+            _ci_environment(CI="true", ANTHROPIC_API_KEY="planted-in-environment"):
+        values = ai_gateway.load_env()
+    assert ".env" not in opened, "offline mode opened .env"
+    assert not [k for k in values if PROVIDER_VARIABLES.search(k)], f"offline mode returned {sorted(values)}"
+    with _ci_environment(TF_BUILD="True"), mock.patch.object(ai_gateway, "_http_json") as network:
+        gw = Gateway(policy_path=TEST_POLICY, env={"ANTHROPIC_API_KEY": "planted-not-a-key"})
+        try:
+            gw.send("claude", "system", [Item("request", "total spending", "user", "public")], "safety_check")
+            raise AssertionError("offline mode let a real model call through")
+        except GatewayBlocked as e:
+            assert "Offline mode" in str(e), str(e)
+    assert not network.called, "offline mode reached the network function"
+    return ("COUNTERSIGN_OFFLINE=1 for every step, no provider variable named; offline, .env is never opened, "
+            "provider keys are ignored and a real call is refused before the network")
+
+
+@check("ci", ".env stays out of git and out of CI")
+def _():
+    import subprocess
+    run = subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=PROJECT_ROOT, timeout=30)
+    assert run.returncode == 0, ".env is not ignored by git (see .gitignore)"
+    tracked = subprocess.run(["git", "ls-files", "--", ".env"], cwd=PROJECT_ROOT, capture_output=True, text=True,
+                             timeout=30).stdout.strip()
+    assert not tracked, ".env is tracked by git"
+    _, doc = _workflow()
+    steps = [s for job in doc["jobs"].values() for s in job.get("steps") or []]
+    guard = next((i for i, s in enumerate(steps) if "-e .env" in (s.get("run") or "") and "exit 1" in s["run"]), None)
+    assert guard is not None, "the workflow has no step that fails when a .env file is present"
+    install = next((i for i, s in enumerate(steps) if "pip install" in (s.get("run") or "")), len(steps))
+    assert guard < install, "the .env guard must run before anything is installed"
+    return ".env is ignored and untracked; the workflow fails before installing anything if one is present"
+
+
+@check("ci", "stand-in build results stay inside CI tests")
+def _():
+    from countersign_core import dbt_state
+    from countersign_core.project import Project
+    label = dbt_state.STAND_IN_LABEL
+    problems = []
+    # 1. Only dbt_state.py names the label, and only tests/support.py defines the writer.
+    for f in sorted([*SCRIPTS.rglob("*.py"), *(PROJECT_ROOT / "tests").rglob("*.py")]):
+        if "__pycache__" in f.parts:
+            continue
+        rel = f.relative_to(PROJECT_ROOT).as_posix()
+        text = f.read_text(encoding="utf-8")
+        if label in text and rel != "scripts/countersign_core/dbt_state.py":
+            problems.append(f"{rel} names {label} (only dbt_state.py may; others import STAND_IN_LABEL)")
+        writers = [n for n in ast.walk(ast.parse(text))
+                   if isinstance(n, ast.FunctionDef) and n.name == "write_stand_in_results"]
+        if writers and rel != "tests/support.py":
+            problems.append(f"{rel} defines a stand-in writer")
+    # 2. Build results are read only through dbt_state.load_state (sign.py, the review app); the rubric never reads them.
+    for f in sorted(SCRIPTS.rglob("*.py")):
+        rel = f.relative_to(SCRIPTS).as_posix()
+        if "__pycache__" in f.parts or rel in ("countersign_core/dbt_state.py", "countersign_core/project.py",
+                                                Path(__file__).name):
+            continue
+        text = f.read_text(encoding="utf-8")
+        if re.search(r"\.run_results\b|run_results\.json", text):
+            problems.append(f"scripts/{rel} reads dbt build results directly")
+    assert not problems, "; ".join(problems)
+
+    # 3. Behaviour, in a throwaway copy of the project.
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from tests import support
+    from countersign_core.signing import plan_sign
+    from countersign_core.status import build_status
+    assert support.HAS_MANIFEST, "no dbt manifest (run dbt parse first)"
+    temp = support.TempProject()
+    temp.setUp()
+    try:
+        with _ci_environment(CI="true", COUNTERSIGN_OFFLINE="1"):
+            support.write_stand_in_results(temp.project)
+            dbt_state.load_state(temp.project)                                 # accepted: CI, temporary project
+            try:
+                support.write_stand_in_results(Project(PROJECT_ROOT))
+                raise AssertionError("the writer wrote into the repository")
+            except support.StandInRefused:
+                pass
+            from unittest import mock
+            with mock.patch.object(dbt_state, "DEFAULT_ROOT", temp.project.root):
+                try:
+                    dbt_state.load_state(temp.project)
+                    raise AssertionError("stand-ins were accepted in the repository's own target")
+                except dbt_state.DbtStateError:
+                    pass
+        with _ci_environment():
+            try:
+                support.write_stand_in_results(temp.project)
+                raise AssertionError("the writer worked outside CI")
+            except support.StandInRefused:
+                pass
+            try:
+                dbt_state.load_state(temp.project)
+                raise AssertionError("load_state accepted stand-ins outside CI")
+            except dbt_state.DbtStateError:
+                pass
+            plan = plan_sign(temp.project, ["metric:total_independent_expenditures"], support.SIGNER,
+                             identity=support.IDENTITY)
+            assert not plan.ok and any("stand-ins" in p for p in plan.problems), "sign.py would accept stand-ins"
+            status = build_status(temp.project, support.IDENTITY)
+            assert status.governance_problem and "stand-ins" in status.governance_problem and not status.models, \
+                "the review app would use stand-ins"
+    finally:
+        temp.tearDown()
+    return (f"only dbt_state.py names the label and only tests/support.py writes stand-ins; build results are read "
+            f"only through load_state, never by the rubric; outside CI the writer, signing and the review app refuse "
+            f"them, and even in CI the repository's own target refuses them")
+
+
 # ---------------------------------------------------------------- policy
 
 @check("policy", "the policy keeps its safe defaults")

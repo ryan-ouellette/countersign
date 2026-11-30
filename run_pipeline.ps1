@@ -3,8 +3,9 @@
   MetricFlow validation -> profile -> governance check -> sign-off ledger check -> unit tests ->
   AI safety checks -> AI exposure report. Stops at the first failure.
 
-  The ledger check reports a broken chain or items edited since signing but does not stop the run;
-  add -Strict to make either one a failure.
+  The ledger check stops the run on a broken chain, an invalid entry or an altered or missing snapshot
+  (--strict-ledger, the same as CI). Items edited since signing are only a warning; add -Strict to make
+  them a failure too.
 
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1               # 2024 cycle
       powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -Cycle 2026 -Force
@@ -14,7 +15,7 @@ param(
     [int]$Cycle = 2024,
     [switch]$Force,        # download the FEC files again even if they are already in data\raw
     [switch]$SkipLoad,     # reuse what is already loaded in data\fec.duckdb
-    [switch]$Strict        # fail on a broken ledger chain or an item edited since signing
+    [switch]$Strict        # also fail on an item edited since signing (a broken chain always fails)
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,7 +48,7 @@ finally { Pop-Location }
 Invoke-Step "Profile the fact table" { & $venvPython scripts\profile_data.py }
 Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_governance.py }
 $verifyArgs = @("scripts\sign.py", "verify")
-if ($Strict) { $verifyArgs += "--strict" }
+if ($Strict) { $verifyArgs += "--strict" } else { $verifyArgs += "--strict-ledger" }
 Invoke-Step "Sign-off ledger (chain intact, nothing edited since signing)" { & $venvPython @verifyArgs }
 Invoke-Step "Unit tests (ledger, fingerprints, signing)" { & $venvPython -m unittest discover -s tests -t . }
 Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent)" { & $venvPython scripts\check_ai_safety.py }

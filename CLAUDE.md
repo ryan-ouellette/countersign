@@ -32,6 +32,10 @@ only signed metadata counts. This repo is the reference implementation on public
   Only an admin can switch it (organization default and per-model overrides), and each change is a signed
   ledger entry. Planned; it needs the Collibra connector, so don't build it yet.
 - **Ledger format changes need the owner's OK first**, and the existing entries must stay valid.
+- **CI uses no secrets and never calls a model.** The workflow has a read-only token, runs the gateway offline
+  (`COUNTERSIGN_OFFLINE=1`; `CI` or `TF_BUILD` also turn it on) and never reads `.env`. Stand-in dbt build
+  results exist only in CI tests, in temporary projects; `sign.py`, the rubric and the review app refuse them
+  everywhere else. Safety checks enforce all of this (`docs/ci.md`).
 - **Never commit** `.env`, `data/*.duckdb`, `drafts/` or `governance/ai_gateway_log.jsonl`.
 - **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
   status` lists what is signed). Do not edit a signed item (models, dimensions, entities and metrics in
@@ -49,7 +53,9 @@ only signed metadata counts. This repo is the reference implementation on public
 - Set `$env:PYTHONUTF8 = "1"` before running dbt or mf.
 - Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
 - Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0,
-  streamlit 1.67.0.
+  streamlit 1.67.0, pyyaml 6.0.4.
+- `$env:COUNTERSIGN_OFFLINE = "1"` turns on the gateway's offline mode locally (no real model calls, `.env`
+  not read). Leave it unset to draft with a real model.
 
 ## Check your work before saying it's done
 
@@ -58,6 +64,7 @@ powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad
 ```
 
 It must finish with every model and metric passing the rubric and all AI safety checks passing.
+The same checks (without the data steps) run in GitHub Actions on every push; see `docs/ci.md`.
 After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen Claude Desktop to load it.
 
 ## Key files
@@ -75,6 +82,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
+| `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
+| `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 

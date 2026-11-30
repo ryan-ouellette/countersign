@@ -1,8 +1,8 @@
 # Plan: enterprise foundations (roadmap step 2, "foundations first")
 
-Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Nothing is built yet.
-Based on the code at commit 1837489. Step 1 starts only when the owner asks. Steps 4 and 6 still stop for the owner
-before any change.
+Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
+(see "Step 1 as built" below). Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
+any change.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
 in one settings file, make "not checked" a result of its own, and run the checks on every push, all
@@ -380,6 +380,17 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
   the few marked `needs_real_build` skip and are counted.
 - **The owner looks at branch protection** after the first green run (answer 11).
 - **The owner restarts Claude Desktop** afterwards (the MCP server loads the gateway).
+- **Step 1 as built (2026-11-29), with the owner's answers to the step 1 plan:**
+  - Actions pinned: `actions/checkout` v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) and
+    `actions/setup-python` v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`). `workflow_dispatch` added.
+    `mf validate-configs --skip-dw` runs right after `dbt parse`.
+  - `FEC_DUCKDB_PATH` points at a path that doesn't exist yet (a zero-byte file isn't a valid DuckDB file).
+  - New `countersign_core/runtime.py` holds the one definition of in CI, offline and stand-ins allowed.
+  - Stand-in build time is the manifest's own time, not "now", so files aged by the tests stay older
+    than the build.
+  - `run_pipeline.ps1` now runs `verify --strict-ledger` by default (`-Strict` unchanged). Ledger warnings
+    print as GitHub `::warning::` annotations.
+  - 12 new tests (not 8): 174 tests, 31 of 31 safety checks.
 
 ### Step 2. Organization settings file (R-091, R-092 placeholders, principle 9)
 - **Files:** `governance/organization.yml` (new), `governance/templates/organization.yml` (new),

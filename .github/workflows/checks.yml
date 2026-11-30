@@ -1,0 +1,72 @@
+# Countersign checks, run on every push and pull request.
+# No secrets, a read-only token, the AI gateway offline, and no FEC download. See docs/ci.md.
+name: checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COUNTERSIGN_OFFLINE: "1"                  # the gateway refuses real model calls and never reads .env
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+  STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+
+jobs:
+  checks:
+    name: Checks (Ubuntu, Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Refuse a .env file in the checkout
+        run: |
+          if [ -e .env ]; then
+            echo "::error::A .env file is in the checkout. CI must never see API keys."
+            exit 1
+          fi
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0    # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install the pinned packages
+        run: python -m pip install -r requirements.txt
+
+      - name: Build the dbt manifest from the project files (no data)
+        working-directory: fec_semantic
+        env:
+          FEC_DUCKDB_PATH: ${{ runner.temp }}/ci.duckdb
+        run: dbt parse
+
+      - name: Validate the semantic layer, skipping database checks
+        working-directory: fec_semantic
+        env:
+          FEC_DUCKDB_PATH: ${{ runner.temp }}/ci.duckdb
+        run: mf validate-configs --skip-dw
+
+      - name: Governance check (rubric as code)
+        run: python scripts/check_governance.py
+
+      - name: Sign-off ledger (chain, entries, snapshots)
+        run: python scripts/sign.py verify --strict-ledger
+
+      - name: Unit tests (stand-in build results)
+        run: python -m unittest discover -s tests -t .
+
+      - name: AI safety checks
+        run: python scripts/check_ai_safety.py

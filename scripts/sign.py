@@ -6,6 +6,8 @@ Usage (from the project root):
     python scripts/sign.py status                      # every item and its sign-off status
     python scripts/sign.py verify                      # check the chain and report edited items
     python scripts/sign.py verify --strict             # same, but exit 1 on a broken chain or edited item
+    python scripts/sign.py verify --strict-ledger      # exit 1 on a broken chain, invalid entry or damaged
+                                                       # snapshot; edited items only warn (CI and run_pipeline)
     python scripts/sign.py sign metric:total_independent_expenditures --signer ryan-ouellette
     python scripts/sign.py sign fct_independent_expenditures --signer ryan-ouellette --dry-run
     python scripts/sign.py revoke metric:candidates_targeted --signer ryan-ouellette --reason "..."
@@ -19,6 +21,7 @@ optional on sign and revoke; when given, it must match that role.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from countersign_core import ledger, snapshots
@@ -108,11 +111,32 @@ def cmd_verify(args) -> int:
               f"for them (python scripts/sign.py backfill-snapshots)")
     if snap.unreferenced:
         print(f"    {len(snap.unreferenced)} snapshot(s) no ledger entry refers to (not a problem)")
+    if args.strict_ledger:
+        return _strict_ledger_result(result)
     if not result.strict_ok:
         if args.strict:
             print("Ledger check failed (--strict).")
             return 1
         print("Warning: the ledger needs attention (run with --strict to make this a failure).")
+    return 0
+
+
+def _strict_ledger_result(result) -> int:
+    """--strict-ledger: fail on a broken chain, an invalid entry or a damaged snapshot; only warn on items
+    edited since signing or signed under an older rubric. On GitHub Actions each warning is also printed as
+    a ::warning:: line, so it shows on the run's summary page."""
+    warnings = ([("Edited since signing", s.item.id) for s in result.by_status(ledger.EDITED)]
+                + [("Signed under an older rubric", s.item.id) for s in result.by_status(ledger.OLDER_RUBRIC)])
+    if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        for title, item_id in warnings:
+            print(f"::warning title={title}::{item_id}")
+    if not result.ledger_ok:
+        print("Ledger check failed (--strict-ledger): broken chain, invalid entry, or altered or missing snapshot.")
+        return 1
+    if warnings:
+        print(f"Ledger intact. {len(warnings)} item(s) need attention (a warning, not a failure, with --strict-ledger).")
+    else:
+        print("Ledger intact.")
     return 0
 
 
@@ -184,7 +208,10 @@ def main() -> None:
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("verify", help="Check the ledger chain and report items edited since signing")
-    p.add_argument("--strict", action="store_true", help="Exit 1 on a broken chain or an edited item")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--strict", action="store_true", help="Exit 1 on a broken chain or an edited item")
+    mode.add_argument("--strict-ledger", action="store_true",
+                      help="Exit 1 on a broken chain, invalid entry or damaged snapshot; edited items only warn")
     p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("sign", help="Check items and sign them into the ledger")

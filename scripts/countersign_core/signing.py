@@ -302,6 +302,12 @@ class VerifyResult:
         return [s for s in self.statuses.values() if s.status == status]
 
     @property
+    def ledger_ok(self) -> bool:
+        """What --strict-ledger (CI) fails on: a broken chain, an invalid entry, or an altered or missing snapshot.
+        An item edited since signing is only a warning here."""
+        return not self.chain_problems and not self.entry_problems and self.snapshots.ok
+
+    @property
     def strict_ok(self) -> bool:
         """What --strict fails on: a broken chain, an invalid entry, an altered or missing snapshot, or an item
         edited since signing."""

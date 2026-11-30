@@ -1,0 +1,147 @@
+# CI checks
+
+Every push and pull request runs `.github/workflows/checks.yml` on GitHub Actions: one job on Ubuntu with
+Python 3.11 and a 20-minute limit. It uses no secrets, its token can only read the repository, the AI
+gateway is offline, and it never downloads FEC data. Older runs on the same branch are cancelled.
+
+## What runs, in order
+
+| Step | Command | Why it can run without data |
+|---|---|---|
+| Refuse `.env` | fails if a `.env` file is in the checkout | Runs before anything is installed |
+| Install | `python -m pip install -r requirements.txt` | Every direct dependency is pinned |
+| Manifest | `dbt parse` (in `fec_semantic`) | Needs the project files only. `FEC_DUCKDB_PATH` points at a path in the runner's temp folder that doesn't exist yet |
+| Semantic layer | `mf validate-configs --skip-dw` | Skips the checks that query the database |
+| Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
+| Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
+| Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
+| Safety | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
+
+**Ledger step.** `--strict-ledger` fails on a broken chain, an invalid entry, or an altered or missing
+snapshot. An item edited since signing, or signed under an older rubric, is only a warning: it shows as a
+`::warning::` annotation on the run's summary page. `run_pipeline.ps1` uses the same check (and `-Strict`
+still fails on edited items too).
+
+## What stays local, and why
+
+| Stays local | Why |
+|---|---|
+| `load_fec.py` | Downloads from www.fec.gov; CI must not need the data |
+| `dbt build`, `profile_data.py`, the database checks of `mf validate-configs` | Need the loaded data |
+| `ai_exposure_report.py` | Reads the audit log, which is gitignored and stays on this machine |
+| Drafting with a real model, the MCP server in Claude Desktop | Need API keys or a person; CI never calls a model |
+| Signing, revoking, backfill | A person runs them, on their own machine, with their identity |
+| Review app walk-through | Manual; the Streamlit screen tests do run in CI |
+
+## Offline mode
+
+`scripts/countersign_core/runtime.py` decides it, and `scripts/ai_gateway.py` enforces it.
+
+| Variables | Result |
+|---|---|
+| none (your machine, as usual) | Online: `.env` is read and real models can be called |
+| `COUNTERSIGN_OFFLINE=1` | Offline, anywhere (useful to rehearse CI) |
+| `CI` (GitHub sets `CI=true`) or `TF_BUILD` (Azure DevOps sets `TF_BUILD=True`) | Offline. `COUNTERSIGN_OFFLINE=0` can't turn it off |
+
+Offline, the gateway:
+
+- never opens `.env`, and ignores `GEMINI_*`, `ANTHROPIC_*` and `OLLAMA_*` variables even when they are set;
+- refuses every real model call in `send()`, and logs it as `blocked_offline`;
+- refuses `list_models()`, and refuses in `_http_json()` too, in case a future code path skips `send()`;
+- still works with a test stand-in model (`responder`), detectors and all, which is what the tests and the
+  safety checks use.
+
+## Stand-in build results (decision N10)
+
+CI has no data, so no `dbt build` and no `run_results.json`. So that the unit tests that need build results
+still run, `tests/support.py` writes **stand-in** results into each temporary test project:
+
+- Only when `CI` (or `TF_BUILD`) **and** `COUNTERSIGN_OFFLINE=1` are both set, only into a temporary folder,
+  and never into the repository's own `fec_semantic/target`.
+- The manifest is the real one from `dbt parse`. Only `run_results.json` is a stand-in: every test `pass`,
+  every model and seed `success`, and a build time equal to the manifest's own time.
+- Labelled in the file: `"countersign_stand_in": true` in its metadata, `invocation_id` `countersign-stand-in`,
+  and a note saying it is not a real dbt build.
+- `countersign_core/dbt_state.load_state` is the one place build results are read (signing behind `sign.py`,
+  and the review app's Status, Inbox and Review). It refuses labelled results outside CI, and in the
+  repository itself even in CI. The rubric reads only the real manifest.
+- The safety check "stand-in build results stay inside CI tests" proves all of this on every run.
+- A test that needs real results is marked `needs_real_build` and skips in CI; the count shows in the
+  summary (`OK (skipped=N)`).
+
+CI therefore checks structure, signatures and safety, not data. The real `dbt build` still runs locally in
+`run_pipeline.ps1`.
+
+## Reading a run
+
+- The Actions tab lists runs; a red step names what failed.
+- `gh run list --workflow checks.yml` and `gh run view --log-failed` show the same from a terminal.
+- Skipped tests: the unit test step ends with `OK` or `OK (skipped=N)`.
+- Ledger warnings: annotations on the run's summary page; the item was edited after signing and needs a new
+  signature, which only a person can give, on their own machine.
+- The `workflow_dispatch` trigger allows rerunning a run by hand from the Actions tab.
+
+## Rehearsing CI on your machine
+
+Copy the tracked and new files into an empty folder (no `fec_semantic/target`, no `.env`), then from Git Bash,
+with `CI=true`, `COUNTERSIGN_OFFLINE=1`, `PYTHONUTF8=1` and `FEC_DUCKDB_PATH` set to a scratch path, run the
+steps above in order. This proves the stand-ins and offline mode, but not Linux.
+
+## Branch protection (after the first green run)
+
+In the repository's settings, under Branches, a rule for `main` can require the `Checks (Ubuntu, Python 3.11)`
+status check to pass before merging, require a pull request, and block force pushes and deletion. It's
+optional for a one-person repository; decide after the first green run.
+
+## Azure DevOps Pipelines
+
+Not in the repository; the same steps as an `azure-pipelines.yml` would look like this:
+
+```yaml
+trigger:
+  branches: { include: ['*'] }
+pr:
+  branches: { include: ['*'] }
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  COUNTERSIGN_OFFLINE: '1'
+  PYTHONUTF8: '1'
+  DBT_SEND_ANONYMOUS_USAGE_STATS: 'false'
+  FEC_DUCKDB_PATH: $(Agent.TempDirectory)/ci.duckdb
+
+jobs:
+- job: checks
+  timeoutInMinutes: 20
+  steps:
+  - checkout: self
+    persistCredentials: false
+  - script: test ! -e .env || { echo "##vso[task.logissue type=error]A .env file is in the checkout."; exit 1; }
+    displayName: Refuse a .env file
+  - task: UsePythonVersion@0
+    inputs: { versionSpec: '3.11' }
+  - script: python -m pip install -r requirements.txt
+    displayName: Install the pinned packages
+  - script: dbt parse && mf validate-configs --skip-dw
+    workingDirectory: fec_semantic
+    displayName: Manifest and semantic layer
+  - script: python scripts/check_governance.py
+    displayName: Governance check
+  - script: python scripts/sign.py verify --strict-ledger
+    displayName: Sign-off ledger
+  - script: python -m unittest discover -s tests -t .
+    displayName: Unit tests
+  - script: python scripts/check_ai_safety.py
+    displayName: AI safety checks
+```
+
+Notes:
+
+- Azure sets `TF_BUILD`, which turns offline mode on by itself.
+- No variable groups, no service connections, no secret variables. Never map `System.AccessToken` into a script.
+- Turn on "Limit job authorization scope to current project" in the project settings.
+- For Azure Repos, pull request runs come from a build validation branch policy, not the `pr:` trigger (which
+  applies to GitHub and Bitbucket repositories).
+- `::warning::` lines are GitHub's format; on Azure they print as plain text.
