@@ -54,6 +54,7 @@ Measured at 1837489 (the baseline every count below starts from):
 | R-071 three rule kinds (ready for) | Each rule carries a kind: automatic (built), AI-assisted and attestation (reserved, always "not checked") | 3 |
 | R-030 organization picks AI providers (part) | `adapters.ai_providers` allow-list enforced in `send()`; provider registry so Azure OpenAI is one entry later | 7 |
 | R-019, R-037, R-048, R-049, R-061 settings | Recorded and validated only (toggle defaults, backup retention, attribute map, metric table) | 2 |
+| Commit identity guard (the owner's request, 2026-11-29) | Every commit's author and committer email comes from `signers.yml`: checked before committing, across history locally and in CI, and set by `setup.ps1` on a fresh clone | 2 |
 
 ## 1. Swappable identity (N-009, toward N-001 and N-002)
 
@@ -323,7 +324,8 @@ Steps, in order:
 | Settings | `python scripts/check_settings.py` | Files only (from step 2) |
 | Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
 | Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from files. Fails on a broken chain, invalid entry, or altered or missing snapshot; an item edited since signing shows as a warning, not a failure (answer 6) |
-| Append only | `python scripts/sign.py check-append --base <previous commit>` (from step 5) | The previous commit's ledger must be an exact start of the new one, so an edit to the newest line is caught. Needs the checkout to fetch the previous commit |
+| Commit identity | `python scripts/check_commit_identity.py --history` (from step 2) | Every commit's author and committer email must be in `signers.yml`. Needs the full history (`fetch-depth: 0`). CI has no git identity of its own, so the would-commit check (layer 1) runs only on the owner's machine |
+| Append only | `python scripts/sign.py check-append --base <previous commit>` (from step 5) | The previous commit's ledger must be an exact start of the new one, so an edit to the newest line is caught. Uses the full history fetched since step 2 |
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build run on labelled stand-in build results (decision N10); the few that need real results skip and are counted |
 | Safety | `python scripts/check_ai_safety.py` | Uses the stand-in model; any check "not checked" fails the run |
 | Semantic layer | `mf validate-configs --skip-dw`, if the pinned MetricFlow supports it | Skips checks that query the database; confirmed when building |
@@ -392,7 +394,12 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
     print as GitHub `::warning::` annotations.
   - 12 new tests (not 8): 174 tests, 31 of 31 safety checks.
 
-### Step 2. Organization settings file (R-091, R-092 placeholders, principle 9)
+### Step 2. Organization settings file (R-091, R-092 placeholders, principle 9) and the commit identity guard
+
+Two parts in one step: 2a the settings file, 2b the commit identity guard (added 2026-11-29 at the owner's
+request). They touch different files and can be built in either order.
+
+#### 2a. Organization settings file
 - **Files:** `governance/organization.yml` (new), `governance/templates/organization.yml` (new),
   `scripts/countersign_core/settings.py` (new), `scripts/countersign_core/project.py` (`settings` path),
   `scripts/check_settings.py` (new), `run_pipeline.ps1` and the workflow (new step), `tests/support.py`
@@ -405,7 +412,115 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
   patterns must compile; retention must be a positive whole number; demo and template have the same keys.
 - **Safety checks (+2):** the settings file is valid and complete; the starter template is valid, sets typed
   text to internal and turns on no unbuilt feature.
-- **After:** 182 tests, 33 safety checks, rubric 8 of 8.
+
+#### 2b. Commit identity guard
+
+**Goal.** No commit in this repo can carry an author or committer email other than one listed in
+`governance/signers.yml` (today, only the owner's GitHub noreply address). This must hold even on a fresh clone on
+another computer whose global git config uses a different email.
+
+**Allow-list only.** The guard knows only what is allowed: the `name` and `email` of each signer in
+`signers.yml`, read at run time. No other email address or handle is written anywhere in the repo, not in
+code, tests, docs or messages, and not as a blocked example. Tests make their identities at run time (random
+values in a temporary repository), so none is ever stored. When a check fails it says what is allowed and
+which commit or setting is wrong, but never repeats the wrong address: a CI log on a public repository is
+public. Emails are compared ignoring case, as `identity.signer_for` already does.
+
+**Three layers:**
+
+| Layer | Where it runs | What it checks | When it catches a problem |
+|---|---|---|---|
+| 1. Would-commit identity | Safety check in `check_ai_safety.py`, so in `run_pipeline.ps1` | `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` (the identity git would use for the next commit, including `GIT_AUTHOR_EMAIL`-style environment overrides and conditional includes) must match the name and email of one signer in `signers.yml` | Before the commit, because the owner commits only after the pipeline passes |
+| 2. Every commit in history | `scripts/check_commit_identity.py --history`, a step in the workflow and in `run_pipeline.ps1` | Every commit reachable from `HEAD` has an author email and a committer email from `signers.yml` | Locally before a push (a commit made outside the pipeline); in CI after a push, for every branch and pull request |
+| 3. Fresh clone setup | `setup.ps1` calls `scripts/check_commit_identity.py --configure` | Sets the repo-level `user.name` and `user.email` from `signers.yml`, plus `user.useConfigOnly = true` so git never guesses an identity from the computer's name | On a new computer, before the first commit |
+
+**Layer 1 in CI.** CI has no git identity of its own, and it never commits. There, the layer 1 safety check
+doesn't look at an identity. It reports "layer 1 skipped in CI: no local git identity; every commit's
+identity is checked by the Commit identity step instead", and it confirms that the workflow runs that step
+with full history. So it still checks something real in CI and never passes on nothing. (Step 3's "not
+checked" result doesn't apply to it, because it does check the CI substitute.)
+
+**Layer 2 details.**
+- The workflow's checkout gets `fetch-depth: 0` (full history). Step 5's append-only check needs history
+  too, so it reuses this.
+- The guard checks the whole history, not only the commits in the push. Any commit can be checked in well
+  under a second, and this avoids every edge case with the push range: new branches, force pushes, and
+  pull requests from forks.
+- A shallow clone fails with "history is incomplete (shallow clone); fetch the full history", rather than
+  passing on part of it.
+- Output names the commit ID and which field is wrong (author email, committer email), never the value.
+
+**Layer 3 details.**
+- `setup.ps1` gets one new step, "Set this repo's commit identity from governance/signers.yml". It runs
+  after the virtual environment is ready, because the script reads YAML.
+- With exactly one signer listed, it uses that signer. With several, `setup.ps1 -Signer <signer ID>` picks
+  one, and it stops with the list of signer IDs if none is given. It never guesses.
+- It writes only the repo's own `.git/config` (`git config --local`), never the global config. It prints what
+  it set, and the old repo-level values if they were different.
+- It's safe to run again.
+
+**Interaction with later steps.** `check_commit_identity.py` reads people from `signers.yml` through
+`identity.load_signers`. When step 4 puts identity behind `IdentitySource`, the guard reads the people from
+the git adapter (`people()`). The guard stays git-specific, because commits are git's.
+
+**Files (2b):**
+- `scripts/countersign_core/commit_identity.py` (new): allow-list from `signers.yml`, the would-commit
+  identity, the history check, configure. Plain git commands, no network, no Streamlit.
+- `scripts/check_commit_identity.py` (new): command line with `--history` and `--configure [--signer ID]`.
+- `scripts/check_ai_safety.py`: two checks.
+- `setup.ps1`: new step and `-Signer` parameter.
+- `run_pipeline.ps1`: new step "Commit identity (every commit carries a listed signer's email)" after the
+  ledger check.
+- `.github/workflows/checks.yml`: `fetch-depth: 0` on checkout, and a "Commit identity" step after the ledger.
+- `tests/test_commit_identity.py` (new).
+- `docs/ci.md`: the step, and the GitHub account settings below.
+- `CLAUDE.md`: a ground rule and a Key files row.
+
+No new dependency. No git hook (see question 1).
+
+**Tests (+11, `tests/test_commit_identity.py`).** Each test uses its own temporary git repository and a
+temporary `signers.yml`, with identities generated at run time:
+1. The allow-list is exactly the names and emails in `signers.yml`.
+2. A would-commit identity matching a listed signer passes.
+3. An email that isn't listed fails.
+4. A listed email with a name that isn't listed fails (layer 1 checks both).
+5. An environment override (`GIT_AUTHOR_EMAIL`) that isn't listed is caught.
+6. No identity at all fails and says to run `setup.ps1`.
+7. A history where every commit is listed passes.
+8. A commit whose author email isn't listed fails, naming the commit but not the address.
+9. A commit whose committer email isn't listed fails.
+10. A shallow clone fails.
+11. Configure sets the repo-level name, email and `useConfigOnly` from `signers.yml`, leaves the global
+    config untouched, and with two signers and no `--signer` it stops without writing.
+
+**Safety checks (+2):**
+1. "This repo commits only as a listed signer" (layer 1). On the owner's machine: the would-commit author and
+   committer identity match a signer in `signers.yml`. In CI: reports layer 1 as skipped and why, and
+   confirms the workflow runs `check_commit_identity.py --history` with `fetch-depth: 0`.
+2. "The commit identity guard knows only the allow-list":
+   - `commit_identity.py`, `check_commit_identity.py`, `setup.ps1` and `tests/test_commit_identity.py`
+     contain no email-shaped text and no `@handle`
+   - the allowed identities come only from `signers.yml`
+   - `run_pipeline.ps1` runs the history check
+   - `setup.ps1` runs configure
+
+**Not in the repo, but recommended to the owner** (account settings, recorded in `docs/ci.md`): on GitHub, under
+Settings → Emails, turn on "Keep my email addresses private" and "Block command line pushes that expose my
+email". GitHub then refuses a push containing a private address before it is public. That is the only
+layer that acts before GitHub accepts the push.
+
+#### Step 2 totals
+- **Tests:** +23 (12 settings, 11 commit identity).
+- **Safety checks:** +4.
+- **After:** 197 tests, 35 safety checks, rubric 8 of 8. The step 1 baseline was 174 tests and 31 safety
+  checks, as built.
+
+**Questions for the owner (2b):**
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Also install a `pre-push` hook from a tracked `.githooks/` folder, turned on by `setup.ps1` (`git config --local core.hooksPath .githooks`), that runs the history check before every push? It would stop a bad commit before GitHub sees it, even one made outside the pipeline. It meets the rule because `setup.ps1` installs it on every clone | **Yes.** Layers 1 and 2 can't stop a commit made outside the pipeline from reaching GitHub; this can. It adds +1 test and no dependency |
+| 2 | Merging or editing on github.com makes GitHub itself the committer, with an address that isn't in `signers.yml`, so the history check would fail. Allow it? | **No: merge and edit locally only.** The alternative is a separate platform-committer allow-list in `organization.yml` (not `signers.yml`, which lists people only); add it later only if web merges are wanted |
 
 ### Step 3. Rule access levels and "not checked" (R-072, R-071 ready)
 - **Files:** `scripts/countersign_core/rules.py` (new), `rubric.py`, `governance.py`, `signing.py`,
@@ -418,7 +533,7 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
   checked, not a crash; with the real manifest the results equal today's.
 - **Safety checks (+1, 1 changed):** new: "not checked" never counts as passed; changed: the semantic-layer
   check reports not checked instead of passing with a note.
-- **After:** 192 tests, 34 safety checks, rubric 8 of 8 with 0 not checked, 5 of 5 usable.
+- **After:** 207 tests, 36 safety checks, rubric 8 of 8 with 0 not checked, 5 of 5 usable.
 
 ### Step 4. Swappable identity, and `allowed_roles` moves (N-009, toward N-001 and N-002; R-021)
 - **Stop first:** show the owner the before and after of `signers.yml` and `organization.yml`. The values don't
@@ -434,13 +549,13 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
 - **Safety checks (+2):** `sign.py` and the review app never construct or pass an identity; the configured
   identity adapter is a person-identity adapter, and `allowed_roles` lives only in `organization.yml`.
 - The Status screen shows "Business Owner signing: on/off", worked out from `allowed_roles` (answer 3).
-- **After:** 202 tests, 36 safety checks, rubric 8 of 8; still 46 signed.
+- **After:** 217 tests, 38 safety checks, rubric 8 of 8; still 46 signed.
 
 ### Step 5. Swappable ledger storage (N-009, toward N-004)
 - **Files:** `scripts/countersign_core/ledger_store.py` (new), `ledger.py`, `signing.py`, `inbox.py`,
   `review.py`, `snapshots.py`, `status.py`, `check_ai_safety.py`, `tests/test_ledger_store.py` (new),
   `scripts/sign.py` (`check-append --base <git ref>`), `run_pipeline.ps1` and the workflow (new step; the
-  checkout fetches the previous commit).
+  checkout already fetches the full history from step 2).
 - **No format change.**
 - **Append-only check (answer 7):** reads the ledger at the base commit with `git show` and passes only if
   those bytes are an exact start of today's file. It also runs in `run_pipeline.ps1` against `HEAD`, so an
@@ -451,7 +566,7 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
   lines are only added; `check-append` fails when the newest line is edited.
 - **Safety checks (+3):** a ledger store can't edit or delete; only `ledger_store.py` writes the ledger file;
   the workflow runs the append-only check.
-- **After:** 212 tests, 39 safety checks, 55 entries, chain intact, 46 signed.
+- **After:** 227 tests, 41 safety checks, 55 entries, chain intact, 46 signed.
 
 ### Step 6. Ledger sections, schema 3 (L3)
 - **Stop first:** the owner approves L3 (section 3) before any code. This is a ledger format change.
@@ -466,7 +581,7 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
 - **Safety checks (+1):** only the metadata section can be written until other formats are approved, and
   nothing that runs rules or scans (`rules.py`, `check_governance.py`, `check_ai_safety.py`) imports the
   ledger's write path (decision N11).
-- **After:** 221 tests, 40 safety checks; ledger still 55 entries (the next real signature is the first
+- **After:** 236 tests, 42 safety checks; ledger still 55 entries (the next real signature is the first
   schema 3 entry).
 
 ### Step 7. AI provider registry and allowed providers (N-009, R-030 part)
@@ -478,7 +593,7 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
   allowed providers.
 - **Safety checks (+2):** allowed providers are all in the registry, and public-only providers are known;
   each provider's host appears only in `ai_gateway.py`.
-- **After:** 228 tests, 42 safety checks. The owner restarts Claude Desktop.
+- **After:** 243 tests, 44 safety checks. The owner restarts Claude Desktop.
 
 ### Step 8. Sensitivity settings move to `organization.yml` (R-091, R-033)
 - **Files:** `scripts/ai_gateway.py` (effective policy = `ai_policy.yml` mechanics plus
@@ -490,7 +605,7 @@ pushed unless the owner asks). Counts are estimates; each step reports the real 
   can't lower `unclassified_as` below confidential; an unknown level stops; public-only providers still get
   public content only.
 - **Safety checks (+1):** settings can't switch off the gateway's safe defaults.
-- **After:** 234 tests, 43 safety checks, rubric 8 of 8, 5 of 5 usable. The owner restarts Claude Desktop.
+- **After:** 249 tests, 45 safety checks, rubric 8 of 8, 5 of 5 usable. The owner restarts Claude Desktop.
 
 Steps 4 and 6 stop for the owner before any change. No step changes what the owner has signed.
 
@@ -514,6 +629,9 @@ Steps 4 and 6 stop for the owner before any change. No step changes what the own
 | "Not checked" becomes a failure | A run that passed before fails | Locally every access is present, so results equal today's; a test proves it |
 | Sensitivity move loosens the policy | More content could reach a model | Effective policy must equal today's (same hash); safety check on safe defaults |
 | First CI run on Linux | Windows-only assumptions in tests (paths, times, line endings) | `.gitattributes` already forces LF; fix what the first run shows, in step 1 |
+| A commit with the wrong email (for example, a fresh clone using a different global email) | A private address becomes public in the history | `setup.ps1` sets the repo identity; the would-commit safety check runs before every commit; every commit is checked locally and in CI; GitHub's "block command line pushes that expose my email"; optional pre-push hook (step 2b, question 1) |
+| A web merge on github.com | GitHub becomes the committer and the history check fails | Merge locally (step 2b, question 2) |
+| A guard failure message repeats the wrong address in a public CI log | The address leaks a second time | Messages name the commit and the field, never the value; a test checks it |
 | `dbt parse` needs a database file | CI fails at the manifest step | Point `FEC_DUCKDB_PATH` at an empty temp file; confirmed in step 1 |
 | A future SSO adapter | Needs new identity fields in entries | Called out now as a later ledger format change for the owner to approve |
 | The newest ledger line can still be edited unseen | Known limit of the chain | The append-only check against the previous commit (step 5) catches it once that commit exists |
