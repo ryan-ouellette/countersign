@@ -353,7 +353,6 @@ Each step is about one session, ends with `run_pipeline.ps1 -SkipLoad` passing, 
 pushed unless the owner asks). Counts are estimates; each step reports the real numbers.
 
 ### Step 1. CI checks, the gateway's offline mode and stand-in build results (N-008)
-- **Before starting:** the owner decides whether to commit `Requirements/` (answer 12).
 - **Files:** `.github/workflows/checks.yml` (new), `docs/ci.md` (new), `scripts/ai_gateway.py` (offline
   mode, `.env` skipped when offline), `scripts/sign.py` (`verify --strict-ledger`),
   `scripts/countersign_core/dbt_state.py` (refuses labelled stand-in results outside CI), `tests/support.py`
@@ -525,7 +524,7 @@ Steps 4 and 6 stop for the owner before any change. No step changes what the own
 | 9 | Pin `pyyaml` | Pin it and fix the Python version comment in step 1 | Step 1 |
 | 10 | Runner OS | `ubuntu-latest` only | Section 7 |
 | 11 | Branch protection | The owner looks at it after the first green run | Step 1 |
-| 12 | `Requirements/` folder | The owner decides whether to commit it before step 1 | Step 1 |
+| 12 | `Requirements/` folder | Not committed. The requirement IDs in this plan come from the requirements doc, which is kept outside the repo. `Requirements/` is in `.gitignore` so a copy can't be committed by accident | `.gitignore` |
 | 13 | Settings file name | `governance/organization.yml` | Decision N1 |
 
 Also asked: why the starter template left Business Analyst out of `allowed_roles`. There was no strong
