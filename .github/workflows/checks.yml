@@ -31,6 +31,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0                    # full history: the commit identity step checks every commit
 
       - name: Refuse a .env file in the checkout
         run: |
@@ -67,6 +68,9 @@ jobs:
 
       - name: Sign-off ledger (chain, entries, snapshots)
         run: python scripts/sign.py verify --strict-ledger
+
+      - name: Commit identity (every commit carries a listed signer's email)
+        run: python scripts/check_commit_identity.py --history --rev ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Unit tests (stand-in build results)
         run: python -m unittest discover -s tests -t .

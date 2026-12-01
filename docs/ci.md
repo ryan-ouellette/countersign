@@ -15,6 +15,7 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Settings | `python scripts/check_settings.py` | Reads `governance/organization.yml` and its starter template only |
 | Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
 | Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
+| Commit identity | `python scripts/check_commit_identity.py --history --rev <head>` | Reads git history only. The checkout uses `fetch-depth: 0`; a shallow clone fails rather than passing on part of the history |
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
 | Safety | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
 
@@ -22,6 +23,21 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 snapshot. An item edited since signing, or signed under an older rubric, is only a warning: it shows as a
 `::warning::` annotation on the run's summary page. `run_pipeline.ps1` uses the same check (and `-Strict`
 still fails on edited items too).
+
+**Commit identity step.** Every commit reachable from the pushed commit must have an author and committer
+email listed in `governance/signers.yml` as it was in that commit's parent (today's list only when no parent
+has one, such as the root commit), and every annotated tag's tagger email must be listed too. On a pull
+request the step checks the pull request's head commit (`github.event.pull_request.head.sha`), never
+GitHub's synthetic merge commit, which never lands. A failure names the commit or tag and the field, never
+the address, because the log of a public repository is public. The same check runs in `run_pipeline.ps1`
+and in the pre-push hook (`.githooks/pre-push`, turned on by `setup.ps1`). CI has no git identity of its
+own and never commits, so the safety check for the next commit's identity reports itself as skipped in CI
+and confirms this step runs with full history instead.
+
+**GitHub account settings (outside the repo).** Under Settings, Emails, turn on "Keep my email addresses
+private" and "Block command line pushes that expose my email". GitHub then refuses a push that contains a
+private address, even one made with `git push --no-verify`, before it becomes public. Both are on for this
+repository's owner. Merges and edits happen locally only, so GitHub never becomes a committer.
 
 ## What stays local, and why
 

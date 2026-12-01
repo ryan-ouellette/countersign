@@ -45,6 +45,15 @@ only signed metadata counts. This repo is the reference implementation on public
   to Power BI models are metadata only: never data, never measure logic. Collibra is the source of truth.
 - Ask before adding dependencies, and pin every version in `requirements.txt`.
 - Commit or push only when the owner asks.
+- **Never discard, reset or overwrite uncommitted changes** (`git checkout`, `git restore`, `git reset`,
+  `git stash`, `git clean`, or anything else that throws away work in the working tree or index) without
+  asking the owner first.
+- **Every commit carries a listed signer's identity.** Each commit's author and committer email (and each
+  annotated tag's tagger email) must be one listed in `governance/signers.yml` as of that commit's parent.
+  `setup.ps1` sets the repo identity and turns on the tracked pre-push hook (`.githooks/pre-push`);
+  `check_commit_identity.py --history` checks every commit in `run_pipeline.ps1`, in the hook and in CI.
+  Never write any other email address or handle into the repo, not even as a blocked example, and never
+  print a wrong address in a message (step 2b of `docs/plans/enterprise.md`).
 
 ## Environment
 
@@ -84,6 +93,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
 | `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
+| `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |

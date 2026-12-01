@@ -1,7 +1,7 @@
 # Plan: enterprise foundations (roadmap step 2, "foundations first")
 
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
-(see "Step 1 as built" below). Step 2a built 2026-11-30; 2b next, in its own session. Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
+(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
 any change.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
@@ -590,6 +590,17 @@ written. Every failing test also checks that the generated address is not in the
 Settings → Emails, turn on "Keep my email addresses private" and "Block command line pushes that expose my
 email". GitHub then refuses a push containing a private address, even one made with `--no-verify`, before
 it is public.
+
+**Step 2b as built (2026-11-30):**
+- As planned: `commit_identity.py`, `check_commit_identity.py`, `.githooks/pre-push` (tracked, mode 100755),
+  the `setup.ps1` step with `-Signer`, the `run_pipeline.ps1` step and the workflow step with
+  `fetch-depth: 0`. 18 tests and 2 safety checks (a new `identity` group in `check_ai_safety.py`).
+- Old lists are read in one `git cat-file --batch-check` call for every parent, then each distinct file once
+  (cached by file ID). Tags are checked against the list in the commit they tag (today's if it has none).
+- The hook passes every pushed commit to one run of the history check; a deleted ref is skipped.
+- `--configure` was run on the owner's repo. `user.name` and `user.email` were already set to his listed identity,
+  so nothing was replaced; it added `user.useConfigOnly = true` and `core.hooksPath = .githooks`.
+- `CLAUDE.md` also gained the rule never to discard, reset or overwrite uncommitted changes without asking.
 
 #### Step 2 totals
 - **Tests:** +33 (15 settings, 18 commit identity).

@@ -1,6 +1,6 @@
 <#
   Runs the pipeline end to end: load FEC data -> dbt build (models + tests) ->
-  MetricFlow validation -> profile -> organization settings -> governance check -> sign-off ledger check -> unit tests ->
+  MetricFlow validation -> profile -> organization settings -> governance check -> sign-off ledger check -> commit identity -> unit tests ->
   AI safety checks -> AI exposure report. Stops at the first failure.
 
   The ledger check stops the run on a broken chain, an invalid entry or an altered or missing snapshot
@@ -51,6 +51,7 @@ Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_go
 $verifyArgs = @("scripts\sign.py", "verify")
 if ($Strict) { $verifyArgs += "--strict" } else { $verifyArgs += "--strict-ledger" }
 Invoke-Step "Sign-off ledger (chain intact, nothing edited since signing)" { & $venvPython @verifyArgs }
+Invoke-Step "Commit identity (every commit carries a listed signer's email)" { & $venvPython scripts\check_commit_identity.py --history }
 Invoke-Step "Unit tests (ledger, fingerprints, signing)" { & $venvPython -m unittest discover -s tests -t . }
 Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent)" { & $venvPython scripts\check_ai_safety.py }
 Invoke-Step "AI exposure report (what AI has been shown, from the audit log)" { & $venvPython scripts\ai_exposure_report.py }

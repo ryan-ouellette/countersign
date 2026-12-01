@@ -14,6 +14,7 @@ What is checked:
     agents     the MCP server filters answers and rejects sensitive drafts
     structure  no code outside ai_gateway.py can reach a model, and every MCP tool is governed
     ci         the CI workflow uses no secrets and runs the gateway offline
+    identity   this repo commits only as a listed signer, and the commit identity guard knows only the allow-list
     settings   the organization settings file and its starter template are valid and claim nothing unbuilt
     policy     the policy itself keeps its safe defaults
 """
@@ -699,6 +700,89 @@ def _():
     return (f"only dbt_state.py names the label and only tests/support.py writes stand-ins; build results are read "
             f"only through load_state, never by the rubric; outside CI the writer, signing and the review app refuse "
             f"them, and even in CI the repository's own target refuses them")
+
+
+# ---------------------------------------------------------------- commit identity (step 2b)
+
+GUARD_FILES = ("scripts/countersign_core/commit_identity.py", "scripts/check_commit_identity.py", "setup.ps1",
+               ".githooks/pre-push", "tests/test_commit_identity.py")
+EMAIL_SHAPED = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+HANDLE = re.compile(r"(?<![\w$@&.])@[A-Za-z0-9][A-Za-z0-9-]*")
+DECORATOR = re.compile(r"^\s*@[\w.]+(?:\(.*)?$")
+HISTORY_COMMAND = re.compile(r"check_commit_identity\.py\s+--history")
+
+
+def _identity_step(doc: dict) -> tuple[dict | None, dict | None]:
+    steps = [s for job in (doc.get("jobs") or {}).values() for s in job.get("steps") or []]
+    checkout = next((s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")), None)
+    step = next((s for s in steps if HISTORY_COMMAND.search(s.get("run") or "")), None)
+    return checkout, step
+
+
+@check("identity", "this repo commits only as a listed signer")
+def _():
+    from countersign_core import commit_identity as guard
+    from countersign_core import runtime
+    from countersign_core.project import Project
+    if runtime.in_ci():
+        _, doc = _workflow()
+        checkout, step = _identity_step(doc)
+        assert step is not None, "the workflow has no step running check_commit_identity.py --history"
+        assert checkout and str((checkout.get("with") or {}).get("fetch-depth")) == "0", \
+            "the workflow's checkout must set fetch-depth: 0 so the commit identity step sees every commit"
+        return ("layer 1 skipped in CI: no local git identity; every commit's identity is checked by the Commit "
+                "identity step instead (it runs check_commit_identity.py --history with fetch-depth: 0)")
+    project = Project()
+    problems = guard.would_commit_problems(project)
+    hooks = guard.hooks_path_problem(project)
+    assert not problems and not hooks, "; ".join([*problems, *([hooks] if hooks else [])])
+    names = sorted(name for name, _ in guard.next_commit_list(project))
+    return (f"the next commit's author and committer match a listed signer ({', '.join(names)}); "
+            f"core.hooksPath is {guard.HOOKS_PATH}, so the pre-push hook is on")
+
+
+@check("identity", "the commit identity guard knows only the allow-list")
+def _():
+    import subprocess
+    problems = []
+    for rel in GUARD_FILES:
+        path = PROJECT_ROOT / rel
+        if not path.exists():
+            problems.append(f"{rel} is missing")
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if EMAIL_SHAPED.search(line):
+                problems.append(f"{rel}:{number} has email-shaped text")
+            elif not DECORATOR.match(line) and HANDLE.search(line):
+                problems.append(f"{rel}:{number} has an @handle")
+    # The allowed identities come only from signers.yml: today's (load_signers) and the parents' (cat-file).
+    for rel in GUARD_FILES[:2]:
+        tree = ast.parse((PROJECT_ROOT / rel).read_text(encoding="utf-8"))
+        if any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "@" in n.value for n in ast.walk(tree)):
+            problems.append(f"{rel} has a string containing @")
+        if any(isinstance(n, ast.Attribute) and n.attr in ("environ", "getenv") for n in ast.walk(tree)):
+            problems.append(f"{rel} reads environment variables")
+    guard_text = (PROJECT_ROOT / GUARD_FILES[0]).read_text(encoding="utf-8")
+    if "from .identity import load_signers" not in guard_text or 'SIGNERS_PATH = "governance/signers.yml"' not in guard_text:
+        problems.append("commit_identity.py must read today's list with identity.load_signers and old lists from "
+                        "governance/signers.yml")
+    if not HISTORY_COMMAND.search((PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")):
+        problems.append("run_pipeline.ps1 doesn't run check_commit_identity.py --history")
+    if not re.search(r"check_commit_identity\.py\s+--configure", (PROJECT_ROOT / "setup.ps1").read_text(encoding="utf-8")):
+        problems.append("setup.ps1 doesn't run check_commit_identity.py --configure")
+    hook = PROJECT_ROOT / ".githooks" / "pre-push"
+    staged = subprocess.run(["git", "ls-files", "-s", "--", ".githooks/pre-push"], cwd=PROJECT_ROOT,
+                            capture_output=True, text=True, timeout=30).stdout.split()
+    if not staged:
+        problems.append(".githooks/pre-push is not tracked by git")
+    elif staged[0] != "100755":
+        problems.append(".githooks/pre-push is not executable in git (git update-index --chmod=+x)")
+    if hook.exists() and not re.search(r"check_commit_identity\.py\"?\s+--history", hook.read_text(encoding="utf-8")):
+        problems.append(".githooks/pre-push doesn't run check_commit_identity.py --history")
+    assert not problems, "; ".join(problems)
+    return (f"{len(GUARD_FILES)} guard files have no email-shaped text or @handle; allowed identities come only from "
+            f"signers.yml; run_pipeline.ps1 checks the history, setup.ps1 configures, and the hook is tracked, "
+            f"executable and checks the history")
 
 
 # ---------------------------------------------------------------- organization settings

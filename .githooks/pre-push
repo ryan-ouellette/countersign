@@ -1,0 +1,33 @@
+#!/bin/sh
+# Countersign pre-push hook: layer 4 of the commit identity guard (step 2b of docs/plans/enterprise.md).
+# Turned on by setup.ps1 (git config --local core.hooksPath .githooks). Before every push it checks the
+# history of each commit being pushed with scripts/check_commit_identity.py --history, and stops the push
+# if any commit, or any annotated tag, carries an email not listed in governance/signers.yml.
+# git push --no-verify skips it; the Commit identity step in CI still checks every push.
+
+root=$(git rev-parse --show-toplevel) || exit 1
+
+# The project's own Python only; no environment variable can point this elsewhere.
+if [ -f "$root/.venv/Scripts/python.exe" ]; then
+    python="$root/.venv/Scripts/python.exe"
+elif [ -x "$root/.venv/bin/python" ]; then
+    python="$root/.venv/bin/python"
+else
+    echo "pre-push: no .venv found in $root, so the commit identity check can't run. Push stopped."
+    echo "pre-push: run setup.ps1 first."
+    exit 1
+fi
+
+# git hands us one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+set --
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in
+        *[!0]*) set -- "$@" --rev "$local_sha" ;;   # a deleted ref is all zeros: nothing to check
+    esac
+done
+
+[ $# -eq 0 ] && exit 0
+"$python" "$root/scripts/check_commit_identity.py" --history "$@" || {
+    echo "pre-push: push stopped by the commit identity check."
+    exit 1
+}
