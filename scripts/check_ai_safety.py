@@ -13,6 +13,8 @@ What is checked:
     filters    restricted, unclassified and sample-value content is withheld
     agents     the MCP server filters answers and rejects sensitive drafts
     structure  no code outside ai_gateway.py can reach a model, and every MCP tool is governed
+    ci         the CI workflow uses no secrets and runs the gateway offline
+    settings   the organization settings file and its starter template are valid and claim nothing unbuilt
     policy     the policy itself keeps its safe defaults
 """
 
@@ -697,6 +699,39 @@ def _():
     return (f"only dbt_state.py names the label and only tests/support.py writes stand-ins; build results are read "
             f"only through load_state, never by the rubric; outside CI the writer, signing and the review app refuse "
             f"them, and even in CI the repository's own target refuses them")
+
+
+# ---------------------------------------------------------------- organization settings
+
+@check("settings", "the organization settings file is valid and complete")
+def _():
+    from countersign_core import settings as org
+    from countersign_core.project import Project
+    loaded = org.load_settings(Project())                      # raises with every problem listed
+    known, gateway_providers = set(org.AI_PROVIDERS), set(ai_gateway.PROVIDERS)
+    assert known == gateway_providers, (f"settings.AI_PROVIDERS ({', '.join(sorted(known))}) must match "
+                                        f"ai_gateway.PROVIDERS ({', '.join(sorted(gateway_providers))})")
+    providers = loaded.get("adapters.ai_providers")
+    return (f"{len(org.keys())} settings present and valid; identity {loaded.get('adapters.identity')}, "
+            f"ledger store {loaded.get('adapters.ledger_store')}, AI providers {', '.join(providers) or 'none'}")
+
+
+@check("settings", "the starter template is valid, allows no AI provider and turns on no unbuilt feature")
+def _():
+    from countersign_core import settings as org
+    from countersign_core.project import Project
+    project = Project()
+    where = project.rel(project.settings_template)
+    assert project.settings_template.exists(), f"{where} is missing"
+    problems = org.settings_problems(project.settings_template, project)
+    assert not problems, f"{where}: " + "; ".join(problems)
+    data = yaml.safe_load(project.settings_template.read_text(encoding="utf-8"))
+    assert data["adapters"]["ai_providers"] == [], f"{where} must allow no AI provider until an admin picks one"
+    on = [name for name, value in data["toggles"].items()
+          if value is not False and value != {"default": False, "per_model": {}}]
+    assert not on, f"{where} turns on {', '.join(on)}, which isn't built"
+    assert data["adapters"]["source_systems"] == [], f"{where} names a source system, which isn't built"
+    return f"{where}: valid, no AI provider, all {len(data['toggles'])} toggles off"
 
 
 # ---------------------------------------------------------------- policy

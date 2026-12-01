@@ -1,0 +1,47 @@
+# Organization settings for Countersign: the starter template.
+# Copy it to governance/organization.yml and edit it for your organization:
+#     Copy-Item governance\templates\organization.yml governance\organization.yml
+#
+# Every key is required. A missing file, missing key, unknown key, duplicate key or bad value stops
+# Countersign with every problem listed; nothing falls back to a default.
+# Check it with: python scripts/check_settings.py
+#
+# Settings for features that aren't built yet hold their default and must keep it, so the file never
+# claims a protection Countersign doesn't give. Track changes to the file in version control.
+
+settings_version: 1
+
+files:                                     # the other governance files, relative to the project folder
+  signers: governance/signers.yml          # the people who may sign
+  ai_policy: governance/ai_policy.yml      # the AI gateway's mechanics
+  rubric: governance/rubric.yml            # the rubric (versioned and hashed into every ledger entry)
+
+adapters:
+  identity: git_signers                    # built (git config plus signers.yml). Later: sso
+  ledger_store: jsonl                      # built (governance/signoffs.jsonl). Later: postgres
+  ai_providers: []                         # no AI provider until an admin picks one: claude, gemini, ollama
+  semantic_model_platform: dbt             # only dbt is built. Later: power_bi
+  governance_catalog: none                 # only none is built. Later: collibra
+  source_systems: []                       # not built. Later: snowflake, fabric (read only)
+
+toggles:                                   # none of these are built yet: each must stay at its default
+  separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver
+  product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve
+  emergency_admin_signing: false                                   # an admin may sign outside the usual roles
+  built_in_catalog: false                                          # Countersign as the catalog (needs governance_catalog: none)
+  governed_renames: {default: false, per_model: {}}                # renames go through sign-off
+  publish_owner_roles: false                                       # show owners' roles to readers
+  role_names_to_ai: false                                          # send role names to AI models
+
+conventions:                               # recorded only: nothing uses these yet
+  naming: {}                               # object type -> regular expression
+  metric_table: {name: null, id_column: null}
+  catalog_statuses: {}                     # Countersign status -> catalog status name
+  catalog_attribute_map: {}                # catalog field -> required | optional
+
+retention:
+  backup_days: 90                          # recorded only; whole days, at least 1
+
+notices:
+  naming_notice_every_days: 7              # recorded only: the naming digest
+  admin_alert_after: 5                     # recorded only: notices with no rename, waiver or snooze

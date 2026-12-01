@@ -76,6 +76,18 @@ class Project:
         return self.governance_dir / "signers.yml"
 
     @property
+    def ai_policy(self) -> Path:
+        return self.governance_dir / "ai_policy.yml"
+
+    @property
+    def settings(self) -> Path:
+        return self.governance_dir / "organization.yml"
+
+    @property
+    def settings_template(self) -> Path:
+        return self.governance_dir / "templates" / "organization.yml"
+
+    @property
     def fact_yaml(self) -> Path:
         return self.models_dir / "marts" / "fct_independent_expenditures.yml"
 

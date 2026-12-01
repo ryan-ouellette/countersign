@@ -1,0 +1,394 @@
+"""The organization settings file, governance/organization.yml (R-091, R-092): every choice an admin makes.
+
+Every key is required. A missing file, missing key, unknown key, duplicate key, wrong type or bad value
+raises SettingsError listing every problem at once; nothing falls back to a default.
+
+Two kinds of setting:
+    toggles and adapters   claim behaviour, so they must hold their default or a built value. A known but
+                           unbuilt choice (power_bi, azure_openai, ...) is refused as "not built yet", so the
+                           file never claims a protection Countersign doesn't give (decision N3).
+    recorded only          conventions, retention and notices: validated, may be changed, used by nothing yet.
+
+Nothing outside scripts/check_settings.py and the safety checks reads the settings yet. signing.allowed_roles
+arrives in step 4 and the sensitivity keys in step 8, each with its own validation.
+
+    load_settings(project) -> Settings     raises SettingsError
+    settings_problems(path, project)       the problems in one file, without raising (for the checks)
+    describe(settings)                     (setting, value, note) rows for check_settings.py
+
+Plain YAML reading only: no network, no Streamlit, nothing from the AI side.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable
+
+import yaml
+
+from .ledger import STATUSES
+from .project import Project
+
+SETTINGS_VERSION = 1
+
+# Adapter choices: what is built, and what is known but not built yet.
+BUILT = {
+    "identity": ("git_signers",),
+    "ledger_store": ("jsonl",),
+    "semantic_model_platform": ("dbt",),
+    "governance_catalog": ("none",),
+}
+LATER = {
+    "identity": ("sso",),
+    "ledger_store": ("postgres",),
+    "semantic_model_platform": ("power_bi",),
+    "governance_catalog": ("collibra",),
+}
+# Must match ai_gateway.PROVIDERS (a safety check compares them; the core never imports the gateway).
+AI_PROVIDERS = ("claude", "gemini", "ollama")
+LATER_AI_PROVIDERS = ("azure_openai",)
+LATER_SOURCE_SYSTEMS = ("snowflake", "fabric")
+ATTRIBUTE_RULES = ("required", "optional")
+
+
+class SettingsError(Exception):
+    """The settings file is missing or invalid. str() lists every problem."""
+
+    def __init__(self, where: str, problems: list[str]):
+        self.where, self.problems = where, problems
+        count = f"{len(problems)} problem{'s' if len(problems) != 1 else ''}"
+        super().__init__(f"{where} has {count}; nothing that reads it will start until they are fixed:\n"
+                         + "\n".join(f"  - {p}" for p in problems))
+
+
+class MissingSettings(SettingsError):
+    def __init__(self, where: str, template: str):
+        self.where, self.problems = where, [f"{where} is missing"]
+        Exception.__init__(self, f"{where} is missing. Copy the starter template and edit it:\n"
+                                 f"    Copy-Item {template.replace('/', chr(92))} {where.replace('/', chr(92))}")
+
+
+@dataclass(frozen=True)
+class Settings:
+    path: Path
+    data: dict
+
+    def get(self, dotted: str) -> Any:
+        value: Any = self.data
+        for part in dotted.split("."):
+            value = value[part]
+        return value
+
+
+# ---------------------------------------------------------------- reading YAML, refusing duplicate keys
+
+class _Loader(yaml.SafeLoader):
+    """SafeLoader that records duplicate keys instead of silently keeping the last one."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.duplicates: list[str] = []
+
+    def construct_mapping(self, node, deep=False):
+        if isinstance(node, yaml.MappingNode):
+            self.flatten_mapping(node)
+            seen = set()
+            for key_node, _ in node.value:
+                key = self.construct_object(key_node, deep=deep)
+                try:
+                    if key in seen:
+                        self.duplicates.append(f"line {key_node.start_mark.line + 1}: {key!r} is written twice")
+                    seen.add(key)
+                except TypeError:
+                    pass                      # an unhashable key fails in the parent constructor below
+        return super().construct_mapping(node, deep)
+
+
+def _read(path: Path) -> tuple[Any, list[str]]:
+    loader = _Loader(path.read_text(encoding="utf-8"))
+    try:
+        return loader.get_single_data(), loader.duplicates
+    finally:
+        loader.dispose()
+
+
+# ---------------------------------------------------------------- value rules
+
+Check = Callable[[str, Any, Project], list[str]]
+
+
+@dataclass(frozen=True)
+class Leaf:
+    check: Check
+    note: str                 # what the setting does today, for check_settings.py
+
+
+def _kind(value: Any) -> str:
+    if value is None:
+        return "nothing (null)"
+    if isinstance(value, bool):
+        return f"true/false ({str(value).lower()})"
+    if isinstance(value, int):
+        return f"a number ({value})"
+    if isinstance(value, str):
+        return f'text "{value}"'
+    if isinstance(value, list):
+        return "a list"
+    if isinstance(value, dict):
+        return "a map"
+    return type(value).__name__
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _version(key: str, value: Any, _: Project) -> list[str]:
+    if not _is_int(value):
+        return [f"{key}: must be a whole number, found {_kind(value)}"]
+    if value != SETTINGS_VERSION:
+        return [f"{key}: is {value}, but this version of Countersign reads settings_version {SETTINGS_VERSION}"]
+    return []
+
+
+def _file(expected: Callable[[Project], Path]) -> Check:
+    def check(key: str, value: Any, project: Project) -> list[str]:
+        if not isinstance(value, str) or not value.strip():
+            return [f"{key}: must be a path relative to the project folder, found {_kind(value)}"]
+        rel = PurePosixPath(value)
+        if rel.is_absolute() or ":" in value or "\\" in value or ".." in rel.parts:
+            return [f"{key}: {value} must be a relative path with forward slashes, inside the project folder"]
+        if not (project.root / rel).is_file():
+            return [f"{key}: {value} does not exist"]
+        wanted = project.rel(expected(project))
+        if rel.as_posix() != wanted:
+            return [f"{key}: Countersign reads {wanted}; other paths aren't supported yet"]
+        return []
+    return check
+
+
+def _adapter(name: str) -> Check:
+    def check(key: str, value: Any, _: Project) -> list[str]:
+        built = BUILT[name]
+        if not isinstance(value, str):
+            return [f"{key}: must be one adapter name, found {_kind(value)}"]
+        if value in built:
+            return []
+        if value in LATER[name]:
+            return [f"{key}: {value} isn't built yet; must be {' or '.join(built)}"]
+        return [f'{key}: unknown adapter "{value}"; built: {", ".join(built)}']
+    return check
+
+
+def _ai_providers(key: str, value: Any, _: Project) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of provider names (empty for none), found {_kind(value)}"]
+    problems = []
+    for i, name in enumerate(value):
+        if not isinstance(name, str):
+            problems.append(f"{key}[{i}]: must be a provider name, found {_kind(name)}")
+        elif name in LATER_AI_PROVIDERS:
+            problems.append(f"{key}: {name} isn't built yet; choose from {', '.join(AI_PROVIDERS)}")
+        elif name not in AI_PROVIDERS:
+            problems.append(f'{key}: unknown provider "{name}"; choose from {", ".join(AI_PROVIDERS)}')
+    names = [n for n in value if isinstance(n, str)]
+    repeated = sorted({n for n in names if names.count(n) > 1})
+    if repeated:
+        problems.append(f"{key}: lists {', '.join(repeated)} more than once")
+    return problems
+
+
+def _source_systems(key: str, value: Any, _: Project) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list, found {_kind(value)}"]
+    problems = []
+    for name in value:
+        if name in LATER_SOURCE_SYSTEMS:
+            problems.append(f"{key}: {name} isn't built yet; must stay []")
+        else:
+            problems.append(f"{key}: unknown source system {_kind(name)}; source systems aren't built yet, must stay []")
+    return problems
+
+
+def _toggle_off(feature: str) -> Check:
+    def check(key: str, value: Any, _: Project) -> list[str]:
+        if not isinstance(value, bool):
+            return [f"{key}: must be true or false, found {_kind(value)}"]
+        if value:
+            return [f"{key}: {feature} isn't built yet; it must stay false"]
+        return []
+    return check
+
+
+def _per_model_empty(feature: str) -> Check:
+    def check(key: str, value: Any, _: Project) -> list[str]:
+        if not isinstance(value, dict):
+            return [f"{key}: must be a map of model name to true or false, found {_kind(value)}"]
+        if value:
+            return [f"{key}: {feature} isn't built yet; per-model settings must stay {{}}"]
+        return []
+    return check
+
+
+def _naming(key: str, value: Any, _: Project) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of object type to regular expression, found {_kind(value)}"]
+    problems = []
+    for kind, pattern in value.items():
+        if not isinstance(kind, str) or not isinstance(pattern, str):
+            problems.append(f"{key}.{kind}: must be a regular expression as text, found {_kind(pattern)}")
+            continue
+        try:
+            re.compile(pattern)
+        except re.error as e:
+            problems.append(f"{key}.{kind}: not a valid regular expression ({e})")
+    return problems
+
+
+def _optional_text(key: str, value: Any, _: Project) -> list[str]:
+    if value is None or (isinstance(value, str) and value.strip()):
+        return []
+    return [f"{key}: must be null or a name, found {_kind(value)}"]
+
+
+def _catalog_statuses(key: str, value: Any, _: Project) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of Countersign status to catalog status name, found {_kind(value)}"]
+    problems = []
+    for status, name in value.items():
+        if status not in STATUSES:
+            problems.append(f'{key}: unknown Countersign status "{status}"; choose from {", ".join(STATUSES)}')
+        if not isinstance(name, str) or not name.strip():
+            problems.append(f"{key}.{status}: must be a catalog status name, found {_kind(name)}")
+    return problems
+
+
+def _attribute_map(key: str, value: Any, _: Project) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of catalog field to required or optional, found {_kind(value)}"]
+    return [f"{key}.{field}: must be required or optional, found {_kind(rule)}"
+            for field, rule in value.items() if rule not in ATTRIBUTE_RULES]
+
+
+def _days(key: str, value: Any, _: Project) -> list[str]:
+    if _is_int(value) and value >= 1:
+        return []
+    return [f"{key}: must be a whole number of at least 1, found {_kind(value)}"]
+
+
+RECORDED = "recorded only"
+
+
+def _per_model_toggle(feature: str) -> dict:
+    return {"default": Leaf(_toggle_off(feature), "not built: must stay false"),
+            "per_model": Leaf(_per_model_empty(feature), "not built: must stay {}")}
+
+
+SHAPE: dict = {
+    "settings_version": Leaf(_version, "the shape of this file"),
+    "files": {
+        "signers": Leaf(_file(lambda p: p.signers), "fixed path for now"),
+        "ai_policy": Leaf(_file(lambda p: p.ai_policy), "fixed path for now"),
+        "rubric": Leaf(_file(lambda p: p.rubric), "fixed path for now"),
+    },
+    "adapters": {
+        "identity": Leaf(_adapter("identity"), "built; read from step 4"),
+        "ledger_store": Leaf(_adapter("ledger_store"), "built; read from step 5"),
+        "ai_providers": Leaf(_ai_providers, "built; enforced from step 7"),
+        "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
+        "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
+        "source_systems": Leaf(_source_systems, "not built: must stay []"),
+    },
+    "toggles": {
+        "separation_of_duties": _per_model_toggle("separation of duties"),
+        "product_owner_sign_and_approve": _per_model_toggle("Product Owner sign and approve"),
+        "emergency_admin_signing": Leaf(_toggle_off("emergency admin signing"), "not built: must stay false"),
+        "built_in_catalog": Leaf(_toggle_off("the built-in catalog"), "not built: must stay false"),
+        "governed_renames": _per_model_toggle("governed renames"),
+        "publish_owner_roles": Leaf(_toggle_off("publishing owner roles"), "not built: must stay false"),
+        "role_names_to_ai": Leaf(_toggle_off("sending role names to AI"), "not built: must stay false"),
+    },
+    "conventions": {
+        "naming": Leaf(_naming, RECORDED),
+        "metric_table": {
+            "name": Leaf(_optional_text, RECORDED),
+            "id_column": Leaf(_optional_text, RECORDED),
+        },
+        "catalog_statuses": Leaf(_catalog_statuses, RECORDED),
+        "catalog_attribute_map": Leaf(_attribute_map, RECORDED),
+    },
+    "retention": {
+        "backup_days": Leaf(_days, RECORDED),
+    },
+    "notices": {
+        "naming_notice_every_days": Leaf(_days, RECORDED),
+        "admin_alert_after": Leaf(_days, RECORDED),
+    },
+}
+
+
+# ---------------------------------------------------------------- walking the file against the shape
+
+def _walk(shape: dict, value: Any, prefix: str, project: Project) -> list[str]:
+    where = prefix or "the file"
+    if not isinstance(value, dict):
+        return [f"{where}: must be a map of settings, found {_kind(value)}"]
+    problems = []
+    for key in value:
+        if key not in shape:
+            path = f"{prefix}.{key}" if prefix else str(key)
+            close = difflib.get_close_matches(str(key), list(shape), n=1)
+            hint = f" (did you mean {close[0]}?)" if close else ""
+            problems.append(f"{path}: unknown key{hint}")
+    for key, rule in shape.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if key not in value:
+            problems.append(f"{path}: missing")
+        elif isinstance(rule, Leaf):
+            problems += rule.check(path, value[key], project)
+        else:
+            problems += _walk(rule, value[key], path, project)
+    return problems
+
+
+def settings_problems(path: Path, project: Project) -> list[str]:
+    """Every problem in one settings file. An empty list means it is valid and complete."""
+    try:
+        data, duplicates = _read(path)
+    except yaml.YAMLError as e:
+        return [f"not valid YAML: {e}"]
+    return duplicates + _walk(SHAPE, data, "", project)
+
+
+def load_settings(project: Project | None = None) -> Settings:
+    project = project or Project()
+    where = project.rel(project.settings)
+    if not project.settings.exists():
+        raise MissingSettings(where, project.rel(project.settings_template))
+    problems = settings_problems(project.settings, project)
+    if problems:
+        raise SettingsError(where, problems)
+    data, _ = _read(project.settings)
+    return Settings(project.settings, data)
+
+
+def _leaves(shape: dict, prefix: str = ""):
+    for key, rule in shape.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if isinstance(rule, Leaf):
+            yield path, rule
+        else:
+            yield from _leaves(rule, path)
+
+
+def keys() -> list[str]:
+    """Every setting's full name, in file order."""
+    return [path for path, _ in _leaves(SHAPE)]
+
+
+def describe(settings: Settings) -> list[tuple[str, Any, str]]:
+    """(setting, value, what it does today) for every setting, in file order."""
+    return [(path, settings.get(path), leaf.note) for path, leaf in _leaves(SHAPE)]

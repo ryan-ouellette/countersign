@@ -22,7 +22,7 @@ a function in `scripts/countersign_core/`, the same core the CLI (`scripts/sign.
 | H | One-time backfill of snapshots for the 46 imported entries, writing a file only when the current definition hashes to the entry's existing fingerprint (section 4). |
 | I | **Allowed signers.** Each organization picks which roles may sign in Countersign, from Business Analyst, Business Owner and Product Owner. `governance/signers.yml` gets `allowed_roles`, and each signer gets a `role` and an `admin` flag. Sign and revoke refuse anyone whose role isn't allowed. The owner rule still applies on top. The Review and Status screens show the role (section 3a). |
 | J | **Two approvals.** An allowed signer signs in Countersign (V3), then the approver accepts in Collibra (V1). Countersign never marks anything certified or approved in Collibra: the future connector ships metadata and the signature, and reads back the approval status (section 3a). |
-| K | **Separation of duties** (the Countersign signer can't also be the Collibra approver): on by default. Only an admin can switch it, with an organization default and per-model overrides, and each change is a signed ledger entry. Enforcing it needs the Collibra connector, so it is planned here but not built yet (section 3a). |
+| K | **Separation of duties** (the Countersign signer can't also be the Collibra approver): off by default (changed 2026-11-29, enterprise plan decision N12; recorded as `toggles.separation_of_duties` in `governance/organization.yml`). Only an admin can switch it, with an organization default and per-model overrides, and each change is a signed ledger entry. Enforcing it needs the Collibra connector, so it is planned here but not built yet (section 3a). |
 | L | **Ledger format.** L1, approved 2026-11-26: an optional `signer_role` field on new sign and revoke entries. L2, still a proposal: a new `policy` entry for separation-of-duties settings, decided when the Collibra connector is planned. Neither changes `REQUIRED_FIELDS` or any existing line, so the 46 existing entries and the chain stay valid (section 3a). |
 | M | **The AI never signs.** `signers.yml` lists people only, and no MCP tool, gateway call or agent can reach signing, revoking or policy changes. Safety checks enforce it (section 7). |
 
@@ -164,7 +164,8 @@ Collibra approval" or "approved in Collibra". Collibra stays the source of truth
 
 The rule: the person who signed an item in Countersign can't also be its approver in Collibra.
 
-- **On by default.** With no policy entries in the ledger, it is on for every model.
+- **Off by default** (changed 2026-11-29, enterprise plan decision N12). With no policy entries in the ledger,
+  it is off for every model.
 - **Who can change it:** only a signer with `admin: true`, through a `sign.py policy` command (and later
   an admin-only control in the app). Each change is a signed ledger entry (proposal L2 below).
 - **Scope:** an organization default, plus per-model overrides. A per-model override applies to the model
@@ -341,7 +342,7 @@ seed upstream of it, the seed's columns, its rows, and its seed config. The conf
      in `allowed_roles`, or when `allowed_roles` is missing; allowed when the role is listed. The owner
      rule still applies. Changing a role changes no fingerprint and no ledger status.
    - L1: new entries carry `signer_role`; the 46 existing entries still verify
-   - (with the Collibra connector) separation of duties: on with no policy entries; a non-admin can't
+   - (with the Collibra connector) separation of duties: off with no policy entries; a non-admin can't
      change it; a per-model override beats the default; removing it restores the default
    - `sign_reviewed` refuses when a fingerprint changed after display
    - after decisions C and G: exactly the 9 listed items show as edited, and the rubric version stays 1

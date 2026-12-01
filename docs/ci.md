@@ -12,6 +12,7 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Install | `python -m pip install -r requirements.txt` | Every direct dependency is pinned |
 | Manifest | `dbt parse` (in `fec_semantic`) | Needs the project files only. `FEC_DUCKDB_PATH` points at a path in the runner's temp folder that doesn't exist yet |
 | Semantic layer | `mf validate-configs --skip-dw` | Skips the checks that query the database |
+| Settings | `python scripts/check_settings.py` | Reads `governance/organization.yml` and its starter template only |
 | Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
 | Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |

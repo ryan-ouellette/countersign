@@ -1,7 +1,7 @@
 # Plan: enterprise foundations (roadmap step 2, "foundations first")
 
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
-(see "Step 1 as built" below). Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
+(see "Step 1 as built" below). Step 2a built 2026-11-30; 2b next, in its own session. Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
 any change.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
@@ -406,12 +406,28 @@ request). They touch different files and can be built in either order.
   (copy the file into temp projects), `tests/test_settings.py` (new), and `CLAUDE.md` plus
   `docs/plans/review_app.md` decision K (separation of duties off by default, decision N12).
 - Nothing reads the settings yet except the check. `allowed_roles` and the sensitivity keys appear in the
-  file only when steps 4 and 8 move them.
-- **Tests (+12):** demo file and starter template load; missing file names the template; missing key; unknown
-  key; wrong type; unknown adapter; not-built toggle off its default; `built_in_catalog` rule; naming
-  patterns must compile; retention must be a positive whole number; demo and template have the same keys.
-- **Safety checks (+2):** the settings file is valid and complete; the starter template is valid, sets typed
-  text to internal and turns on no unbuilt feature.
+  file only when steps 4 and 8 move them. Role validation comes with `signing.allowed_roles` in step 4.
+- **The rule for values:** toggles and adapters claim behaviour, so they must hold their default or a built
+  value (a known but unbuilt adapter such as `power_bi` is refused as "not built yet"). Recorded-only values
+  (conventions, retention, notices) may be changed, are validated, and `check_settings.py` labels them
+  "recorded only". Duplicate keys are refused. Every problem is listed in one run.
+- **Tests (+15):** demo file loads with the planned values; starter template loads; demo and template have the
+  same keys; missing file names the template; missing key; unknown key (with a suggestion); duplicate key;
+  wrong type; unknown adapter; known but unbuilt adapter; not-built toggle off its default (plain and
+  per model); naming patterns must compile; retention and notices must be whole numbers of at least 1; every
+  problem listed at once; `check_settings.py` labels and exit code. The `built_in_catalog` rule is written
+  when that toggle is built: until then it can't be true, so the rule could never trigger.
+- **Safety checks (+2):** the settings file is valid and complete, and its AI provider names match the
+  gateway's; the starter template is valid, allows no AI provider and turns on no unbuilt feature (the
+  "typed text is internal" part joins in step 8, when the key exists).
+- **Step 2a as built (2026-11-30):**
+  - 28 settings. `files.*` must also name the path Countersign actually reads ("other paths aren't supported
+    yet"), so the file can't point somewhere nothing looks.
+  - `check_settings.py` checks both the demo file and the starter template, and labels each setting
+    "built; read from step N", "not built: must stay ..." or "recorded only".
+  - `tests/support.py` also copies `ai_policy.yml` into temporary projects, so the copied settings file is
+    valid there.
+  - 15 tests and 2 safety checks, as planned: 189 tests, 33 of 33 safety checks, rubric 8 of 8, 46 signed.
 
 #### 2b. Commit identity guard
 
@@ -450,15 +466,25 @@ checked" result doesn't apply to it, because it does check the CI substitute.)
 - A shallow clone fails with "history is incomplete (shallow clone); fetch the full history", rather than
   passing on part of it.
 - Output names the commit ID and which field is wrong (author email, committer email), never the value.
-- **Which list a commit is checked against.** A commit passes if each of its two emails is listed either in
-  `signers.yml` as it is now, or in `signers.yml` as it was in that commit's parent (any parent, for a merge).
+- **Which list a commit is checked against (changed 2026-11-30, the owner's fix).** Each commit is checked only
+  against `signers.yml` as it was in its parent commit (any parent, for a merge). Today's list is used only
+  when no parent has a `signers.yml`, for example the root commit. Today's list is never added on top, because
+  then a commit that adds its own email to `signers.yml` would approve itself.
   - Removing a signer never makes their old commits fail: those commits still match the list in their own
     parent.
-  - A commit can't make itself allowed by adding its own email to `signers.yml`: the parent's list is the one
-    from before that commit, so only someone already listed can add a new signer.
-  - A root commit, or one whose parent has no `signers.yml`, is checked against today's list only. All 19
-    commits so far use the one listed address, so they pass.
-  - The old lists are read with `git show <parent>:governance/signers.yml`, which writes nothing.
+  - A commit can't make itself allowed by adding its own email to `signers.yml`, even when it is the newest
+    commit (`HEAD`): the parent's list is the one from before that commit, so only someone already listed can
+    add a new signer.
+  - The would-commit check (layer 1) uses `HEAD`'s `signers.yml`, which is the next commit's parent list, so
+    the two layers agree.
+  - All 21 commits so far use the one listed address, so they pass.
+  - The old lists are read with `git show <parent>:governance/signers.yml`, which writes nothing, and cached
+    by file ID.
+- **Which commits (additions approved 2026-11-30):** `--history` checks everything reachable from `HEAD`, or
+  from each `--rev <sha>` given. On `pull_request` runs the workflow passes
+  `${{ github.event.pull_request.head.sha || github.sha }}`, so GitHub's synthetic merge commit (committer:
+  GitHub) is never checked; it never lands, and its first parent is already checked. The tagger email of
+  every annotated tag is checked too. Emails are read raw (`%ae`, `%ce`), so a `.mailmap` can't disguise one.
 
 **Layer 3 details.**
 - `setup.ps1` gets one new step, "Set this repo's commit identity from governance/signers.yml". It runs
@@ -466,16 +492,19 @@ checked" result doesn't apply to it, because it does check the CI substitute.)
 - With exactly one signer listed, it uses that signer. With several, `setup.ps1 -Signer <signer ID>` picks
   one, and it stops with the list of signer IDs if none is given. It never guesses.
 - It writes only the repo's own `.git/config` (`git config --local`), never the global config. It prints what
-  it set, and the old repo-level values if they were different.
+  it set. If the old repo-level email was different it says "replaced a different repo-level user.email",
+  without printing the old value, which might be the wrong address (answer 4, 2026-11-30).
 - It's safe to run again.
 - It also sets `core.hooksPath` to `.githooks`, which turns on the pre-push hook (layer 4).
 
 **Pre-push hook details (layer 4).**
 - `.githooks/pre-push` is a short shell script. Git for Windows runs hooks with its own bash, and Linux and
   macOS run them natively.
-- It finds the project's Python (`.venv/Scripts/python.exe` on Windows, `.venv/bin/python` elsewhere) and
-  runs `scripts/check_commit_identity.py --history`. A failure stops the push, with the same message as
-  layer 2 (the commit and the field, never the address).
+- It finds the project's Python (`.venv/Scripts/python.exe` on Windows, `.venv/bin/python` elsewhere, from
+  `git rev-parse --show-toplevel`; no environment variable can point it elsewhere). It reads the refs git
+  hands it on standard input and runs `scripts/check_commit_identity.py --history --rev <sha>` for each local
+  commit being pushed, so a branch that isn't checked out is covered too. A failure stops the push, with the
+  same message as layer 2 (the commit and the field, never the address).
 - If no virtual environment is found, it stops the push and says to run `setup.ps1`, rather than letting the
   push through unchecked.
 - It is tracked in git with the executable bit set (`git update-index --chmod=+x`), so every clone has it.
@@ -493,10 +522,11 @@ checked" result doesn't apply to it, because it does check the CI substitute.)
   home is a small tracked file, `governance/commit_identities.yml`, listing allowed commit names and emails
   and nothing else, read by the same guard. That will be decided when single sign-on is built, and it must
   be in place before `signers.yml` goes.
-- **The history rule never changes:** a commit passes if its emails are in today's allow-list or in the list
-  in its parent. When the source moves, the guard reads the parent's list from whichever file that parent
-  had (`signers.yml` for older commits, the new file for later ones). So retiring `signers.yml`, removing a
-  signer, or moving the list never makes an old commit fail. A test proves the removal case (test 13).
+- **The history rule never changes:** a commit passes if its emails are in the list in its parent (today's
+  list only when no parent has one). When the source moves, the guard reads the parent's list from whichever
+  file that parent had (`signers.yml` for older commits, the new file for later ones). So retiring
+  `signers.yml`, removing a signer, or moving the list never makes an old commit fail. A test proves the
+  removal case (test 13).
 
 **Files (2b):**
 - `scripts/countersign_core/commit_identity.py` (new): allow-list from `signers.yml`, the would-commit
@@ -514,8 +544,11 @@ checked" result doesn't apply to it, because it does check the CI substitute.)
 
 No new dependency. The one hook is tracked and installed by `setup.ps1` on every clone.
 
-**Tests (+13, `tests/test_commit_identity.py`).** Each test uses its own temporary git repository and a
-temporary `signers.yml`, with identities generated at run time:
+**Tests (+18, `tests/test_commit_identity.py`).** Each test uses its own temporary git repository and a
+temporary `signers.yml`, with identities generated at run time from random values under the reserved
+`.invalid` domain. Git runs with `GIT_CONFIG_GLOBAL` pointing at a temporary file, `GIT_CONFIG_NOSYSTEM=1`
+and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables cleared, so the owner's global config is never read or
+written. Every failing test also checks that the generated address is not in the output.
 1. The allow-list is exactly the names and emails in `signers.yml`.
 2. A would-commit identity matching a listed signer passes.
 3. An email that isn't listed fails.
@@ -532,6 +565,13 @@ temporary `signers.yml`, with identities generated at run time:
     when every commit is.
 13. Removing a signer from `signers.yml` doesn't fail their earlier commits, while a new commit by them fails.
     A commit that adds its own author to `signers.yml` still fails.
+14. A commit that adds its own author to `signers.yml` fails when it is `HEAD` (today's list is not used for
+    it, because its parent has a `signers.yml`).
+15. `--rev` checks the given commit's history instead of `HEAD` (the pull request case).
+16. An annotated tag whose tagger email isn't listed fails.
+17. The pre-push hook checks a pushed branch that isn't checked out.
+18. The pre-push hook stops the push when no `.venv` is found. (Tests 12 and 17 link `.venv` to the real one
+    with a directory junction on Windows, and write a small `.venv/bin/python` wrapper on Linux.)
 
 **Safety checks (+2):**
 1. "This repo commits only as a listed signer" (layer 1). On the owner's machine: the would-commit author and
@@ -552,10 +592,24 @@ email". GitHub then refuses a push containing a private address, even one made w
 it is public.
 
 #### Step 2 totals
-- **Tests:** +25 (12 settings, 13 commit identity).
+- **Tests:** +33 (15 settings, 18 commit identity).
 - **Safety checks:** +4.
-- **After:** 199 tests, 35 safety checks, rubric 8 of 8. The step 1 baseline was 174 tests and 31 safety
+- **After:** 207 tests, 35 safety checks, rubric 8 of 8. The step 1 baseline was 174 tests and 31 safety
   checks, as built.
+- **Built in two sessions:** 2a first, then 2b, each committed on its own after the pipeline passes.
+
+**The owner's answers to the step 2 plan (2026-11-30):**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Run `--configure` on the owner's repo during the 2b build, so the pipeline can pass before committing? | **Yes** |
+| 2 | The three additions: `--rev` for pull requests, the hook checking each pushed ref, tagger emails | **Yes, all three** |
+| 3 | Role validation now or with `signing.allowed_roles`? | **Step 4**, when the key arrives |
+| 4 | Print the old repo-level email when configure replaces it? | **No**, say only that a different one was replaced |
+| 5 | `Co-Authored-By` trailers in commit messages | **Keep them.** The guard checks author, committer and tagger only |
+| | Allow-list rule (the owner's fix) | Each commit is checked only against its parent's `signers.yml`; today's list only when no parent has one. Test 14 added |
+
+GitHub's "Keep my email addresses private" and "Block command line pushes that expose my email" are already on.
 
 **The owner's answers (2b, 2026-11-29):**
 
@@ -673,7 +727,8 @@ Steps 4 and 6 stop for the owner before any change. No step changes what the own
 | First CI run on Linux | Windows-only assumptions in tests (paths, times, line endings) | `.gitattributes` already forces LF; fix what the first run shows, in step 1 |
 | A commit with the wrong email (for example, a fresh clone using a different global email) | A private address becomes public in the history | `setup.ps1` sets the repo identity; the would-commit safety check runs before every commit; every commit is checked locally and in CI; GitHub's "block command line pushes that expose my email"; the pre-push hook (step 2b, layer 4) |
 | A web merge on github.com | GitHub becomes the committer and the history check fails | The owner merges and edits locally only (step 2b, answer 2) |
-| A signer is removed, or `signers.yml` is retired for single sign-on | Old commits would fail the history check | Each commit is checked against today's list or the list in its parent, read from whichever file that parent had; test 13 proves the removal case (step 2b) |
+| A signer is removed, or `signers.yml` is retired for single sign-on | Old commits would fail the history check | Each commit is checked against the list in its parent (today's only when no parent has one), read from whichever file that parent had; test 13 proves the removal case (step 2b) |
+| A commit adds its own email to `signers.yml` | It would approve itself | Only the parent's list counts, never today's on top; tests 13 and 14 (step 2b) |
 | A guard failure message repeats the wrong address in a public CI log | The address leaks a second time | Messages name the commit and the field, never the value; a test checks it |
 | `dbt parse` needs a database file | CI fails at the manifest step | Point `FEC_DUCKDB_PATH` at an empty temp file; confirmed in step 1 |
 | A future SSO adapter | Needs new identity fields in entries | Called out now as a later ledger format change for the owner to approve |

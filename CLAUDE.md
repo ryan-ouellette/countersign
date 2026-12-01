@@ -28,8 +28,8 @@ only signed metadata counts. This repo is the reference implementation on public
   Analyst, Business Owner, Product Owner) in `signers.yml`; each signer has a role and an admin flag.
 - **Two approvals.** An allowed signer signs in Countersign (V3), then the approver accepts in Collibra
   (V1). Countersign never marks anything certified or approved in Collibra.
-- **Separation of duties** (the Countersign signer can't also be the Collibra approver) is on by default.
-  Only an admin can switch it (organization default and per-model overrides), and each change is a signed
+- **Separation of duties** (the Countersign signer can't also be the Collibra approver) is off by default
+  (decision N12 in `docs/plans/enterprise.md`). Only an admin can switch it (organization default and per-model overrides), and each change is a signed
   ledger entry. Planned; it needs the Collibra connector, so don't build it yet.
 - **Ledger format changes need the owner's OK first**, and the existing entries must stay valid.
 - **CI uses no secrets and never calls a model.** The workflow has a read-only token, runs the gateway offline
@@ -73,6 +73,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 |---|---|
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
+| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Nothing reads it yet except the check (`allowed_roles` moves here in step 4, the sensitivity keys in step 8). New organizations copy `governance/templates/organization.yml` |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts, and the read-only inbox and review used by the review app |
 | `governance/signed/` | Signed-definition snapshots, one file per fingerprint; written when signing |

@@ -59,6 +59,9 @@ jobs:
           FEC_DUCKDB_PATH: ${{ runner.temp }}/ci.duckdb
         run: mf validate-configs --skip-dw
 
+      - name: Organization settings (every key present and valid)
+        run: python scripts/check_settings.py
+
       - name: Governance check (rubric as code)
         run: python scripts/check_governance.py
 

@@ -89,8 +89,11 @@ class TempProject(unittest.TestCase):
             shutil.copytree(dbt / part, root / "fec_semantic" / part)
         shutil.copy2(dbt / "dbt_project.yml", root / "fec_semantic" / "dbt_project.yml")
         (root / "governance").mkdir()
-        for name in ("rubric.yml", "signers.yml"):
+        for name in ("rubric.yml", "signers.yml", "ai_policy.yml", "organization.yml"):
             shutil.copy2(ROOT / "governance" / name, root / "governance" / name)
+        (root / "governance" / "templates").mkdir()
+        shutil.copy2(ROOT / "governance" / "templates" / "organization.yml",
+                     root / "governance" / "templates" / "organization.yml")
         if (ROOT / "profiles").exists():
             shutil.copytree(ROOT / "profiles", root / "profiles")
         self.project = Project(root)
