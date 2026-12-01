@@ -45,6 +45,9 @@ only signed metadata counts. This repo is the reference implementation on public
   to Power BI models are metadata only: never data, never measure logic. Collibra is the source of truth.
 - Ask before adding dependencies, and pin every version in `requirements.txt`.
 - Commit or push only when the owner asks.
+- **No Claude attribution.** Commit messages and pull requests carry no `Co-Authored-By` trailer, no
+  "Generated with Claude Code" line and no session link. `.claude/settings.json` turns these off
+  (`attribution.commit` and `attribution.pr` empty, `attribution.sessionUrl` false); keep it that way.
 - **Never discard, reset or overwrite uncommitted changes** (`git checkout`, `git restore`, `git reset`,
   `git stash`, `git clean`, or anything else that throws away work in the working tree or index) without
   asking the owner first.
