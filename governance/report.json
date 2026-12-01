@@ -1,6 +1,16 @@
 {
-  "checked_at": "2026-11-27T23:50:21",
+  "checked_at": "2026-12-01T00:08:33",
   "signatures_from": "governance/signoffs.jsonl",
+  "access": {
+    "project files": "available",
+    "dbt manifest": "available",
+    "dbt build results": "available"
+  },
+  "rubric_counts": {
+    "passed": 8,
+    "failed": 0,
+    "not checked": 0
+  },
   "old_signature_fields": [],
   "models": [
     {
@@ -12,8 +22,10 @@
       "drafted_by": "claude",
       "dimensions": 9,
       "entities": 1,
+      "rubric_status": "passed",
       "passes_rubric": true,
-      "problems": []
+      "problems": [],
+      "not_checked": []
     },
     {
       "model": "dim_committees",
@@ -24,8 +36,10 @@
       "drafted_by": "claude",
       "dimensions": 9,
       "entities": 1,
+      "rubric_status": "passed",
       "passes_rubric": true,
-      "problems": []
+      "problems": [],
+      "not_checked": []
     },
     {
       "model": "fct_independent_expenditures",
@@ -36,8 +50,10 @@
       "drafted_by": "claude",
       "dimensions": 8,
       "entities": 3,
+      "rubric_status": "passed",
       "passes_rubric": true,
-      "problems": []
+      "problems": [],
+      "not_checked": []
     }
   ],
   "metrics": [
@@ -52,8 +68,10 @@
       ],
       "filters_on": [],
       "input_metrics": [],
+      "rubric_status": "passed",
       "passes_rubric": true,
       "problems": [],
+      "not_checked": [],
       "usable_by_ai": true,
       "waiting_on_models": [],
       "waiting_on_items": []
@@ -69,8 +87,10 @@
       ],
       "filters_on": [],
       "input_metrics": [],
+      "rubric_status": "passed",
       "passes_rubric": true,
       "problems": [],
+      "not_checked": [],
       "usable_by_ai": true,
       "waiting_on_models": [],
       "waiting_on_items": []
@@ -89,8 +109,10 @@
         "metric:independent_expenditures_opposing",
         "metric:total_independent_expenditures"
       ],
+      "rubric_status": "passed",
       "passes_rubric": true,
       "problems": [],
+      "not_checked": [],
       "usable_by_ai": true,
       "waiting_on_models": [],
       "waiting_on_items": []
@@ -110,8 +132,10 @@
         "entity:dim_committees.committee"
       ],
       "input_metrics": [],
+      "rubric_status": "passed",
       "passes_rubric": true,
       "problems": [],
+      "not_checked": [],
       "usable_by_ai": true,
       "waiting_on_models": [],
       "waiting_on_items": []
@@ -127,8 +151,10 @@
       ],
       "filters_on": [],
       "input_metrics": [],
+      "rubric_status": "passed",
       "passes_rubric": true,
       "problems": [],
+      "not_checked": [],
       "usable_by_ai": true,
       "waiting_on_models": [],
       "waiting_on_items": []

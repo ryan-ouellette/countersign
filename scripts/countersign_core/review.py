@@ -23,7 +23,7 @@ from .fingerprint import _normalize
 from .items import load_items
 from .project import Project
 from .rubric import load_rubric, rules_problems
-from .signing import item_statuses
+from .signing import item_readiness, item_statuses, sign_context
 
 NOT_STORED = "signed definition not stored"
 
@@ -121,6 +121,7 @@ class ItemReview:
     history: list[dict]                  # ledger entries, oldest first, with the role shown
     displayed: dict[str, str] = field(default_factory=dict)   # what a Sign would cover: item ID -> fingerprint
     problems: list[str] = field(default_factory=list)         # e.g. no dbt build yet
+    not_checked: list[str] = field(default_factory=list)      # sign-off checks that couldn't run (they block signing)
 
 
 def _history(entries: list[dict]) -> list[dict]:
@@ -163,8 +164,11 @@ def review_item(project: Project | None, item_id: str) -> ItemReview:
     displayed.update({c: statuses[c].item.fingerprint for c in item.children
                       if c in statuses and statuses[c].status != ledger.SIGNED})
 
+    not_checked = item_readiness(item, sign_context(project, items)).not_checked
+
     return ItemReview(item_id, item.kind, status.status, item.owner, current, signed, note, changes, rubric, tests,
-                      test_problems, stale, parts, _history(_entries_for(project, item_id)), displayed, problems)
+                      test_problems, stale, parts, _history(_entries_for(project, item_id)), displayed, problems,
+                      not_checked)
 
 
 # ---------------------------------------------------------------- a draft

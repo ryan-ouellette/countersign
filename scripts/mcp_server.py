@@ -125,7 +125,11 @@ def _metric_status(name: str, status: dict) -> str:
     s = status.get(name)
     if not s:
         return "not in the governance report yet (not usable for answers)"
-    if s.get("usable_by_ai"):
+    # "Not checked" means a governance rule couldn't run; it never counts as passing, whatever else is set.
+    if s.get("not_checked") or s.get("rubric_status") == "not checked":
+        reasons = s.get("not_checked") or ["a governance check couldn't run"]
+        return f"not checked ({reasons[0]}); not usable for answers"
+    if s.get("usable_by_ai") is True and s.get("rubric_status", "passed") == "passed":
         return "certified and usable for answers"
     if s.get("waiting_on_models"):
         return "not usable yet: waiting on certification of " + ", ".join(s["waiting_on_models"])

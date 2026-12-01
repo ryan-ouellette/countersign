@@ -118,8 +118,9 @@ class WithEverythingSigned(TempProject):
         self.assertIn(f"metric:{name}", self.kinds()[UNSIGNED])
         plan = plan_sign(self.project, [f"metric:{name}"], SIGNER, identity=IDENTITY)
         self.assertFalse(plan.ok)
-        problems = plan.problems + [p for c in plan.checks for p in c.problems]
-        self.assertTrue(any("run dbt build" in p for p in problems), problems)
+        problems = plan.problems + [p for c in plan.checks for p in c.problems + c.not_checked]
+        self.assertTrue(any("run dbt" in p for p in problems), problems)
+        self.assertTrue(plan.checks[0].not_checked, "a metric the manifest doesn't have yet is not checked")
 
     # ---- Review: a governed item ----
     def test_review_of_an_edited_item_shows_the_diff_from_its_snapshot(self):

@@ -1,6 +1,8 @@
 """Rubric as code: checks objects in the dbt manifest against governance/rubric.yml.
 
-Shared by scripts/check_governance.py (the full report) and signing.py (the check at sign-off).
+Shared by scripts/check_governance.py (the full report) and signing.py (the check at sign-off). Every
+rubric line runs through countersign_core.rules: each check type declares the access it needs (all of
+today's need the dbt manifest), so without that access the result is "not checked", never "passed".
 """
 
 from __future__ import annotations
@@ -10,8 +12,11 @@ import re
 
 import yaml
 
+from . import rules
+from .dbt_state import changed_since
 from .fingerprint import fingerprint
 from .project import Project
+from .rules import Access, AccessReport, Result
 
 DIMENSION_REF = re.compile(r"""(?:Dimension|TimeDimension|Entity)\(\s*['"]([a-z0-9_]+?)__""")
 
@@ -109,12 +114,68 @@ def governed_objects(manifest: dict):
         yield f"metric:{metric['name']}", "metrics", metric, None
 
 
-def rules_problems(manifest: dict, rubric: dict) -> dict[str, list[str]]:
-    """Problems against the rubric's rules, per item ID. Signatures are not part of the rubric: they live
-    in the sign-off ledger."""
+# ---------------------------------------------------------------- the rubric through the rules runner
+
+# The access each rubric check type needs (rubric.yml itself is never edited for this, so its hash and
+# version stay the same). A check type not listed here gives "not checked", never a silent pass.
+_MANIFEST = frozenset({Access.MANIFEST})
+CHECK_ACCESS = {name: _MANIFEST for name in (
+    "required", "min_length", "allowed", "not_allowed", "min_items", "must_exist_in_project",
+    "must_be_dbt_model", "date_format", "required_when_present")}
+
+
+def rubric_rule(section_name: str, path: str, spec: dict) -> rules.Rule:
+    """One rubric line (a field path and its checks) as a rule. Its subject is (manifest object, ctx)."""
+    unknown = sorted(str(k) for k in spec if k not in CHECK_ACCESS)
+    needs = frozenset().union(*(CHECK_ACCESS[k] for k in spec if k in CHECK_ACCESS)) or _MANIFEST
+
+    def check(subject):
+        obj, ctx = subject
+        if unknown:
+            return rules.not_checked(f"{path}: the rubric check type {', '.join(unknown)} is unknown to this "
+                                     f"version of Countersign")
+        if not applies(spec, obj):
+            return rules.passed()
+        return check_rule(path, spec, get_field(obj, path), ctx)
+
+    return rules.Rule(f"rubric.{section_name}.{path}", needs, check)
+
+
+def object_result(section_name: str, rubric: dict, obj: dict, ctx: dict, access: AccessReport) -> Result:
+    """Every rubric rule of a section against one manifest object. No rules at all is not checked."""
+    section = rubric.get(section_name) or {}
+    specs = (section.get("rules") or {}) if isinstance(section, dict) else {}
+    if not specs:
+        return rules.not_checked(f"the rubric has no rules for {section_name}")
+    return rules.combine(rules.run(rubric_rule(section_name, path, spec if isinstance(spec, dict) else {}),
+                                   access, (obj, ctx))
+                         for path, spec in specs.items())
+
+
+def rubric_results(manifest: dict, rubric: dict, access: AccessReport, *, items: dict | None = None,
+                   project: Project | None = None, manifest_built_at: dt.datetime | None = None) -> dict[str, Result]:
+    """The rubric result per item ID. With items, project and the manifest's build time, an item whose files
+    changed after the manifest was made is not checked: the manifest describes an older version of it."""
     ctx = build_ctx(manifest)
-    return {item_id: apply(rubric.get(section, {}), obj, ctx)
-            for item_id, section, obj, _ in governed_objects(manifest)}
+    results = {}
+    for item_id, section, obj, _ in governed_objects(manifest):
+        item = (items or {}).get(item_id)
+        if item is not None and project is not None and manifest_built_at is not None:
+            stale = changed_since(item, manifest_built_at, project)
+            if stale:
+                results[item_id] = rules.not_checked(f"changed since the dbt manifest was made ({', '.join(stale)}): "
+                                                     f"run dbt parse inside fec_semantic")
+                continue
+        results[item_id] = object_result(section, rubric, obj, ctx, access)
+    return results
+
+
+def rules_problems(manifest: dict, rubric: dict) -> dict[str, list[str]]:
+    """Problems against the rubric's rules, per item ID, for a manifest the caller already has (anything
+    not checked is listed too, as 'not checked: ...'). Signatures are not part of the rubric: they live
+    in the sign-off ledger."""
+    access = AccessReport(frozenset({Access.PROJECT_FILES, Access.MANIFEST}))
+    return {item_id: r.reasons for item_id, r in rubric_results(manifest, rubric, access).items()}
 
 
 def filters_of(metric: dict) -> list[str]:

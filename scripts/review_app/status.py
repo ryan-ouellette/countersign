@@ -1,5 +1,8 @@
 """The Status screen: governance results, the ledger, the dbt build, signers and the AI safety checks.
 
+Every rubric and safety result is passed, failed or not checked; not checked is shown with its reason and
+never counted as passed.
+
 Read only. It lays out countersign_core.status.build_status() and has one control, Refresh, which just
 reads everything again. It never signs, rejects, applies, runs anything or changes a file; the safety
 check "the Status screen only reads" fails if it starts to.
@@ -9,7 +12,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from countersign_core import ledger
+from countersign_core import ledger, rules
 from countersign_core.status import build_status, generated_at
 
 
@@ -20,21 +23,26 @@ def _yes(value: bool) -> str:
 def _governance(status) -> None:
     st.subheader("Governance")
     if status.governance_problem:
-        st.warning(f"Governance can't be checked: {status.governance_problem}")
-        return
+        st.warning(f"Governance can't be checked: {status.governance_problem}. "
+                   "Every model and metric shows as not checked, which never counts as passing.")
+    counts = status.rubric_counts
     st.caption(f"{status.models_signed_and_passing} of {len(status.models)} models signed and passing the rubric; "
                f"{status.usable_metrics} of {len(status.metrics)} metrics usable by the AI")
+    st.caption(f"Rubric: {counts[rules.PASSED]} passed, {counts[rules.FAILED]} failed, "
+               f"{counts[rules.NOT_CHECKED]} not checked. Checks this machine can run: {status.access}")
     st.dataframe([{
-        "model": m["model"], "passes rubric": _yes(m["passes_rubric"]),
+        "model": m["model"], "rubric": m["rubric_status"],
         "signed": "signed" if m["certified"] else f"not signed ({m['ledger_status']})",
         "parts not signed": ", ".join(m["unsigned_parts"]) or "",
         "problems": "; ".join(m["problems"]),
+        "not checked because": "; ".join(m["not_checked"]),
     } for m in status.models], hide_index=True, width="stretch")
     st.dataframe([{
-        "metric": m["metric"], "passes rubric": _yes(m["passes_rubric"]),
+        "metric": m["metric"], "rubric": m["rubric_status"],
         "signed": "signed" if m["certified"] else f"not signed ({m['ledger_status']})",
         "usable by the AI": _yes(m["usable_by_ai"]),
         "waiting on": ", ".join(m["waiting_on_models"] + m["waiting_on_items"]),
+        "not checked because": "; ".join(m["not_checked"]),
     } for m in status.metrics], hide_index=True, width="stretch")
 
 
@@ -81,12 +89,15 @@ def _safety(status) -> None:
     if section.problem:
         st.warning(section.problem)
     else:
-        message = f"{section.passed} of {section.total} AI safety checks passed at {section.checked_at}"
-        (st.success if not section.failing else st.error)(message)
+        message = (f"{section.passed} of {section.total} AI safety checks passed at {section.checked_at} "
+                   f"({len(section.failing)} failed, {len(section.not_checked)} not checked)")
+        (st.success if not section.failing and not section.not_checked else st.error)(message)
         for name in section.failing:
             st.error(f"Failing: {name}")
+        for name in section.not_checked:
+            st.error(f"Not checked (never counts as passed): {name}")
         with st.expander("Every check"):
-            st.dataframe([{"group": c.get("group"), "check": c.get("check"), "passed": _yes(c.get("passed")),
+            st.dataframe([{"group": c.get("group"), "check": c.get("check"), "result": c.get("status"),
                            "detail": c.get("detail")} for c in section.checks],
                          hide_index=True, width="stretch")
     if section.exposure_markdown:

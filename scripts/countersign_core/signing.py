@@ -13,6 +13,8 @@ Checks at sign-off, per item:
     the item passes the rubric's rules (scripts/check_governance.py shows the same results)
     the item's dbt tests passed in the last dbt build, and its files have not changed since
     the ledger chain is intact
+Each check is a countersign_core.rules result. "Not checked" (no manifest, no real build results, files
+changed since the build) blocks signing exactly like "failed", and the plan says why and what to do.
 Signing a model also signs its dimensions and entities that are not already signed, as separate
 entries, so editing one of them later voids only that one.
 """
@@ -22,13 +24,14 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import ledger, snapshots
-from .dbt_state import DbtState, DbtStateError, load_state, stale_files, test_check
+from . import ledger, rules, snapshots
+from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import (GitIdentity, Signer, git_identity, identity_problems, role_problems,  # noqa: F401
                        signer_for, signer_role)
 from .items import Item, load_items, resolve
 from .project import Project
-from .rubric import load_rubric, rubric_hash, rubric_version, rules_problems
+from .rubric import load_rubric, rubric_hash, rubric_version, rubric_results
+from .rules import Access, Result
 
 
 # ---------------------------------------------------------------- status of every item
@@ -81,6 +84,11 @@ class ItemCheck:
     tests_passed: list[str] = field(default_factory=list)
     tests_warned: list[str] = field(default_factory=list)
     added_with: str | None = None       # set when a model's sign-off pulled this item in
+    not_checked: list[str] = field(default_factory=list)   # checks that couldn't run: they block too
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems and not self.not_checked
 
 
 @dataclass
@@ -99,47 +107,99 @@ class SignPlan:
 
     @property
     def ok(self) -> bool:
-        return bool(self.checks) and not self.problems and not any(c.problems for c in self.checks)
+        return bool(self.checks) and not self.problems and all(c.ok for c in self.checks)
+
+    @property
+    def not_checked_count(self) -> int:
+        return sum(1 for c in self.checks if c.not_checked)
 
 
 def _ledger_problems(project: Project) -> list[str]:
     return ledger.verify_chain(project.ledger) + ledger.verify_entries(project.ledger)
 
 
-def _context(project: Project, signer: str, identity: GitIdentity | None, role: str | None = None):
-    identity = identity or git_identity(project)
+# ---------------------------------------------------------------- readiness: the item checks at sign-off
+
+@dataclass
+class Readiness:
+    """The sign-off checks on one item, apart from who signs: the rubric (not for reviews) and its tests."""
+    item_id: str
+    rubric: Result | None                # None for filing reviews: the rubric doesn't cover them
+    tests: Result
+    tests_passed: list[str] = field(default_factory=list)
+    tests_warned: list[str] = field(default_factory=list)
+
+    @property
+    def result(self) -> Result:
+        return rules.combine([r for r in (self.rubric, self.tests) if r is not None])
+
+    @property
+    def problems(self) -> list[str]:
+        rubric = [f"rubric: {p}" for p in self.rubric.problems] if self.rubric is not None else []
+        return rubric + list(self.tests.problems)
+
+    @property
+    def not_checked(self) -> list[str]:
+        return list(self.result.not_checked)
+
+
+@dataclass
+class SignContext:
+    """What every item check in one run shares: the dbt access and the rubric results."""
+    project: Project
+    dbt: DbtAccess
+    rubric: dict
+    rubric_by_item: dict[str, Result]
+
+
+def sign_context(project: Project, items: dict[str, Item] | None = None) -> SignContext:
+    items = items if items is not None else load_items(project)
+    dbt = dbt_access(project)
     rubric = load_rubric(project)
+    by_item = (rubric_results(dbt.manifest, rubric, dbt.access, items=items, project=project,
+                              manifest_built_at=dbt.manifest_built_at)
+               if dbt.manifest is not None else {})
+    return SignContext(project, dbt, rubric, by_item)
+
+
+def item_readiness(item: Item, ctx: SignContext) -> Readiness:
+    rubric = None
+    if item.kind != "review":
+        rubric = ctx.rubric_by_item.get(item.id)
+        if rubric is None:
+            rubric = rules.not_checked(ctx.dbt.access.why_missing(Access.MANIFEST)
+                                       if not ctx.dbt.access.has(Access.MANIFEST)
+                                       else "not in the dbt manifest: run dbt parse inside fec_semantic")
+    tests, passed, warned = tests_result(item, ctx.dbt, ctx.project)
+    return Readiness(item.id, rubric, tests, passed, warned)
+
+
+def readiness(project: Project | None = None,
+              items: dict[str, Item] | None = None) -> tuple[SignContext, dict[str, Readiness]]:
+    """Every item's sign-off checks (rubric and tests), without a signer. Read only: sign.py status uses it."""
+    project = project or Project()
+    items = items if items is not None else load_items(project)
+    ctx = sign_context(project, items)
+    return ctx, {item_id: item_readiness(item, ctx) for item_id, item in items.items()}
+
+
+def _context(project: Project, signer: str, identity: GitIdentity | None, role: str | None = None,
+             items: dict[str, Item] | None = None):
+    identity = identity or git_identity(project)
     problems = identity_problems(project, signer, identity)
     problems += role_problems(project, signer, role)
     problems += [f"ledger: {p}" for p in _ledger_problems(project)]
-    state: DbtState | None = None
-    rubric_results: dict[str, list[str]] = {}
-    try:
-        state = load_state(project)
-        rubric_results = rules_problems(state.manifest, rubric)
-    except DbtStateError as e:
-        problems.append(str(e))
-    return identity, rubric, problems, state, rubric_results
+    return identity, problems, sign_context(project, items)
 
 
-def _check_item(check: ItemCheck, signer: str, project: Project, state: DbtState | None,
-                rubric_results: dict[str, list[str]]) -> None:
+def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
     item = check.item
     if item.owner and item.owner != signer:
         check.problems.append(f"the owner is {item.owner}; only the owner can sign it")
-    if state is None:
-        return
-    stale = stale_files(item, state, project)
-    if stale:
-        check.problems.append(f"changed since the last dbt build ({', '.join(stale)}); run dbt build first")
-    if item.kind != "review":
-        if item.id not in rubric_results:
-            check.problems.append("not found in the dbt manifest; run dbt build first")
-        else:
-            check.problems += [f"rubric: {p}" for p in rubric_results[item.id]]
-    passed, warned, test_problems = test_check(item, state)
-    check.tests_passed, check.tests_warned = passed, warned
-    check.problems += test_problems
+    ready = item_readiness(item, ctx)
+    check.tests_passed, check.tests_warned = ready.tests_passed, ready.tests_warned
+    check.problems += ready.problems
+    check.not_checked += ready.not_checked
 
 
 def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity: GitIdentity | None = None,
@@ -148,7 +208,8 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
     project = project or Project()
     items = load_items(project)
     statuses = item_statuses(project, items)
-    identity, rubric, problems, state, rubric_results = _context(project, signer, identity, role)
+    identity, problems, ctx = _context(project, signer, identity, role, items)
+    rubric = ctx.rubric
     signed_on = (today or dt.date.today()).isoformat()
 
     wanted: list[tuple[str, str | None]] = []
@@ -172,7 +233,7 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
             skipped.append(f"{item_id}: already signed")
             continue
         check = ItemCheck(items[item_id], status, signed_on, added_with=parent)
-        _check_item(check, signer, project, state, rubric_results)
+        _check_item(check, signer, ctx)
         checks.append(check)
 
     # A model that depends on filing reviews counts as signed only once every review is signed. Reviews
@@ -199,7 +260,8 @@ def _now() -> str:
 def commit(plan: SignPlan) -> list[dict]:
     """Write one ledger entry per item in the plan. Refuses unless every check passed."""
     if not plan.ok:
-        raise ledger.LedgerError("Not signed: the plan has problems. Fix them and plan again.")
+        raise ledger.LedgerError("Not signed: the plan has problems or checks that weren't run "
+                                 "(not checked blocks signing like a failure). Fix them and plan again.")
     problems = _ledger_problems(plan.project)
     if problems:
         raise ledger.LedgerError("The ledger has problems, so nothing was written: " + "; ".join(problems))
@@ -254,6 +316,7 @@ def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, 
         raise ledger.LedgerError("Not signed: changed while you were reviewing; reload. (" + ", ".join(changed) + ")")
     if not plan.ok:
         problems = plan.problems + [f"{c.item.id}: {p}" for c in plan.checks for p in c.problems]
+        problems += [f"{c.item.id}: not checked: {n}" for c in plan.checks for n in c.not_checked]
         raise ledger.LedgerError("Not signed: " + "; ".join(problems))
     return commit(plan)
 

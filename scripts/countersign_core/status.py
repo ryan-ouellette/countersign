@@ -5,7 +5,8 @@
 Sections, each of which carries a `problem` instead of failing when its source is missing:
     who         the signer this machine's git identity belongs to, with their role
     governance  the live governance evaluation (models and metrics, rubric, signed, usable by the AI);
-                computed fresh, so governance/report.json is not rewritten
+                computed fresh, so governance/report.json is not rewritten. Each rubric result is passed,
+                failed or not checked; without a dbt manifest every item is listed as not checked
     ledger      chain, entry problems, counts by status, snapshots, and how many entries record a role
     build       when dbt last built, and which files changed since
     signers     the allowed roles, and each signer with their role (no email addresses)
@@ -53,7 +54,8 @@ def _without_title(markdown: str) -> str:
     return "\n".join(lines).lstrip("\n")
 
 from . import ledger
-from .dbt_state import DbtStateError, load_state, stale_files
+from . import rules
+from .dbt_state import dbt_access, stale_files
 from .governance import evaluate
 from .identity import GitIdentity, allowed_roles, git_identity, load_signers, role_problems, signer_for
 from .items import load_items
@@ -112,7 +114,8 @@ class SafetySection:
     passed: int = 0
     total: int = 0
     failing: list[str] = field(default_factory=list)
-    checks: list[dict] = field(default_factory=list)       # group, check, passed, detail
+    not_checked: list[str] = field(default_factory=list)   # checks that couldn't run: never counted as passed
+    checks: list[dict] = field(default_factory=list)       # group, check, status, passed, detail
     exposure_markdown: str | None = None
     problem: str | None = None
 
@@ -122,12 +125,13 @@ class Status:
     who: Who
     models: list[dict]
     metrics: list[dict]
-    governance_problem: str | None
+    governance_problem: str | None       # why the rubric couldn't run at all (no trusted manifest), if so
     ledger: LedgerSection
     build: BuildSection
     allowed_roles: list[str]
     signers: list[SignerRow]
     safety: SafetySection
+    access: str = ""                     # what this run could read, in one line
 
     @property
     def usable_metrics(self) -> int:
@@ -135,7 +139,12 @@ class Status:
 
     @property
     def models_signed_and_passing(self) -> int:
-        return sum(1 for m in self.models if m.get("certified") and m.get("passes_rubric"))
+        return sum(1 for m in self.models if m.get("certified") and m.get("rubric_status") == rules.PASSED)
+
+    @property
+    def rubric_counts(self) -> dict[str, int]:
+        everything = self.models + self.metrics
+        return {s: sum(1 for r in everything if r.get("rubric_status") == s) for s in rules.STATUSES}
 
 
 def _who(project: Project, identity: GitIdentity | None) -> Who:
@@ -167,9 +176,14 @@ def _safety(project: Project) -> SafetySection:
         data = json.loads(report.read_text(encoding="utf-8"))
         section.checked_at = friendly_time(data.get("checked_at"))
         section.passed, section.total = int(data.get("passed", 0)), int(data.get("total", 0))
-        section.checks = [{**r, "detail": friendly_timestamps(str(r.get("detail") or ""))}
+        # Reports from before step 3 have no "status": passed true or false is all they say.
+        section.checks = [{**r, "status": r.get("status") or (rules.PASSED if r.get("passed") is True else rules.FAILED),
+                           "detail": friendly_timestamps(str(r.get("detail") or ""))}
                           for r in data.get("results") or []]
-        section.failing = [r["check"] for r in section.checks if not r.get("passed")]
+        section.passed = sum(1 for r in section.checks if r["status"] == rules.PASSED and r.get("passed") is True)
+        section.not_checked = [r["check"] for r in section.checks if r["status"] == rules.NOT_CHECKED]
+        section.failing = [r["check"] for r in section.checks
+                           if r["status"] != rules.NOT_CHECKED and not (r["status"] == rules.PASSED and r.get("passed") is True)]
     else:
         section.problem = "No AI safety report yet: run the pipeline (scripts/check_ai_safety.py)."
     exposure = project.governance_dir / "ai_exposure_report.md"
@@ -180,24 +194,24 @@ def _safety(project: Project) -> SafetySection:
 
 def build_status(project: Project | None = None, identity: GitIdentity | None = None) -> Status:
     project = project or Project()
-    models, metrics, governance_problem = [], [], None
+    dbt = dbt_access(project)
+    report = evaluate(project, dbt.manifest, access=dbt.access, manifest_built_at=dbt.manifest_built_at)
+    models, metrics = report["models"], report["metrics"]
+    governance_problem = (None if dbt.access.has(rules.Access.MANIFEST)
+                          else dbt.access.why_missing(rules.Access.MANIFEST))
     build = BuildSection(None)
-    try:
-        state = load_state(project)
-    except DbtStateError as e:
-        governance_problem = build.problem = str(e)
+    if dbt.state is None:
+        build.problem = dbt.access.why_missing(rules.Access.BUILD_RESULTS)
     else:
-        report = evaluate(project, state.manifest)
-        models, metrics = report["models"], report["metrics"]
-        build.built_at = friendly_time(state.built_at)
-        build.stale = sorted({f for it in load_items(project).values() for f in stale_files(it, state, project)})
+        build.built_at = friendly_time(dbt.state.built_at)
+        build.stale = sorted({f for it in load_items(project).values() for f in stale_files(it, dbt.state, project)})
 
     allowed = allowed_roles(project)
     signers = [SignerRow(sid, str(entry.get("name", "")), entry.get("role"),
                          not role_problems(project, sid))
                for sid, entry in load_signers(project).items()]
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
-                  allowed, signers, _safety(project))
+                  allowed, signers, _safety(project), dbt.access.describe())
 
 
 def generated_at() -> str:

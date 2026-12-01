@@ -1,7 +1,7 @@
 # Plan: enterprise foundations (roadmap step 2, "foundations first")
 
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
-(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
+(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
 any change.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
@@ -641,6 +641,73 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
 - **Safety checks (+1, 1 changed):** new: "not checked" never counts as passed; changed: the semantic-layer
   check reports not checked instead of passing with a note.
 - **After:** 209 tests, 36 safety checks, rubric 8 of 8 with 0 not checked, 5 of 5 usable.
+- **Step 3 plan as approved (2026-11-30),** based on the code at beef37e:
+  - `rules.py` is the generic engine (no dbt imports): `Access`, `Kind`, `Result` (passed, failed or not
+    checked, with reasons; it can't be used as true or false), `run` and `combine`. Combining nothing gives
+    "not checked", so nothing passes on nothing. A crashing check gives "failed". The dbt side of access lives
+    in `dbt_state.dbt_access`; a Service adapter adds its own provider later.
+  - `passes_rubric` and `usable_by_ai` come from the status, never from "no problems listed".
+  - An unknown check type in `rubric.yml` gives "not checked" (today it is silently ignored).
+  - Shown in `check_governance.py`, `sign.py status` and `sign`, the Status screen, `report.json`,
+    `ai_safety_report.json` and the MCP server's metric status. `review.py` gains a `not_checked` field for
+    the Review screen; `inbox.py` is unchanged.
+  - Also adds the CLAUDE.md rule: if a safety filter or permission prompt blocks an action, stop and tell
+    the owner, never retry it another way.
+- **The owner's answers to the step 3 plan (2026-11-30):**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | A file changed after the last build: tests "not checked" or "failed"? | **Not checked** (the tests never ran on what is there now). Still blocks signing |
+| 2 | `sign.py status`: access header, readiness per item not signed, or both? | **Both** |
+| 3 | Stand-ins on the owner's machine: is the manifest next to them untrusted too? | **Yes**: the whole target folder is not checked |
+| 4 | Manifest older than an item's files: rubric not checked for that item? | **Yes** |
+| 5 | Items whose test list is empty | **Keep as today** (they pass the test check). The owner decides in a later rubric change |
+| 6 | Commit the regenerated reports? | **`report.json` and `ai_safety_report.json` only**, with a summary of their contents and a check that they hold no name or email before committing. Not the exposure report or the profile |
+
+- **The owner's two questions before building (2026-11-30):**
+  - **How are stand-ins on GitHub told apart from stand-ins on the owner's machine?** Up to beef37e, only by
+    environment variables: `CI` (or `TF_BUILD`) plus `COUNTERSIGN_OFFLINE=1`, and the project must not be the
+    repository itself. Anyone can set those variables locally. Pointing `COUNTERSIGN_ROOT` at a copy that
+    holds stand-ins would then have let `sign.py` (writing to that copy's ledger) and the review app treat
+    them as a real build. Step 3 closes this. Accepting stand-ins now also needs a switch inside the running
+    program that only `tests/support.py` turns on. `sign.py`, `check_governance.py`, the review app and the
+    MCP server never import the test helpers, so no variable set locally (`CI`, `GITHUB_ACTIONS`, `TF_BUILD`,
+    `COUNTERSIGN_OFFLINE`, `COUNTERSIGN_ROOT`) can make stand-ins count. They show as "not checked". The new
+    safety check sets all of those variables and proves it, in the same process with the switch off and in
+    a separate `check_governance.py` process. A structural check proves no script under `scripts/` turns the
+    switch on or imports the test helpers (except `check_ai_safety.py`, which tests them). Only test code
+    under `tests/` turns it on.
+  - **Do the GitHub checks stay green?** Yes. In CI, `dbt parse` runs before every check, so the manifest
+    exists and is newer than the checked-out files. The real repository has no build results there, and no
+    check on the real repository needs them: the rubric needs only the manifest. Unit tests run on stand-ins
+    in temporary projects, where the test helper turns the switch on. The safety checks that use stand-ins
+    work in temporary projects too. So nothing is "not checked" in CI, and `check_ai_safety.py` exits 0.
+  - **How is "older than the files" measured?** By file dates (modified times), not content fingerprints.
+    It is the same rule `stale_files` used before step 3. Build results count as current only when every
+    source file of the item is older than the build time, which is the earlier of the manifest's and the run
+    results' `generated_at`. For the rubric, the manifest's own `generated_at` is used. **After a branch
+    switch or `git pull`,** git rewrites every file that changed with the current time. Those items show
+    "not checked: changed since the last dbt build, run dbt build" (or "run dbt parse" for the rubric) until
+    you rebuild. Files git didn't touch keep their dates and stay current, which is right because their
+    content is what was built. Switching away and back also marks the files as changed, a false alarm on the
+    safe side. **Where dates can mislead:** a tool that restores old modified times (unzipping, copying with
+    dates kept, some sync tools), a wrong system clock, or editing a file in the seconds while `dbt build`
+    runs. Then a changed file could look older than the build. The signature itself is still safe: the
+    fingerprint and snapshot always come from the files as they are when signing. The risk is only that the
+    test results came from an earlier version. A later improvement could compare the per-file checksums dbt
+    records in the manifest instead of dates.
+- **Step 3 as built (2026-12-01):**
+  - 17 new tests (`tests/test_rules.py`, plus one each in `test_stand_in_results.py` and `test_review_app.py`),
+    and 6 changed for the new wording. One shows decision 4: editing the shared metrics YAML makes its metrics
+    not checked until `dbt parse` runs again.
+  - Safety checks: 1 new ("not checked" never counts as passed, group `rules`); 2 changed (the semantic-layer
+    and stand-in checks declare the manifest and expect not checked). The commit identity check's message no
+    longer names the signer, so the committed safety report holds no name or email.
+  - A test that didn't run or was skipped is not checked; fail and error are failed.
+  - **After:** 224 tests, 36 of 36 safety checks, rubric 8 of 8 with 0 not checked, 5 of 5 usable; ledger 55
+    entries, chain intact, 46 signed. A CI rehearsal (scratch copy, `CI` and offline on, no data or build
+    results) passed every step.
+  - the owner restarts Claude Desktop afterwards (the MCP server's metric status changed).
 
 ### Step 4. Swappable identity, and `allowed_roles` moves (N-009, toward N-001 and N-002; R-021)
 - **Stop first:** show the owner the before and after of `signers.yml` and `organization.yml`. The values don't

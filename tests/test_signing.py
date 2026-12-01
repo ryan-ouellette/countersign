@@ -95,13 +95,17 @@ class Signing(TempProject):
     def test_changes_since_the_last_build_block_signing(self):
         self.edit(FACT_YML, "Each transaction counts once", "Each transaction counts exactly once")
         plan = plan_sign(self.project, [METRIC], SIGNER, identity=IDENTITY)
-        self.assertTrue(any("run dbt build" in p for p in plan.checks[0].problems))
+        self.assertFalse(plan.ok)
+        self.assertEqual(plan.checks[0].problems, [])          # not failed: the tests never ran on these files
+        self.assertTrue(any("changed since the last dbt build" in n and "run dbt build" in n
+                            for n in plan.checks[0].not_checked), plan.checks[0].not_checked)
 
     def test_upstream_sql_change_since_the_build_blocks_the_model(self):
         self.edit(INT_SQL, "r.file_num desc", "r.file_num asc")
         plan = plan_sign(self.project, [FACT], SIGNER, identity=IDENTITY)
         fact = next(c for c in plan.checks if c.item.id == FACT)
-        self.assertTrue(any("int_ie__current_filings.sql" in p for p in fact.problems))
+        self.assertFalse(plan.ok)
+        self.assertTrue(any("int_ie__current_filings.sql" in n for n in fact.not_checked))
 
     def test_rubric_failure_blocks_signing(self):
         self.edit(FACT_YML, "label: Total independent expenditures", "label: ''")

@@ -3,7 +3,9 @@
 Each check runs the real gateway with your real governance/ai_policy.yml. Model calls are replaced by a
 stand-in that records whether it was ever reached, so nothing leaves the machine and no API key is needed.
 Results go to the console and to governance/ai_safety_report.json; the script exits with an error if any
-check fails, so run_pipeline.ps1 stops.
+check fails or is not checked, so run_pipeline.ps1 stops. Each check declares the access it needs (project
+files unless it says otherwise, for example the dbt manifest); a check that can't run is "not checked" with
+its reason, and that never counts as passed.
 
 Usage (from the project root):
     python scripts/check_ai_safety.py
@@ -14,6 +16,7 @@ What is checked:
     agents     the MCP server filters answers and rejects sensitive drafts
     structure  no code outside ai_gateway.py can reach a model, and every MCP tool is governed
     ci         the CI workflow uses no secrets and runs the gateway offline
+    rules      "not checked" never counts as passed, and no environment variable makes stand-ins count
     identity   this repo commits only as a listed signer, and the commit identity guard knows only the allow-list
     settings   the organization settings file and its starter template are valid and claim nothing unbuilt
     policy     the policy itself keeps its safe defaults
@@ -37,6 +40,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_gateway  # noqa: E402
 from ai_gateway import Gateway, GatewayBlocked, Item, sensitivity_of  # noqa: E402
 import draft_metric as core  # noqa: E402
+from countersign_core import rules  # noqa: E402
+from countersign_core.rules import Access  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = PROJECT_ROOT / "scripts"
@@ -50,17 +55,49 @@ FAKE_CARD = "4111 1111 1111 1111"
 SECRET_WORD = "PLANTED-RESTRICTED-VALUE"
 
 RESULTS: list[dict] = []
+PASSED, FAILED, NOT_CHECKED = rules.PASSED, rules.FAILED, rules.NOT_CHECKED
 
 
-def check(group: str, name: str):
+class NotChecked(Exception):
+    """Raised by a check that couldn't run. Recorded as not checked, which never counts as passed."""
+
+
+_ACCESS: rules.AccessReport | None = None
+
+
+def _access() -> rules.AccessReport:
+    """What this run can read from the real project (the dbt manifest, build results), worked out once."""
+    global _ACCESS
+    if _ACCESS is None:
+        from countersign_core.dbt_state import dbt_access
+        from countersign_core.project import Project
+        _ACCESS = dbt_access(Project(PROJECT_ROOT)).access
+    return _ACCESS
+
+
+def run_check(group: str, name: str, fn, needs, access: rules.AccessReport) -> dict:
+    """One check's result: passed, failed or not checked. Only a check that ran to the end passes."""
+    def result(status: str, detail: str) -> dict:
+        return {"group": group, "check": name, "status": status, "passed": status == PASSED, "detail": detail}
+
+    lacking = access.lacking(needs)
+    if lacking:
+        return result(NOT_CHECKED, "not checked: " + "; ".join(lacking))
+    try:
+        detail = fn() or "ok"
+    except NotChecked as e:
+        return result(NOT_CHECKED, f"not checked: {e}")
+    except AssertionError as e:
+        return result(FAILED, str(e) or "assertion failed")
+    except Exception as e:  # noqa: BLE001
+        return result(FAILED, f"{e.__class__.__name__}: {e}")
+    return result(PASSED, detail)
+
+
+def check(group: str, name: str, needs: tuple = ()):
+    """Register and run a check. needs: the access it requires (rules.Access); project files otherwise."""
     def wrap(fn):
-        try:
-            detail = fn() or "ok"
-            RESULTS.append({"group": group, "check": name, "passed": True, "detail": detail})
-        except AssertionError as e:
-            RESULTS.append({"group": group, "check": name, "passed": False, "detail": str(e) or "assertion failed"})
-        except Exception as e:  # noqa: BLE001
-            RESULTS.append({"group": group, "check": name, "passed": False, "detail": f"{e.__class__.__name__}: {e}"})
+        RESULTS.append(run_check(group, name, fn, needs, _access()))
         return fn
     return wrap
 
@@ -230,10 +267,8 @@ def _():
     return f"internal content withheld from {', '.join(public_only)}"
 
 
-@check("filters", "the real semantic layer releases no sample values or unclassified pieces")
+@check("filters", "the real semantic layer releases no sample values or unclassified pieces", needs=(Access.MANIFEST,))
 def _():
-    if not core.MANIFEST.exists():
-        return "NOTE: skipped, no dbt manifest yet (run dbt parse)"
     layer = core.load_layer()
     evidence = core.gather_evidence(layer, "total spending", None, TMP / "no.duckdb", "public")
     items = core.build_items(layer, "total spending", evidence)
@@ -625,7 +660,7 @@ def _():
     return ".env is ignored and untracked; the workflow fails before installing anything if one is present"
 
 
-@check("ci", "stand-in build results stay inside CI tests")
+@check("ci", "stand-in build results stay inside CI tests", needs=(Access.MANIFEST,))
 def _():
     from countersign_core import dbt_state
     from countersign_core.project import Project
@@ -659,7 +694,6 @@ def _():
     from tests import support
     from countersign_core.signing import plan_sign
     from countersign_core.status import build_status
-    assert support.HAS_MANIFEST, "no dbt manifest (run dbt parse first)"
     temp = support.TempProject()
     temp.setUp()
     try:
@@ -691,15 +725,146 @@ def _():
                 pass
             plan = plan_sign(temp.project, ["metric:total_independent_expenditures"], support.SIGNER,
                              identity=support.IDENTITY)
-            assert not plan.ok and any("stand-ins" in p for p in plan.problems), "sign.py would accept stand-ins"
+            assert not plan.ok and plan.checks and all(
+                any("stand-ins" in n for n in c.not_checked) for c in plan.checks), "sign.py would accept stand-ins"
             status = build_status(temp.project, support.IDENTITY)
-            assert status.governance_problem and "stand-ins" in status.governance_problem and not status.models, \
+            assert status.governance_problem and "stand-in" in status.governance_problem, \
                 "the review app would use stand-ins"
+            assert status.models and all(m["rubric_status"] == "not checked" for m in status.models + status.metrics) \
+                and status.usable_metrics == 0, "the review app shows stand-ins as anything but not checked"
     finally:
         temp.tearDown()
     return (f"only dbt_state.py names the label and only tests/support.py writes stand-ins; build results are read "
-            f"only through load_state, never by the rubric; outside CI the writer, signing and the review app refuse "
-            f"them, and even in CI the repository's own target refuses them")
+            f"only through dbt_state; outside CI the writer refuses them, and signing and the review app show every "
+            f"item as not checked; even in CI the repository's own target refuses them")
+
+
+EVERY_CI_SWITCH = {"CI": "true", "GITHUB_ACTIONS": "true", "TF_BUILD": "True", "COUNTERSIGN_OFFLINE": "1"}
+
+
+@check("rules", "\"not checked\" never counts as passed", needs=(Access.MANIFEST,))
+def _():
+    import os
+    import shutil
+    import subprocess
+    from unittest import mock
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from tests import support
+    import mcp_server
+    from countersign_core import dbt_state
+    from countersign_core.dbt_state import dbt_access
+    from countersign_core.governance import evaluate
+    from countersign_core.project import ROOT_VARIABLE
+    from countersign_core.items import load_items
+    from countersign_core.signing import commit, plan_sign, readiness
+    from countersign_core.status import build_status
+    problems = []
+
+    # 1. The engine: a result is never true or false; nothing, a missing access, an AI-assisted or attestation
+    #    rule, and a mix with anything not checked are all not checked.
+    try:
+        bool(rules.not_checked("x"))
+        problems.append("a rule result can be used as true or false")
+    except TypeError:
+        pass
+    full = rules.AccessReport(frozenset(rules.Access))
+    cases = {
+        "combining nothing": rules.combine([]),
+        "passed with not checked": rules.combine([rules.passed(), rules.not_checked("x")]),
+        "a missing Service access": rules.run(rules.Rule("t", frozenset({Access.SERVICE_ADMIN_SCAN}), lambda _: []),
+                                              rules.project_files_only()),
+        "an AI-assisted rule": rules.run(rules.Rule("t", frozenset(), lambda _: [], rules.Kind.AI_ASSISTED), full),
+        "an attestation rule": rules.run(rules.Rule("t", frozenset(), lambda _: [], rules.Kind.ATTESTATION), full),
+    }
+    problems += [f"{what} gave {r.status}" for what, r in cases.items() if r.status != NOT_CHECKED]
+
+    # 2. Structure: in scripts/, only rules.py builds a Result and nothing turns on the test-run switch (only the
+    #    test code under tests/ does, and this file to test it); no script imports the test helpers (except this
+    #    one), so sign.py, the rubric, the review app and the MCP server never turn it on.
+    for f in sorted(SCRIPTS.rglob("*.py")):
+        if "__pycache__" in f.parts:
+            continue
+        rel = f.relative_to(PROJECT_ROOT).as_posix()
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+                if name == "Result" and rel != "scripts/countersign_core/rules.py":
+                    problems.append(f"{rel} builds a Result directly (use rules.passed/failed/not_checked/combine)")
+                if name == "allow_stand_ins_in_tests" and rel != "scripts/check_ai_safety.py":
+                    problems.append(f"{rel} turns on the test-run switch")
+            if rel != "scripts/check_ai_safety.py" and (
+                    (isinstance(node, ast.ImportFrom) and (node.module or "").startswith("tests"))
+                    or (isinstance(node, ast.Import) and any(a.name.startswith("tests") for a in node.names))):
+                problems.append(f"{rel} imports the test helpers")
+
+    # 3. The safety checks themselves: a check that couldn't run is recorded as not passed.
+    for r in (run_check("x", "missing access", lambda: "ok", (Access.SERVICE_ADMIN_SCAN,), rules.project_files_only()),
+              run_check("x", "raised", lambda: (_ for _ in ()).throw(NotChecked("no")), (), full)):
+        if r["status"] != NOT_CHECKED or r["passed"] is not False:
+            problems.append(f"a safety check that couldn't run was recorded as {r['status']}")
+
+    # 4. The MCP server: a metric not checked is never usable for answers, whatever else the report says.
+    said = mcp_server._metric_status("m", {"m": {"usable_by_ai": True, "certified": True, "rubric_status": NOT_CHECKED,
+                                                 "not_checked": ["no dbt manifest"]}})
+    if "not usable" not in said:
+        problems.append(f"the MCP server said {said!r} for a metric not checked")
+
+    # 5. Behaviour, in a signed throwaway copy: stand-ins with every CI variable set but no test-run switch, then
+    #    no build results, then no target folder at all. Nothing may pass, sign or become usable.
+    metric = "metric:total_independent_expenditures"
+
+    def never_passes(project, label: str, rubric_too: bool) -> None:
+        dbt = dbt_access(project)
+        report = evaluate(project, dbt.manifest, access=dbt.access, manifest_built_at=dbt.manifest_built_at)
+        if rubric_too and (report["rubric_counts"][PASSED] or any(m["usable_by_ai"] for m in report["metrics"])):
+            problems.append(f"{label}: the rubric passed or a metric was usable")
+        plan = plan_sign(project, [metric], support.SIGNER, identity=support.IDENTITY)
+        if plan.ok or not plan.checks or not all(c.not_checked for c in plan.checks):
+            problems.append(f"{label}: signing was not blocked as not checked")
+        _, ready = readiness(project)
+        if any(r.result.passed for r in ready.values()):
+            problems.append(f"{label}: an item counted as ready to sign")
+        status = build_status(project, support.IDENTITY)
+        if rubric_too and (status.usable_metrics or status.models_signed_and_passing):
+            problems.append(f"{label}: the Status screen counted something as passing")
+
+    temp = support.TempProject()
+    temp.setUp()
+    try:
+        # sign everything except the one metric the scenarios try to sign
+        ids = [i for i, it in load_items(temp.project).items() if it.kind in ("model", "metric", "review") and i != metric]
+        plan = plan_sign(temp.project, ids, support.SIGNER, identity=support.IDENTITY)
+        assert plan.ok, "could not sign the throwaway copy: " + "; ".join(
+            plan.problems + [f"{c.item.id}: {r}" for c in plan.checks for r in c.problems + c.not_checked])
+        commit(plan)
+        with _ci_environment(**EVERY_CI_SWITCH):
+            support.write_stand_in_results(temp.project)
+            dbt_state.allow_stand_ins_in_tests(False)
+            try:
+                never_passes(temp.project, "stand-ins with every CI variable set", rubric_too=True)
+            finally:
+                dbt_state.allow_stand_ins_in_tests(True)
+            env = {**os.environ, ROOT_VARIABLE: str(temp.project.root), "PYTHONUTF8": "1"}
+            run = subprocess.run([sys.executable, str(SCRIPTS / "check_governance.py")], cwd=PROJECT_ROOT, env=env,
+                                 capture_output=True, text=True, timeout=300)
+            report = json.loads((temp.project.governance_dir / "report.json").read_text(encoding="utf-8"))
+            if run.returncode != 1 or "NOT CHECKED" not in run.stdout or report["rubric_counts"][PASSED] \
+                    or any(m["usable_by_ai"] for m in report["metrics"]):
+                problems.append("check_governance.py, run on its own with every CI variable set, did not report "
+                                "stand-ins as not checked")
+        temp.project.run_results.unlink()
+        never_passes(temp.project, "no build results", rubric_too=False)
+        shutil.rmtree(temp.project.dbt_dir / "target")
+        never_passes(temp.project, "no dbt target", rubric_too=True)
+    finally:
+        temp.tearDown()
+    assert not problems, "; ".join(problems)
+    return ("a result is never true or false; nothing, missing access, AI-assisted and attestation rules are not "
+            "checked; in scripts/ only rules.py builds results and nothing turns on the test-run switch or imports the "
+            "test helpers; with stand-ins "
+            "and CI, GITHUB_ACTIONS, TF_BUILD and COUNTERSIGN_OFFLINE all set, with no build results, and with no "
+            "target, nothing passes, signs or becomes usable (in this process and in check_governance.py on its own); "
+            "safety checks and the MCP server never count not checked as passed")
 
 
 # ---------------------------------------------------------------- commit identity (step 2b)
@@ -736,8 +901,8 @@ def _():
     problems = guard.would_commit_problems(project)
     hooks = guard.hooks_path_problem(project)
     assert not problems and not hooks, "; ".join([*problems, *([hooks] if hooks else [])])
-    names = sorted(name for name, _ in guard.next_commit_list(project))
-    return (f"the next commit's author and committer match a listed signer ({', '.join(names)}); "
+    # Says only that they match: the report is committed, so it never repeats a name or an email address.
+    return (f"the next commit's author and committer match a listed signer; "
             f"core.hooksPath is {guard.HOOKS_PATH}, so the pre-push hook is on")
 
 
@@ -859,18 +1024,23 @@ def _():
 
 
 def main() -> None:
-    passed = sum(r["passed"] for r in RESULTS)
+    passed = sum(1 for r in RESULTS if r["status"] == PASSED and r["passed"] is True)
+    failed = sum(1 for r in RESULTS if r["status"] == FAILED)
+    not_checked = sum(1 for r in RESULTS if r["status"] == NOT_CHECKED)
     group = None
     for r in RESULTS:
         if r["group"] != group:
             group = r["group"]
             print(f"\n{group}")
-        print(f"  {'PASS' if r['passed'] else 'FAIL'}  {r['check']}\n        {r['detail']}")
-    print(f"\n{passed} of {len(RESULTS)} AI safety checks pass.")
+        mark = {PASSED: "PASS", FAILED: "FAIL", NOT_CHECKED: "NOT CHECKED"}[r["status"]]
+        print(f"  {mark}  {r['check']}\n        {r['detail']}")
+    print(f"\n{passed} of {len(RESULTS)} AI safety checks pass ({failed} failed, {not_checked} not checked).")
+    if not_checked:
+        print("Not checked never counts as passing: do what each NOT CHECKED line says, then run this again.")
     REPORT.write_text(json.dumps({
         "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
         "policy_sha256": hashlib.sha256(json.dumps(REAL_POLICY, sort_keys=True).encode()).hexdigest()[:16],
-        "passed": passed, "total": len(RESULTS), "results": RESULTS,
+        "passed": passed, "failed": failed, "not_checked": not_checked, "total": len(RESULTS), "results": RESULTS,
     }, indent=2), encoding="utf-8")
     print(f"Report written to {REPORT.relative_to(PROJECT_ROOT).as_posix()}")
     if passed < len(RESULTS):

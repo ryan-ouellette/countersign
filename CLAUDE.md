@@ -48,6 +48,11 @@ only signed metadata counts. This repo is the reference implementation on public
 - **No Claude attribution.** Commit messages and pull requests carry no `Co-Authored-By` trailer, no
   "Generated with Claude Code" line and no session link. `.claude/settings.json` turns these off
   (`attribution.commit` and `attribution.pr` empty, `attribution.sessionUrl` false); keep it that way.
+- **If a safety filter or permission prompt blocks an action, stop and tell me. Never retry it another way.**
+- **"Not checked" never counts as passed.** A check that can't run (missing access, such as no dbt manifest
+  or no real build results) reports "not checked" with the reason and what to do, and that blocks signing
+  and AI use just like "failed" (`countersign_core/rules.py`). No code path may turn it into "passed", and
+  stand-in build results count only in a test run, never because of an environment variable.
 - **Never discard, reset or overwrite uncommitted changes** (`git checkout`, `git restore`, `git reset`,
   `git stash`, `git clean`, or anything else that throws away work in the working tree or index) without
   asking the owner first.
@@ -85,6 +90,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 |---|---|
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
+| `scripts/countersign_core/rules.py` | Rule results: passed, failed or not checked. Each check declares the access it needs (`Access`) and its kind (automatic; AI-assisted and attestation reserved, always not checked). `dbt_state.dbt_access` says what the dbt project offers; the Service rules plug in the same way later |
 | `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Nothing reads it yet except the check (`allowed_roles` moves here in step 4, the sensitivity keys in step 8). New organizations copy `governance/templates/organization.yml` |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts, and the read-only inbox and review used by the review app |

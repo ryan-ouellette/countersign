@@ -108,11 +108,15 @@ class StatusCore(TempProject):
         self.assertIsNone(status.who.signer_id)
         self.assertIn("not a listed signer", status.who.label)
 
-    def test_no_dbt_build_is_a_warning_not_a_failure(self):
+    def test_no_dbt_build_is_a_warning_and_everything_is_not_checked(self):
+        self.sign_everything()
         shutil.rmtree(self.project.dbt_dir / "target")
         status = build_status(self.project, IDENTITY)
-        self.assertIn("No dbt build results", status.governance_problem)
-        self.assertEqual(status.models, [])
+        self.assertIn("no dbt manifest", status.governance_problem)
+        self.assertIn("no dbt build results", status.build.problem)
+        self.assertEqual((len(status.models), len(status.metrics)), (3, 5))
+        self.assertEqual(status.rubric_counts, {"passed": 0, "failed": 0, "not checked": 8})
+        self.assertEqual((status.usable_metrics, status.models_signed_and_passing), (0, 0))
 
 
 @needs_streamlit
@@ -177,6 +181,15 @@ class StatusScreen(TempProject):
     def test_no_dbt_build_shows_a_warning(self):
         shutil.rmtree(self.project.dbt_dir / "target")
         self.assertIn("Governance can't be checked", self.text(self.run_app()))
+
+    def test_not_checked_is_counted_next_to_passed_and_failed(self):
+        text = self.text(self.run_app())
+        self.assertIn("Rubric: 8 passed, 0 failed, 0 not checked.", text)
+        self.assertIn("(0 failed, 0 not checked)", text)                 # the safety checks
+        shutil.rmtree(self.project.dbt_dir / "target")
+        text = self.text(self.run_app())
+        self.assertIn("Rubric: 0 passed, 0 failed, 8 not checked.", text)
+        self.assertIn("0 of 3 models signed and passing the rubric; 0 of 5 metrics usable by the AI", text)
 
     def test_refresh_is_the_only_control_and_nothing_changes(self):
         before = self.file_hashes()

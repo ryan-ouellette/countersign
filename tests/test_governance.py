@@ -64,6 +64,12 @@ class Governance(TempProject):
     def test_edited_input_metric_makes_the_derived_metric_unusable(self):
         self.edit(FACT_YML, "where the spender reported opposing the candidate.",
                   "where the spender reported opposing that candidate.")
+        # Until dbt parse runs again, every metric in the edited file is not checked, so none is usable
+        report = self.report()
+        total = self.metric(report, "total_independent_expenditures")
+        self.assertEqual((total["rubric_status"], total["usable_by_ai"]), ("not checked", False))
+        self.assertIn("run dbt parse", total["not_checked"][0])
+        self.age_sources()                                   # as if dbt parse ran after the edit
         report = self.report()
         share = self.metric(report, "share_of_spending_opposing")
         self.assertFalse(share["usable_by_ai"])

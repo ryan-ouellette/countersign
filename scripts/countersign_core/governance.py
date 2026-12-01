@@ -1,15 +1,20 @@
 """The governance evaluation: rubric results, sign-off status and AI usability for every governed item.
 
-scripts/check_governance.py prints this; the review app's Status screen will show it. Item IDs come
+scripts/check_governance.py prints this; the review app's Status screen shows it. Item IDs come
 from rubric.governed_objects, the same IDs items.py gives the ledger.
 
+Each model and metric gets a rubric result: passed, failed or not checked (countersign_core.rules).
+"Not checked" means a rule couldn't run (no dbt manifest, stand-in build results on a person's machine, or
+files changed since the manifest was made); it never counts as passing. Without a manifest every model and
+metric is still listed, from the project files, as not checked.
+
 A metric is usable by the AI only when all of these hold:
-    the metric is signed and passes the rubric
+    the metric is signed and its rubric result is "passed"
     every model behind it is signed (with all its dimensions and entities, and every filing review
-    when it depends on filing_reviews) and passes the rubric, including models reached through joins
+    when it depends on filing_reviews) and passed the rubric, including models reached through joins
     every dimension and entity its filters use is signed (named in the result, so an edited
     committee__committee_category shows up as the reason)
-    every metric it is built from (ratio and derived inputs) is signed and passes the rubric
+    every metric it is built from (ratio and derived inputs) is signed and passed the rubric
 """
 
 from __future__ import annotations
@@ -17,11 +22,14 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from . import rules
+from .dbt_state import _parse_time
+from .items import Item, load_items, old_signature_fields
 from .ledger import UNSIGNED
 from .project import Project
-from .items import old_signature_fields
-from .rubric import (apply, build_ctx, entity_to_semantic_model, get_field, governed_objects, load_rubric,
-                     meta_of, model_node, models_behind, filters_of)
+from .rubric import (entity_to_semantic_model, get_field, governed_objects, load_rubric, meta_of, model_node,
+                     models_behind, filters_of, rubric_results)
+from .rules import Access, AccessReport, Result
 from .signing import ItemStatus, item_statuses, unsigned_parts
 
 FILTER_REF = re.compile(r"""(Dimension|TimeDimension|Entity)\(\s*['"]([a-z0-9_]+)['"]""")
@@ -67,11 +75,39 @@ def input_metrics(metric: dict) -> list[str]:
     return sorted(n.split(".")[-1] for n in metric["depends_on"]["nodes"] if n.startswith("metric."))
 
 
-def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] | None = None) -> dict:
+def _result_fields(result: Result) -> dict:
+    return {
+        "rubric_status": result.status,
+        "passes_rubric": result.passed,
+        "problems": list(result.problems),
+        "not_checked": list(result.not_checked),
+    }
+
+
+def _default_access(manifest: dict | None) -> AccessReport:
+    if manifest is None:
+        return rules.project_files_only()
+    return AccessReport(frozenset({Access.PROJECT_FILES, Access.MANIFEST}))
+
+
+def _manifest_time(manifest: dict | None) -> dt.datetime | None:
+    try:
+        return _parse_time(manifest["metadata"]["generated_at"]) if manifest else None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def evaluate(project: Project, manifest: dict | None = None, statuses: dict[str, ItemStatus] | None = None, *,
+             access: AccessReport | None = None, manifest_built_at: dt.datetime | None = None) -> dict:
+    """The full evaluation. manifest None (or access without the manifest) lists every model and metric
+    from the project files as not checked. manifest_built_at defaults to the manifest's own build time."""
     rubric = load_rubric(project)
     statuses = statuses if statuses is not None else item_statuses(project)
-    ctx = build_ctx(manifest)
-    entity_to_sm = entity_to_semantic_model(manifest)
+    items = load_items(project)
+    access = access or _default_access(manifest)
+    if manifest is not None and not access.has(Access.MANIFEST):
+        manifest = None
+    manifest_built_at = manifest_built_at or _manifest_time(manifest)
 
     def status(item_id: str) -> str:
         return statuses[item_id].status if item_id in statuses else UNSIGNED
@@ -79,54 +115,94 @@ def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] |
     def signed(item_id: str) -> bool:
         return item_id in statuses and statuses[item_id].counts_as_signed
 
-    # every governed object, with its ID and the model it belongs to
-    children: dict[str, list[tuple[str, str, dict]]] = {}
-    for item_id, section, obj, model in governed_objects(manifest):
-        if section in ("dimensions", "entities"):
-            children.setdefault(model, []).append((item_id, section, obj))
+    def model_row(name: str, result: Result, drafted_by, dimensions: int, entities: int) -> dict:
+        parts = unsigned_parts(statuses, name)            # dimensions, entities and filing reviews
+        return {
+            "model": name,
+            "item": f"model:{name}",
+            "certified": signed(f"model:{name}") and not parts,
+            "ledger_status": status(f"model:{name}"),
+            "unsigned_parts": parts,
+            "drafted_by": drafted_by,
+            "dimensions": dimensions,
+            "entities": entities,
+            **_result_fields(result),
+        }
 
-    models = {}
+    def unlisted_metric_row(item: Item, result: Result) -> dict:
+        return {
+            "metric": item.name, "item": item.id, "certified": signed(item.id), "ledger_status": status(item.id),
+            "drafted_by": meta_of(item.definition).get("drafted_by"),
+            "depends_on_models": [], "filters_on": [], "input_metrics": [],
+            **_result_fields(result),
+            "usable_by_ai": False, "waiting_on_models": [], "waiting_on_items": [],
+        }
+
+    def children_counts(item: Item) -> tuple[int, int]:
+        return (sum(c.startswith("dimension:") for c in item.children),
+                sum(c.startswith("entity:") for c in item.children))
+
+    models: dict[str, dict] = {}
+    metrics: list[dict] = []
+
+    if manifest is None:
+        reason = rules.not_checked(access.why_missing(Access.MANIFEST))
+        for item in sorted(items.values(), key=lambda i: i.id):
+            if item.kind == "model":
+                models[item.name] = model_row(item.name, reason, meta_of(item.definition).get("drafted_by"),
+                                              *children_counts(item))
+            elif item.kind == "metric":
+                metrics.append(unlisted_metric_row(item, reason))
+        return _report(project, access, list(models.values()), metrics)
+
+    by_item = rubric_results(manifest, rubric, access, items=items, project=project,
+                             manifest_built_at=manifest_built_at)
+    entity_to_sm = entity_to_semantic_model(manifest)
+
+    # every governed object, with its ID and the model it belongs to
+    children: dict[str, list[str]] = {}
+    for item_id, section, _, model in governed_objects(manifest):
+        if section in ("dimensions", "entities"):
+            children.setdefault(model, []).append(item_id)
+
     for sm in sorted(manifest["semantic_models"].values(), key=lambda s: s["name"]):
         node = model_node(manifest, sm)
         name = node["name"]
-        problems = apply(rubric.get("models", {}), node, ctx)
-        for item_id, section, obj in children.get(name, []):
-            for p in apply(rubric.get(section, {}), obj, ctx):
-                problems.append(f"{item_id}: {p}")
-        parts = unsigned_parts(statuses, name)            # dimensions, entities and filing reviews
-        is_signed = signed(f"model:{name}") and not parts
-        models[name] = {
-            "model": name,
-            "item": f"model:{name}",
-            "certified": is_signed,
-            "ledger_status": status(f"model:{name}"),
-            "unsigned_parts": parts,
-            "drafted_by": meta_of(node).get("drafted_by"),
-            "dimensions": len(sm["dimensions"]),
-            "entities": len(sm["entities"]),
-            "passes_rubric": not problems,
-            "problems": problems,
-        }
+        result = rules.combine([by_item[f"model:{name}"]] + [rules.with_prefix(f"{c}: ", by_item[c]) for c in children.get(name, [])])
+        models[name] = model_row(name, result, meta_of(node).get("drafted_by"), len(sm["dimensions"]), len(sm["entities"]))
+
+    not_in_manifest = rules.not_checked("not in the dbt manifest: run dbt parse inside fec_semantic")
+    for item in sorted(items.values(), key=lambda i: i.id):
+        if item.kind == "model" and item.name not in models:
+            models[item.name] = model_row(item.name, not_in_manifest, meta_of(item.definition).get("drafted_by"),
+                                          *children_counts(item))
 
     metrics_by_name = {m["name"]: (uid, m) for uid, m in manifest.get("metrics", {}).items()}
-    metric_problems = {name: apply(rubric.get("metrics", {}), m, ctx) for name, (_, m) in metrics_by_name.items()}
+    metric_results: dict[str, Result] = {}
+    found_filters: dict[str, tuple[set[str], list[str]]] = {}
+    for name, (_, metric) in metrics_by_name.items():
+        filtered, unresolved = filter_items(manifest, metric, entity_to_sm)
+        found_filters[name] = (filtered, unresolved)
+        result = by_item[f"metric:{name}"]
+        if unresolved:
+            result = rules.combine([result, rules.failed(
+                *[f"filter refers to {u!r}, which is not in the semantic layer" for u in unresolved])])
+        metric_results[name] = result
 
-    metrics = []
     for name in sorted(metrics_by_name):
         uid, metric = metrics_by_name[name]
         item_id = f"metric:{name}"
         is_signed = signed(item_id)
-        problems = list(metric_problems[name])
+        result = metric_results[name]
         depends_on = sorted(models_behind(uid, manifest, entity_to_sm))
-        filtered, unresolved = filter_items(manifest, metric, entity_to_sm)
+        filtered, _ = found_filters[name]
         inputs = input_metrics(metric)
-        problems += [f"filter refers to {u!r}, which is not in the semantic layer" for u in unresolved]
 
         waiting_on_models = [m for m in depends_on
                              if not (models.get(m, {}).get("certified") and models[m]["passes_rubric"])]
         waiting_on_items = [f"{i} ({status(i)})" for i in sorted(filtered) if not signed(i)]
         waiting_on_items += [f"metric:{i} ({status('metric:' + i)})" for i in inputs
-                             if not signed(f"metric:{i}") or metric_problems.get(i)]
+                             if not signed(f"metric:{i}") or i not in metric_results or not metric_results[i].passed]
         metrics.append({
             "metric": name,
             "item": item_id,
@@ -136,18 +212,29 @@ def evaluate(project: Project, manifest: dict, statuses: dict[str, ItemStatus] |
             "depends_on_models": depends_on,
             "filters_on": sorted(filtered),
             "input_metrics": [f"metric:{i}" for i in inputs],
-            "passes_rubric": not problems,
-            "problems": problems,
-            "usable_by_ai": is_signed and not problems and not waiting_on_models and not waiting_on_items,
+            **_result_fields(result),
+            "usable_by_ai": is_signed and result.passed and not waiting_on_models and not waiting_on_items,
             "waiting_on_models": waiting_on_models,
             "waiting_on_items": waiting_on_items,
         })
 
+    listed = {m["item"] for m in metrics}
+    for item in sorted(items.values(), key=lambda i: i.id):
+        if item.kind == "metric" and item.id not in listed:
+            metrics.append(unlisted_metric_row(item, not_in_manifest))
+
+    return _report(project, access, list(models.values()), metrics)
+
+
+def _report(project: Project, access: AccessReport, models: list[dict], metrics: list[dict]) -> dict:
+    everything = models + metrics
     return {
         "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
         "signatures_from": project.rel(project.ledger),
+        "access": access.as_dict(),
+        "rubric_counts": {s: sum(1 for r in everything if r["rubric_status"] == s) for s in rules.STATUSES},
         "old_signature_fields": old_signature_fields(project),
-        "models": list(models.values()),
+        "models": models,
         "metrics": metrics,
     }
 

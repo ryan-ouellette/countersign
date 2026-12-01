@@ -16,8 +16,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import yaml  # noqa: E402
 
-from countersign_core import runtime  # noqa: E402
+from countersign_core import dbt_state, runtime  # noqa: E402
 from countersign_core.dbt_state import STAND_IN_LABEL  # noqa: E402
+
+# This program is a test run. Stand-in build results still need CI plus COUNTERSIGN_OFFLINE=1 and a temporary
+# project; without this switch (sign.py, check_governance.py, the review app) no environment variable is enough.
+dbt_state.allow_stand_ins_in_tests()
 from countersign_core.identity import GitIdentity  # noqa: E402
 from countersign_core.items import load_items  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
@@ -125,7 +129,9 @@ class TempProject(unittest.TestCase):
         if not HAS_DBT_STATE:
             return
         results = json.loads(self.project.run_results.read_text(encoding="utf-8"))
-        built = dt.datetime.fromisoformat(results["metadata"]["generated_at"].replace("Z", "+00:00"))
+        manifest = json.loads(self.project.manifest.read_text(encoding="utf-8"))
+        built = min(dt.datetime.fromisoformat(results["metadata"]["generated_at"].replace("Z", "+00:00")),
+                    dt.datetime.fromisoformat(manifest["metadata"]["generated_at"].replace("Z", "+00:00")))
         old = (built - dt.timedelta(minutes=5)).timestamp()
         for p in (self.project.root / "fec_semantic").rglob("*"):
             if p.is_file() and "target" not in p.parts:

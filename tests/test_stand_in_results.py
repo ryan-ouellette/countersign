@@ -13,6 +13,7 @@ from tests.support import (IDENTITY, ROOT, SIGNER, StandInRefused, TempProject, 
 from countersign_core import dbt_state, runtime
 from countersign_core.dbt_state import STAND_IN_LABEL, DbtStateError, load_state
 from countersign_core.project import Project
+from countersign_core.rules import Access
 from countersign_core.signing import plan_sign
 from countersign_core.status import build_status
 
@@ -76,9 +77,32 @@ class StandInResults(TempProject):
             plan = plan_sign(self.project, [METRIC], SIGNER, identity=IDENTITY)
             status = build_status(self.project, IDENTITY)
         self.assertFalse(plan.ok)
-        self.assertTrue(any("stand-ins made for CI tests" in p for p in plan.problems), plan.problems)
-        self.assertIn("stand-ins made for CI tests", status.governance_problem)
-        self.assertEqual(status.models, [])
+        self.assertTrue(plan.checks and all(any("stand-ins made for CI tests" in n for n in c.not_checked)
+                                            for c in plan.checks), [c.not_checked for c in plan.checks])
+        self.assertIn("stand-ins made for CI tests", status.build.problem)
+        self.assertIn("stand-in", status.governance_problem)
+        self.assertTrue(status.models)
+        self.assertTrue(all(m["rubric_status"] == "not checked" for m in status.models + status.metrics))
+        self.assertEqual(status.usable_metrics, 0)
+
+    def test_no_environment_variable_is_enough_without_the_test_run_switch(self):
+        every = {"CI": "true", "GITHUB_ACTIONS": "true", "TF_BUILD": "True", "COUNTERSIGN_OFFLINE": "1"}
+        dbt_state.allow_stand_ins_in_tests(False)
+        try:
+            with environment(**every):
+                with self.assertRaises(DbtStateError):
+                    load_state(self.project)
+                access = dbt_state.dbt_access(self.project)
+                plan = plan_sign(self.project, [METRIC], SIGNER, identity=IDENTITY)
+        finally:
+            dbt_state.allow_stand_ins_in_tests(True)
+        self.assertFalse(access.access.has(Access.BUILD_RESULTS))
+        self.assertFalse(access.access.has(Access.MANIFEST))          # the manifest beside them isn't trusted
+        self.assertIsNone(access.manifest)
+        self.assertIn("stand-ins made for CI tests", access.access.why_missing(Access.BUILD_RESULTS))
+        self.assertFalse(plan.ok)
+        with environment(**every):                                       # with the switch (a test run): accepted
+            self.assertTrue(dbt_state.dbt_access(self.project).access.has(Access.BUILD_RESULTS))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 A thin command line over scripts/countersign_core; the review app will call the same core.
 
 Usage (from the project root):
-    python scripts/sign.py status                      # every item and its sign-off status
+    python scripts/sign.py status                      # every item and its sign-off status; for items not
+                                                       # signed, whether they are ready, fail or are not checked
     python scripts/sign.py verify                      # check the chain and report edited items
     python scripts/sign.py verify --strict             # same, but exit 1 on a broken chain or edited item
     python scripts/sign.py verify --strict-ledger      # exit 1 on a broken chain, invalid entry or damaged
@@ -13,7 +14,9 @@ Usage (from the project root):
     python scripts/sign.py revoke metric:candidates_targeted --signer ryan-ouellette --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
 
-Run `dbt build` inside fec_semantic first: signing checks the tests from the last build.
+Run `dbt build` inside fec_semantic first: signing checks the tests from the last build. A check that
+can't run (no manifest, no real build results, files changed since the build) is "not checked", and that
+blocks signing just like a failure.
 The signer's role comes from governance/signers.yml and is recorded in each new entry. --role is
 optional on sign and revoke; when given, it must match that role.
 """
@@ -24,10 +27,10 @@ import argparse
 import os
 import sys
 
-from countersign_core import ledger, snapshots
+from countersign_core import ledger, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.project import Project
-from countersign_core.signing import SignPlan, commit, item_statuses, plan_sign, revoke, verify
+from countersign_core.signing import SignPlan, commit, item_statuses, plan_sign, readiness, revoke, verify
 
 LABELS = {
     ledger.SIGNED: "SIGNED",
@@ -42,18 +45,24 @@ def show_plan(plan: SignPlan, verb: str) -> None:
     print(f"{verb} as {plan.signer}, role {plan.signer_role or '(none)'} "
           f"(git: {plan.identity.name} <{plan.identity.email}>), rubric version {plan.rubric_version}\n")
     for c in plan.checks:
-        mark = "ok  " if not c.problems else "FAIL"
+        mark = "FAIL" if c.problems else ("NOT CHECKED" if c.not_checked else "ok  ")
         extra = f"  (with {c.added_with})" if c.added_with else ""
         warn = f", {len(c.tests_warned)} warned ({', '.join(c.tests_warned)})" if c.tests_warned else ""
         print(f"  {mark} {c.item.id}  signed on {c.signed_on}; {len(c.tests_passed)} tests passed{warn}{extra}")
         for p in c.problems:
             print(f"         - {p}")
+        for n in c.not_checked:
+            print(f"         - not checked: {n}")
     for s in plan.skipped:
         print(f"  skip {s}")
     for n in plan.notes:
         print(f"  note {n}")
     for p in plan.problems:
         print(f"\n  Cannot sign: {p}")
+    if plan.not_checked_count:
+        print(f"\n  Cannot sign: {plan.not_checked_count} item(s) not checked. \"Not checked\" blocks signing just "
+              f"like a failure. Do what each line above says (usually: run dbt build inside fec_semantic), "
+              f"then sign again.")
     print()
 
 
@@ -67,14 +76,31 @@ def confirm(prompt: str) -> bool:
         return False
 
 
+def _readiness_note(ready) -> str:
+    """For an item that isn't signed: can it be signed now, as far as the item checks go (not who signs)?"""
+    result = ready.result
+    if result.status == rules.PASSED:
+        return "ready to sign"
+    if result.status == rules.FAILED:
+        first = ready.problems[0] if ready.problems else result.problems[0]
+        more = len(result.problems) - 1 + len(result.not_checked)
+        return f"fails: {first}" + (f" (and {more} more)" if more else "")
+    more = len(result.not_checked) - 1
+    return f"not checked: {result.not_checked[0]}" + (f" (and {more} more)" if more else "")
+
+
 def cmd_status(args) -> int:
-    statuses = item_statuses(Project())
+    project = Project()
+    statuses = item_statuses(project)
+    ctx, ready = readiness(project, {i: s.item for i, s in statuses.items()})
+    print(f"Checks this machine can run: {ctx.dbt.access.describe()}")
     for item_id, s in statuses.items():
         if args.kind and s.item.kind != args.kind:
             continue
         role = (s.entry.get("signer_role") or "role not recorded") if s.entry else ""
         who = f"  by {s.entry['signer']} ({role}) on {s.entry['signed_on']}" if s.entry else ""
-        print(f"  {LABELS[s.status]:<10} {item_id}{who}")
+        note = f"  [{_readiness_note(ready[item_id])}]" if s.status != ledger.SIGNED else ""
+        print(f"  {LABELS[s.status]:<10} {item_id}{who}{note}")
     return 0
 
 
