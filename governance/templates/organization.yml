@@ -24,6 +24,11 @@ adapters:
   governance_catalog: none                 # only none is built. Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
 
+signing:
+  allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
+                                           # that ever can. Each person's role is in signers.yml. Business
+                                           # Owner signing is on when Business Owner is listed here
+
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver
   product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve

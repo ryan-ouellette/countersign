@@ -6,9 +6,9 @@ Every sign-off is two steps, so a caller can always show the person what is abou
                                  # ledger entry per item, only if every check passed
 
 Checks at sign-off, per item:
-    the signer is listed in governance/signers.yml and git user.name/user.email match them
-    the signer's role in signers.yml is one of the allowed roles (a role typed on the command must
-    match it); the role is recorded in each entry as signer_role, with "schema": 2
+    the identity source (identity.py; git and governance/signers.yml today) confirms this is the signer
+    the signer's role is in signing.allowed_roles in governance/organization.yml (a role typed on the
+    command must match it); the role is recorded in each entry as signer_role, with "schema": 2
     the signer is the item's owner (dimensions and entities: the model's owner; reviews: anyone listed)
     the item passes the rubric's rules (scripts/check_governance.py shows the same results)
     the item's dbt tests passed in the last dbt build, and its files have not changed since
@@ -26,8 +26,7 @@ from dataclasses import dataclass, field
 
 from . import ledger, rules, snapshots
 from .dbt_state import DbtAccess, dbt_access, tests_result
-from .identity import (GitIdentity, Signer, git_identity, identity_problems, role_problems,  # noqa: F401
-                       signer_for, signer_role)
+from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
 from .items import Item, load_items, resolve
 from .project import Project
 from .rubric import load_rubric, rubric_hash, rubric_version, rubric_results
@@ -95,7 +94,7 @@ class ItemCheck:
 class SignPlan:
     project: Project
     signer: str
-    identity: GitIdentity
+    identity: Identity | None
     method: str                          # "sign" (the 46 entries imported in 2026 say "imported")
     checks: list[ItemCheck]
     problems: list[str]                  # problems with the whole plan (identity, ledger, dbt state)
@@ -103,7 +102,13 @@ class SignPlan:
     rubric_version: int
     rubric_hash: str
     notes: list[str] = field(default_factory=list)   # not blocking: e.g. reviews the model waits on
-    signer_role: str | None = None       # from signers.yml; recorded in every entry
+    signer_role: str | None = None       # from the identity source; recorded in every entry
+    acting: Acting | None = None         # who is signing, worked out once; every entry copies entry_fields()
+
+    @property
+    def identity_shown(self) -> str:
+        """The identity for the plan's header: name and email only when they match the signer."""
+        return self.acting.shown_as() if self.acting is not None else "identity: unknown"
 
     @property
     def ok(self) -> bool:
@@ -183,13 +188,12 @@ def readiness(project: Project | None = None,
     return ctx, {item_id: item_readiness(item, ctx) for item_id, item in items.items()}
 
 
-def _context(project: Project, signer: str, identity: GitIdentity | None, role: str | None = None,
-             items: dict[str, Item] | None = None):
-    identity = identity or git_identity(project)
-    problems = identity_problems(project, signer, identity)
-    problems += role_problems(project, signer, role)
+def _context(project: Project, signer: str, identity: Identity | None, role: str | None = None,
+             items: dict[str, Item] | None = None, source: IdentitySource | None = None):
+    who = acting(project, signer, role, identity=identity, source=source)
+    problems = list(who.problems)
     problems += [f"ledger: {p}" for p in _ledger_problems(project)]
-    return identity, problems, sign_context(project, items)
+    return who, problems, sign_context(project, items)
 
 
 def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
@@ -202,13 +206,14 @@ def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
     check.not_checked += ready.not_checked
 
 
-def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity: GitIdentity | None = None,
-              today: dt.date | None = None, role: str | None = None) -> SignPlan:
-    """role: optional; when given it must match the signer's role in signers.yml."""
+def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity: Identity | None = None,
+              today: dt.date | None = None, role: str | None = None,
+              source: IdentitySource | None = None) -> SignPlan:
+    """role: optional; when given it must match the signer's role. identity and source: tests only."""
     project = project or Project()
     items = load_items(project)
     statuses = item_statuses(project, items)
-    identity, problems, ctx = _context(project, signer, identity, role, items)
+    who, problems, ctx = _context(project, signer, identity, role, items, source)
     rubric = ctx.rubric
     signed_on = (today or dt.date.today()).isoformat()
 
@@ -247,8 +252,9 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
 
     if not checks and not problems:
         problems.append("nothing to sign")
-    return SignPlan(project, signer, identity, "sign", checks, problems, skipped,
-                    rubric_version(rubric), rubric_hash(rubric), notes, signer_role(project, signer))
+    return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped,
+                    rubric_version(rubric), rubric_hash(rubric), notes,
+                    who.signer.role if who.signer is not None else None, who)
 
 
 # ---------------------------------------------------------------- writing
@@ -259,9 +265,10 @@ def _now() -> str:
 
 def commit(plan: SignPlan) -> list[dict]:
     """Write one ledger entry per item in the plan. Refuses unless every check passed."""
-    if not plan.ok:
+    if not plan.ok or plan.acting is None or not plan.acting.ok or plan.acting.signer.id != plan.signer:
         raise ledger.LedgerError("Not signed: the plan has problems or checks that weren't run "
                                  "(not checked blocks signing like a failure). Fix them and plan again.")
+    who = plan.acting.entry_fields()                     # signer, signer_role and the source's fields
     problems = _ledger_problems(plan.project)
     if problems:
         raise ledger.LedgerError("The ledger has problems, so nothing was written: " + "; ".join(problems))
@@ -278,10 +285,7 @@ def commit(plan: SignPlan) -> list[dict]:
             "schema": ledger.SCHEMA,
             "method": plan.method,
             "fingerprint": check.item.fingerprint,
-            "signer": plan.signer,
-            "signer_role": plan.signer_role,
-            "git_name": plan.identity.name,
-            "git_email": plan.identity.email,
+            **who,
             "signed_on": check.signed_on,
             "signed_at": signed_at,
             "rubric_version": plan.rubric_version,
@@ -294,22 +298,23 @@ def commit(plan: SignPlan) -> list[dict]:
 
 
 def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, str], *, confirmed: bool,
-                  identity: GitIdentity | None = None, today: dt.date | None = None) -> list[dict]:
+                  identity: Identity | None = None, today: dt.date | None = None,
+                  source: IdentitySource | None = None) -> list[dict]:
     """Sign exactly what the person was shown: the review app's Sign button.
 
     expected maps each item ID the screen displayed to the fingerprint it displayed (review_item's
-    `displayed`). The signer is whoever this machine's git identity belongs to; there is no picker.
+    `displayed`). The signer is whoever the identity source says is at the keyboard; there is no picker.
     Plans again, and refuses unless the person confirmed, every planned item was displayed, no
     fingerprint changed since, and every sign-off check passes. Only then commits.
     """
     project = project or Project()
     if not confirmed:
         raise ledger.LedgerError("Not signed: confirm that you have reviewed the definition, its evidence and its tests")
-    identity = identity or git_identity(project)
-    signer = signer_for(identity, project)
-    if signer is None:
-        raise ledger.LedgerError(f"Not signed: git identity {identity.name} <{identity.email}> is not a listed signer")
-    plan = plan_sign(project, refs, signer.id, identity=identity, today=today)
+    who = acting(project, identity=identity, source=source)
+    if who.signer is None:
+        raise ledger.LedgerError("Not signed: this machine's identity is not a listed signer ("
+                                 + "; ".join(who.problems) + ")")
+    plan = plan_sign(project, refs, who.signer.id, identity=who.identity, today=today, source=source)
     changed = [c.item.id for c in plan.checks
                if c.item.id not in expected or expected[c.item.id] != c.item.fingerprint]
     if changed:
@@ -322,14 +327,15 @@ def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, 
 
 
 def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
-           identity: GitIdentity | None = None, role: str | None = None) -> dict:
+           identity: Identity | None = None, role: str | None = None,
+           source: IdentitySource | None = None) -> dict:
     """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer)."""
     project = project or Project()
     items = load_items(project)
     item_id = resolve(items, ref)
     item = items[item_id]
-    identity = identity or git_identity(project)
-    problems = identity_problems(project, signer, identity) + role_problems(project, signer, role)
+    who = acting(project, signer, role, identity=identity, source=source)
+    problems = list(who.problems)
     if item.owner and item.owner != signer:
         problems.append(f"the owner is {item.owner}; only the owner can revoke it")
     if not reason.strip():
@@ -342,8 +348,7 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
     rubric = load_rubric(project)
     entry = {
         "item": item_id, "kind": item.kind, "action": "revoke", "schema": ledger.SCHEMA, "method": "revoke",
-        "fingerprint": item.fingerprint, "signer": signer, "signer_role": signer_role(project, signer),
-        "git_name": identity.name, "git_email": identity.email,
+        "fingerprint": item.fingerprint, **who.entry_fields(),
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
         "reason": reason.strip(),

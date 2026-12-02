@@ -36,9 +36,5 @@ governance/ai_gateway_log.jsonl
 *.zip
 countersign-catch-up/
 
-# Update packages
-*.zip
-countersign-catch-up/
-
 # Requirements doc, build spec and decision trail: kept outside the repo (docs/plans/enterprise.md, answer 12)
 Requirements/

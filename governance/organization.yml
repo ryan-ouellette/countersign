@@ -8,8 +8,7 @@
 # Settings for features that aren't built yet hold their default and must keep it, so this file never
 # claims a protection Countersign doesn't give. Changes to this file are tracked in git history.
 #
-# Coming later: signing.allowed_roles (moves here from signers.yml in step 4) and the sensitivity
-# defaults and ceilings (move here from ai_policy.yml in step 8).
+# Coming later: the sensitivity defaults and ceilings (move here from ai_policy.yml in step 8).
 
 settings_version: 1
 
@@ -25,6 +24,11 @@ adapters:
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
   governance_catalog: none                 # only none is built. Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
+
+signing:
+  allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
+                                           # that ever can. Each person's role is in signers.yml. Business
+                                           # Owner signing is on when Business Owner is listed here
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

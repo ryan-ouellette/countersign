@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,8 +19,7 @@ METRIC = "metric:total_independent_expenditures"
 OPPOSING = "metric:independent_expenditures_opposing"
 REAL_LEDGER = ROOT / "governance" / "signoffs.jsonl"
 TODAY = dt.date(2026, 11, 27)
-SIGNERS = """allowed_roles: {allowed}
-signers:
+SIGNERS = """signers:
   ryan-ouellette:
     name: {name}
     email: {email}
@@ -112,12 +112,20 @@ class LedgerFormat(unittest.TestCase):
 
 @needs_dbt_state
 class SigningRoles(TempProject):
-    def write_signers(self, allowed="[Business Analyst, Business Owner, Product Owner]", role="Business Owner"):
+    def write_signers(self, role="Business Owner"):
         role_line = f"    role: {role}\n" if role is not None else ""
-        text = SIGNERS.format(allowed=allowed, name=IDENTITY.name, email=IDENTITY.email, role=role_line)
-        if allowed is None:
-            text = text.split("\n", 1)[1]
+        text = SIGNERS.format(name=IDENTITY.name, email=IDENTITY.email, role=role_line)
         self.project.signers.write_text(text, encoding="utf-8")
+
+    def write_allowed(self, allowed: str | None):
+        """Set signing.allowed_roles in organization.yml (step 4: it lives there now); None removes it."""
+        path = self.project.settings
+        line = f"  allowed_roles: {allowed}" if allowed is not None else ""
+        text, n = re.subn(r"(?m)^  allowed_roles: .*$", line, path.read_text(encoding="utf-8"))
+        self.assertEqual(n, 1, "test setup: organization.yml should have one allowed_roles line")
+        if allowed is None:
+            text = text.replace("signing:\n", "signing: {}\n")
+        path.write_text(text, encoding="utf-8")
 
     def plan(self, *refs, role=None, signer=SIGNER):
         return plan_sign(self.project, list(refs or [METRIC]), signer, identity=IDENTITY, today=TODAY, role=role)
@@ -151,24 +159,24 @@ class SigningRoles(TempProject):
         self.refused(self.plan(), "is not one of")
 
     def test_a_role_not_in_allowed_roles_is_refused(self):
-        self.write_signers(allowed="[Business Analyst]")
-        self.refused(self.plan(), "is not in allowed_roles")
+        self.write_allowed("[Business Analyst]")
+        self.refused(self.plan(), "is not in signing.allowed_roles in governance/organization.yml")
 
     def test_an_allowed_role_outside_the_three_is_refused(self):
-        self.write_signers(allowed="[Business Owner, Data Steward]")
-        self.refused(self.plan(), "only Business Analyst, Business Owner, Product Owner can sign")
+        self.write_allowed("[Business Owner, Data Steward]")
+        self.refused(self.plan(), "only Business Analyst, Business Owner, Product Owner can ever sign")
 
     def test_a_signer_without_a_role_is_refused(self):
         self.write_signers(role=None)
         self.refused(self.plan(), "there is no default role")
 
     def test_missing_allowed_roles_is_refused(self):
-        self.write_signers(allowed=None)
-        self.refused(self.plan(), "has no allowed_roles")
+        self.write_allowed(None)
+        self.refused(self.plan(), "signing.allowed_roles: missing")
 
     def test_a_missing_signers_file_is_refused(self):
         self.project.signers.unlink()
-        self.refused(self.plan(), "is missing, so nobody can sign")
+        self.refused(self.plan(), "governance/signers.yml does not exist")
 
     def test_an_unlisted_signer_is_refused(self):
         self.refused(self.plan(signer="someone-else"), "is not listed")
@@ -177,7 +185,7 @@ class SigningRoles(TempProject):
         commit(self.plan())
         with self.assertRaises(ledger.LedgerError):
             revoke(self.project, METRIC, SIGNER, "under review", identity=IDENTITY, role="Product Owner")
-        self.write_signers(allowed="[Product Owner]")
+        self.write_allowed("[Product Owner]")
         with self.assertRaises(ledger.LedgerError):
             revoke(self.project, METRIC, SIGNER, "under review", identity=IDENTITY)
 

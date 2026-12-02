@@ -78,7 +78,12 @@ def _build(status) -> None:
 
 def _signers(status) -> None:
     st.subheader("Signers")
-    st.write("Allowed roles: " + (", ".join(status.allowed_roles) or "none (nobody can sign)"))
+    for p in status.signing_problems:
+        st.error(f"Signing is off: {p}")
+    st.write(f"Identity source: {status.identity_source_name or 'none (see the problem above)'}")
+    st.write(f"Allowed roles ({status.allowed_roles_from}): "
+             + (", ".join(status.allowed_roles) or "none (nobody can sign)"))
+    st.write(f"Business Owner signing: {'on' if status.business_owner_signing else 'off'}")
     st.dataframe([{"signer": s.signer_id, "name": s.name, "role": s.role or "(none)",
                    "role allowed": _yes(s.allowed)} for s in status.signers], hide_index=True, width="stretch")
 
@@ -110,6 +115,8 @@ def render() -> None:
     st.button("Refresh", help="Read everything again. Changes nothing.")   # any click reruns the page
     status = build_status()
     st.caption(f"Signing as: {status.who.label}")
+    for p in status.who.problems:
+        st.caption(f"Can't sign: {p}")
     _governance(status)
     _ledger(status)
     _build(status)

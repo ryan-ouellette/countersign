@@ -162,7 +162,9 @@ class StatusScreen(TempProject):
         self.assertIsNone(ISO.search(text), "an ISO timestamp is still shown")
         self.assertIn("Chain intact:", text)
         self.assertIn("46 signed", text)
-        self.assertIn("Allowed roles: Business Analyst, Business Owner, Product Owner", text)
+        self.assertIn("Allowed roles (governance/organization.yml): Business Analyst, Business Owner, Product Owner", text)
+        self.assertIn("Identity source: git_signers", text)
+        self.assertIn("Business Owner signing: on", text)
         self.assertRegex(text, rf"\d+ of \d+ AI safety checks passed at {FRIENDLY}")
         exposure = [m.value for m in at.markdown if "Who received content" in str(m.value)]
         self.assertEqual(len(exposure), 1)

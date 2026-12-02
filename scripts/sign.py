@@ -17,8 +17,10 @@ Usage (from the project root):
 Run `dbt build` inside fec_semantic first: signing checks the tests from the last build. A check that
 can't run (no manifest, no real build results, files changed since the build) is "not checked", and that
 blocks signing just like a failure.
-The signer's role comes from governance/signers.yml and is recorded in each new entry. --role is
-optional on sign and revoke; when given, it must match that role.
+Who is signing comes from the identity source (scripts/countersign_core/identity.py: git and
+governance/signers.yml today), never from typed text. The signer's role comes from governance/signers.yml
+and is recorded in each new entry; which roles may sign is signing.allowed_roles in
+governance/organization.yml. --role is optional on sign and revoke; when given, it must match that role.
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ LABELS = {
 
 def show_plan(plan: SignPlan, verb: str) -> None:
     print(f"{verb} as {plan.signer}, role {plan.signer_role or '(none)'} "
-          f"(git: {plan.identity.name} <{plan.identity.email}>), rubric version {plan.rubric_version}\n")
+          f"({plan.identity_shown}), rubric version {plan.rubric_version}\n")
     for c in plan.checks:
         mark = "FAIL" if c.problems else ("NOT CHECKED" if c.not_checked else "ok  ")
         extra = f"  (with {c.added_with})" if c.added_with else ""

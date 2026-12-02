@@ -25,7 +25,12 @@ only signed metadata counts. This repo is the reference implementation on public
   has no tool to apply, certify, sign, revoke or change a signing policy, and must stay that way. Every
   MCP tool is registered through `governed_tool`. `governance/signers.yml` lists people only.
 - **Only allowed roles sign.** Each organization picks which roles may sign in Countersign (Business
-  Analyst, Business Owner, Product Owner) in `signers.yml`; each signer has a role and an admin flag.
+  Analyst, Business Owner, Product Owner) in `organization.yml` (`signing.allowed_roles`); each signer in
+  `signers.yml` has a role (the admin flag comes with L2). `allowed_roles` left in `signers.yml` refuses
+  signing, so the two files can never disagree.
+- **Who is signing comes only from the identity source** (`countersign_core/identity.py`, step 4): today
+  git plus `signers.yml`, read with every `GIT_*` variable removed. Sign, revoke, reject, the Status screen
+  and the commit guard all ask it. No token, setting or environment variable names a signer.
 - **Two approvals.** An allowed signer signs in Countersign (V3), then the approver accepts in Collibra
   (V1). Countersign never marks anything certified or approved in Collibra.
 - **Separation of duties** (the Countersign signer can't also be the Collibra approver) is off by default
@@ -91,12 +96,13 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
 | `scripts/countersign_core/rules.py` | Rule results: passed, failed or not checked. Each check declares the access it needs (`Access`) and its kind (automatic; AI-assisted and attestation reserved, always not checked). `dbt_state.dbt_access` says what the dbt project offers; the Service rules plug in the same way later |
-| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Nothing reads it yet except the check (`allowed_roles` moves here in step 4, the sensitivity keys in step 8). New organizations copy `governance/templates/organization.yml` |
+| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Read by the check and by the identity core (`adapters.identity`, `signing.allowed_roles`, from step 4); the sensitivity keys move here in step 8. New organizations copy `governance/templates/organization.yml` |
+| `scripts/countersign_core/identity.py` | The identity interface (`IdentitySource`: `current`, `signer_for`, `confirms`, `people`, `ledger_fields`) and its one implementation, `GitSigners`; the core's role rules and `acting()`, worked out once per confirmation, whose `entry_fields()` every ledger entry copies |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts, and the read-only inbox and review used by the review app |
 | `governance/signed/` | Signed-definition snapshots, one file per fingerprint; written when signing |
 | `run_app.ps1` + `scripts/review_app/` | The review app (Streamlit): start it with `run_app.ps1`, then open http://127.0.0.1:8501. Status screen so far (read only); Inbox and Review come next |
-| `governance/signers.yml` | Who may sign: `allowed_roles`, and each signer ID with the git user.name and user.email it must match and their role (no default role; the admin flag comes with L2) |
+| `governance/signers.yml` | The people (data for the git identity source): each signer ID with the git user.name and user.email it must match and their role (no default role; the admin flag comes with L2). Which roles may sign is in `organization.yml` |
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`. Entries from the first `"schema": 2` entry on record `signer_role`; the 55 earlier entries have none |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |

@@ -1,7 +1,7 @@
 # Plan: enterprise foundations (roadmap step 2, "foundations first")
 
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
-(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
+(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Step 4 plan approved 2026-12-01. Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
 any change.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
@@ -724,6 +724,48 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
   identity adapter is a person-identity adapter, and `allowed_roles` lives only in `organization.yml`.
 - The Status screen shows "Business Owner signing: on/off", worked out from `allowed_roles` (answer 3).
 - **After:** 219 tests, 38 safety checks, rubric 8 of 8; still 46 signed.
+- **Step 4 plan as approved (2026-12-01),** based on the code at bb0a9f2 (224 tests, 36 safety checks):
+  - **Interface** (`identity.py`): `Identity` (source, subject, name, email), `Signer` (ID, name, email, role)
+    and `IdentitySource` with `current()`, `signer_for()`, `confirms()`, `people()` and `ledger_fields()`.
+    `GitSigners` is the only source. The core keeps `identity_source(project)` (reads `adapters.identity`),
+    the role rules (fixed `ROLES` plus `signing.allowed_roles`, and the leftover check) and `acting()`, worked
+    out once per confirmation; each entry copies `entry_fields()` (signer, signer_role and the source's ledger
+    fields), so a later R-093 `batch_id` needs no interface change.
+  - **Every place that works out the signer goes through it:** `plan_sign`, `commit`, `revoke`,
+    `sign_reviewed`, `reject_draft`, the Status screen's "Signing as" line and signers table, `sign.py`'s plan
+    header, the commit guard's today's list and configure (always the git source, whatever
+    `adapters.identity` says), and the two signer safety checks. The commit guard's old lists (each parent's
+    `signers.yml`) are still read from history.
+  - **Two fixes found while planning:** `GitSigners` reads git with every `GIT_*` variable removed, because
+    `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` and `GIT_CONFIG_PARAMETERS` change what
+    `git config user.name` returns; and no message repeats a git name or address that doesn't match a listed
+    signer.
+  - `allowed_roles` left in `signers.yml` refuses sign, revoke and reject, and shows on the Status line, even
+    when the values agree. `sign.py status` and `verify` don't read the identity or the settings.
+  - **Tests (+17):** 15 in `tests/test_identity.py` (generated `.invalid` identities), 2 in
+    `test_settings.py`; `test_roles.py` keeps its count. **Safety checks (+3, 2 changed).**
+    **After:** 241 tests, 39 safety checks, rubric 8 of 8, 5 of 5 usable, 55 entries, 46 signed.
+  - **The stop for this step:** a dry run on a scratch copy with one metric unsigned, with the old code and the
+    new. Commit only if the plan output and the entry each would write match field for field.
+  - Also tidies the duplicated "Update packages" block in `.gitignore` (same patterns, harmless).
+- **The owner's answers to the step 4 plan (2026-12-01):** all nine recommendations accepted.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Keep showing the email in `sign.py`'s plan header when it matches? | **Yes** (output unchanged) |
+| 2 | Read git with every `GIT_*` variable removed? | **Yes** |
+| 3 | `status` and `verify` work with a broken `organization.yml`? | **Yes**; sign, revoke, reject and "Signing as" refuse |
+| 4 | Keep `settings_version` at 1? | **Yes** |
+| 5 | Commit guard always uses the git source? | **Yes** |
+| 6 | Replace the owner's name in older test fixtures? | **Later**, as a separate change |
+| 7 | Draft log keeps `git_name` and `git_email` on reject? | **Yes** (R-021 record; the log is git-ignored) |
+| 8 | Bulk-signing settings placeholders now? | **No**, with R-093 |
+| 9 | Fix the profiler's tie order? | **Later**, as a separate change |
+
+  Before committing: the scratch-copy dry run must match; the pipeline output, every report it writes, the new
+  Status lines and `check_settings.py` output are scanned for the owner's name (any part), email and email-shaped
+  text; and the commit identity check runs over the whole history. The two regenerated files (exposure report,
+  profile) were discarded.
 
 ### Step 5. Swappable ledger storage (N-009, toward N-004)
 - **Files:** `scripts/countersign_core/ledger_store.py` (new), `ledger.py`, `signing.py`, `inbox.py`,

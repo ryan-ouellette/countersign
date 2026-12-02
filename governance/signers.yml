@@ -2,14 +2,14 @@
 # and on the command line. Signing is refused unless this machine's git user.name and user.email match
 # the entry for the signer named with --signer; both are recorded in every ledger entry.
 #
-# Roles: allowed_roles lists the roles this organization lets sign in Countersign, chosen from
-# Business Analyst, Business Owner and Product Owner (no other role can ever sign). Each signer needs
-# a role from that list; there is no default, and signing is refused without one. The role is recorded
-# in every new ledger entry as signer_role.
+# Roles: each signer needs a role; there is no default, and signing is refused without one. Which roles
+# may sign is set in governance/organization.yml (signing.allowed_roles), chosen from Business Analyst,
+# Business Owner and Product Owner (no other role can ever sign). allowed_roles must not appear in this
+# file: if it does, signing is refused, so the two files can never disagree. The role is recorded in
+# every new ledger entry as signer_role.
 #
 # Only people are listed here: never a service account, bot or AI agent. Changes to this file are
 # tracked in git history, not as ledger entries.
-allowed_roles: [Business Analyst, Business Owner, Product Owner]
 signers:
   ryan-ouellette:
     name: Ryan Ouellette

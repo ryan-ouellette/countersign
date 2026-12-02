@@ -9,8 +9,8 @@ Two kinds of setting:
                            file never claims a protection Countersign doesn't give (decision N3).
     recorded only          conventions, retention and notices: validated, may be changed, used by nothing yet.
 
-Nothing outside scripts/check_settings.py and the safety checks reads the settings yet. signing.allowed_roles
-arrives in step 4 and the sensitivity keys in step 8, each with its own validation.
+Read by: scripts/check_settings.py, the safety checks, and from step 4 the identity core (identity.py), which
+reads adapters.identity and signing.allowed_roles. The sensitivity keys arrive in step 8.
 
     load_settings(project) -> Settings     raises SettingsError
     settings_problems(path, project)       the problems in one file, without raising (for the checks)
@@ -29,7 +29,7 @@ from typing import Any, Callable
 
 import yaml
 
-from .ledger import STATUSES
+from .ledger import ROLES, STATUSES
 from .project import Project
 
 SETTINGS_VERSION = 1
@@ -201,6 +201,24 @@ def _ai_providers(key: str, value: Any, _: Project) -> list[str]:
     return problems
 
 
+def _allowed_roles(key: str, value: Any, _: Project) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of roles, found {_kind(value)}"]
+    if not value:
+        return [f"{key}: is empty, so nobody could sign; list at least one of {', '.join(ROLES)}"]
+    problems = []
+    for i, role in enumerate(value):
+        if not isinstance(role, str):
+            problems.append(f"{key}[{i}]: must be a role, found {_kind(role)}")
+        elif role not in ROLES:
+            problems.append(f'{key}: unknown role "{role}"; only {", ".join(ROLES)} can ever sign')
+    names = [r for r in value if isinstance(r, str)]
+    repeated = sorted({r for r in names if names.count(r) > 1})
+    if repeated:
+        problems.append(f"{key}: lists {', '.join(repeated)} more than once")
+    return problems
+
+
 def _source_systems(key: str, value: Any, _: Project) -> list[str]:
     if not isinstance(value, list):
         return [f"{key}: must be a list, found {_kind(value)}"]
@@ -301,6 +319,9 @@ SHAPE: dict = {
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
         "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
+    },
+    "signing": {
+        "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
     },
     "toggles": {
         "separation_of_duties": _per_model_toggle("separation of duties"),

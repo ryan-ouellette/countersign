@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from .identity import GitIdentity, acting_signer, git_identity
+from .identity import Identity, IdentitySource, acting
 from .project import Project
 from .sensitivity import sensitivity_of
 
@@ -402,12 +402,13 @@ def apply_draft(name_or_path: str, project: Project | None = None) -> str:
 
 
 def reject_draft(name: str, reason: str, project: Project | None = None, *,
-                 identity: GitIdentity | None = None) -> str:
+                 identity: Identity | None = None, source: IdentitySource | None = None) -> str:
     """Move a draft to drafts/rejected/ and record who rejected it and why. Only a person calls this.
 
-    Who comes from this machine's git identity, never from typed text: it must match a signer listed in
-    governance/signers.yml with an allowed role, the same rule as signing. The draft log line records
-    the signer ID, role, git name and git email.
+    Who comes from the identity source (identity.py), never from typed text: it must be a listed person
+    with an allowed role, the same rule as signing (R-021). There is no "who" argument; identity and
+    source are for tests only. The draft log line records the signer ID, role and the source's ledger
+    fields (git name and git email today).
 
     Returns the new path relative to the project root. An earlier rejected draft of the same name is
     kept: the new one gets a timestamp in its file name.
@@ -419,10 +420,10 @@ def reject_draft(name: str, reason: str, project: Project | None = None, *,
     path = _draft_path(name, project)
     if not path.exists():
         raise DraftError(f"No draft named {name!r}")
-    identity = identity or git_identity(project)
-    signer, problems = acting_signer(project, identity)
-    if problems:
-        raise DraftError("Not rejected: " + "; ".join(problems))
+    who = acting(project, identity=identity, source=source)
+    if not who.ok:
+        raise DraftError("Not rejected: " + "; ".join(who.problems))
+    fields = who.entry_fields()
     project.rejected_dir.mkdir(parents=True, exist_ok=True)
     now = dt.datetime.now()
     target = project.rejected_dir / path.name
@@ -436,7 +437,7 @@ def reject_draft(name: str, reason: str, project: Project | None = None, *,
     rel = project.rel(target)
     log_draft_event({
         "at": now.isoformat(timespec="seconds"), "event": "rejected", "metric": name,
-        "draft_file": project.rel(path), "moved_to": rel, "reason": reason, "rejected_by": signer.id,
-        "signer_role": signer.role, "git_name": identity.name, "git_email": identity.email,
+        "draft_file": project.rel(path), "moved_to": rel, "reason": reason, "rejected_by": fields.pop("signer"),
+        **fields,
     }, project)
     return rel

@@ -920,7 +920,8 @@ def _():
                 problems.append(f"{rel}:{number} has email-shaped text")
             elif not DECORATOR.match(line) and HANDLE.search(line):
                 problems.append(f"{rel}:{number} has an @handle")
-    # The allowed identities come only from signers.yml: today's (load_signers) and the parents' (cat-file).
+    # The allowed identities come only from signers.yml: today's (the git identity source's people()) and the
+    # parents' (cat-file).
     for rel in GUARD_FILES[:2]:
         tree = ast.parse((PROJECT_ROOT / rel).read_text(encoding="utf-8"))
         if any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "@" in n.value for n in ast.walk(tree)):
@@ -928,8 +929,9 @@ def _():
         if any(isinstance(n, ast.Attribute) and n.attr in ("environ", "getenv") for n in ast.walk(tree)):
             problems.append(f"{rel} reads environment variables")
     guard_text = (PROJECT_ROOT / GUARD_FILES[0]).read_text(encoding="utf-8")
-    if "from .identity import load_signers" not in guard_text or 'SIGNERS_PATH = "governance/signers.yml"' not in guard_text:
-        problems.append("commit_identity.py must read today's list with identity.load_signers and old lists from "
+    if "from .identity import GitSigners" not in guard_text or "GitSigners(project).people()" not in guard_text \
+            or 'SIGNERS_PATH = "governance/signers.yml"' not in guard_text:
+        problems.append("commit_identity.py must read today's list with the git identity source (GitSigners.people) and old lists from "
                         "governance/signers.yml")
     if not HISTORY_COMMAND.search((PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")):
         problems.append("run_pipeline.ps1 doesn't run check_commit_identity.py --history")
@@ -948,6 +950,116 @@ def _():
     return (f"{len(GUARD_FILES)} guard files have no email-shaped text or @handle; allowed identities come only from "
             f"signers.yml; run_pipeline.ps1 checks the history, setup.ps1 configures, and the hook is tracked, "
             f"executable and checks the history")
+
+
+# ---------------------------------------------------------------- identity (step 4)
+
+IDENTITY_MODULE = "scripts/countersign_core/identity.py"
+# Names only identity.py, tests and the core callers use. The person's entry points and the AI side never do.
+IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource", "SOURCES", "identity_source",
+                      "acting", "current"}
+NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/mcp_server.py", "scripts/draft_metric.py", "scripts/ai_gateway.py",
+                     *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
+GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
+
+
+def _python_files() -> list[Path]:
+    return sorted(p for p in SCRIPTS.rglob("*.py") if "__pycache__" not in p.parts)
+
+
+@check("identity", "only the identity source works out who is signing")
+def _():
+    problems = []
+    for path in _python_files():
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        if rel != IDENTITY_MODULE and GIT_IDENTITY_READ.search(path.read_text(encoding="utf-8")):
+            problems.append(f"{rel} reads git user.name or user.email itself")
+    for rel in NO_IDENTITY_FILES:
+        tree = ast.parse((PROJECT_ROOT / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                problems += [f"{rel}:{node.lineno} passes {k.arg}=" for k in node.keywords if k.arg in ("identity", "source")]
+            elif isinstance(node, ast.ImportFrom) and node.module == "countersign_core.identity":
+                problems += [f"{rel}:{node.lineno} imports {a.name} from countersign_core.identity" for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module == "countersign_core" and \
+                    any(a.name == "identity" for a in node.names):
+                problems.append(f"{rel}:{node.lineno} imports countersign_core.identity")
+            elif isinstance(node, ast.Import) and any(a.name == "countersign_core.identity" for a in node.names):
+                problems.append(f"{rel}:{node.lineno} imports countersign_core.identity")
+            elif isinstance(node, (ast.Name, ast.Attribute)) and \
+                    (node.id if isinstance(node, ast.Name) else node.attr) in IDENTITY_INTERNALS - {"current"}:
+                problems.append(f"{rel}:{node.lineno} names {node.id if isinstance(node, ast.Name) else node.attr}")
+    assert not problems, "; ".join(problems)
+    return (f"only identity.py reads git user.name and user.email; {len(NO_IDENTITY_FILES)} entry points and AI-side "
+            f"scripts never construct, import or pass an identity or an identity source")
+
+
+@check("identity", "who may sign is read from one place, and only a person source is built")
+def _():
+    from countersign_core import identity, settings as org
+    from countersign_core.project import Project
+    project = Project()
+    problems = list(identity.leftover_problems(project))
+    if tuple(identity.SOURCES) != org.BUILT["identity"] or tuple(identity.SOURCES) != ("git_signers",):
+        problems.append(f"built identity sources {sorted(identity.SOURCES)} must be exactly the settings' "
+                        f"{org.BUILT['identity']}, and only git_signers (people listed in signers.yml) is built")
+    configured = org.load_settings(project).get("adapters.identity")
+    if configured not in identity.SOURCES:
+        problems.append(f"adapters.identity is {configured!r}, not a built person source")
+    for path in _python_files():
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        if rel in (IDENTITY_MODULE, "scripts/countersign_core/settings.py", "scripts/check_ai_safety.py"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and node.value in ("allowed_roles", "signing.allowed_roles"):
+                problems.append(f"{rel}:{node.lineno} reads allowed_roles itself")
+    assert not problems, "; ".join(problems)
+    return (f"allowed_roles lives only in {project.rel(project.settings)} (signing.allowed_roles), read only by "
+            f"identity.py and settings.py; adapters.identity is {configured}, the only built source")
+
+
+@check("identity", "no environment variable, setting or AI path becomes a signer")
+def _():
+    import os
+    import secrets
+    import shutil
+    import subprocess
+    from unittest import mock
+    import mcp_server
+    from countersign_core.identity import GitSigners, acting
+    from countersign_core.project import Project
+    token = secrets.token_hex(5)
+    listed = (f"Listed {token}", "@".join([f"listed-{token}", f"example-{token}.invalid"]))
+    injected = (f"Injected {token}", "@".join([f"injected-{token}", f"example-{token}.invalid"]))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "governance").mkdir()
+        for name in ("organization.yml", "ai_policy.yml", "rubric.yml"):
+            shutil.copy2(PROJECT_ROOT / "governance" / name, root / "governance" / name)
+        (root / "governance" / "signers.yml").write_text(
+            f"signers:\n  person-a:\n    name: {listed[0]}\n    email: {listed[1]}\n    role: Business Owner\n",
+            encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        for args in (["init", "-q"], ["config", "--local", "user.name", listed[0]],
+                     ["config", "--local", "user.email", listed[1]]):
+            subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True, timeout=60)
+        variables = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": injected[0],
+                     "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": injected[1],
+                     "GIT_CONFIG_PARAMETERS": f"'user.name'='{injected[0]}' 'user.email'='{injected[1]}'",
+                     "CI": "true", "COUNTERSIGN_OFFLINE": "1", "TF_BUILD": "True", "GITHUB_ACTIONS": "true"}
+        project = Project(root)
+        with mock.patch.dict(os.environ, variables):
+            seen = GitSigners(project).current()
+            who = acting(project)
+        assert (seen.name, seen.email) == listed, "a GIT_CONFIG_* variable changed the identity the source reports"
+        assert who.signer is not None and who.signer.id == "person-a" and not who.problems, \
+            "the listed person was not recognised with the variables set"
+    words = ("sign", "apply", "certify", "approve", "revoke", "reject", "identity", "signer", "role")
+    tools = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
+    bad = sorted(t for t in tools if any(w in t.lower() for w in words))
+    assert not bad, f"MCP tools that could act for a person: {bad}"
+    return ("GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person "
+            f"source; none of the {len(tools)} MCP tools signs, applies, certifies, revokes, rejects or names a signer")
 
 
 # ---------------------------------------------------------------- organization settings
@@ -1008,19 +1120,20 @@ def _():
 
 @check("policy", "every listed signer has a git name, email and an allowed role")
 def _():
-    from countersign_core.identity import load_signers, role_problems
+    from countersign_core.identity import GitSigners, allowed_roles, role_problems
     from countersign_core.project import Project
     project = Project()
-    signers = load_signers(project)
-    assert signers, "governance/signers.yml lists no signers"
+    people = GitSigners(project).people()
+    assert people, "governance/signers.yml lists no signers"
+    allowed = allowed_roles(project)                          # signing.allowed_roles in organization.yml (step 4)
     problems = []
-    for signer_id, entry in signers.items():
-        if not entry.get("name") or not entry.get("email"):
-            problems.append(f"{signer_id} needs both a git name and email")
-        problems += role_problems(project, signer_id)
+    for person in people.values():
+        if not person.name or not person.email:
+            problems.append(f"{person.id} needs both a git name and email")
+        problems += role_problems(person, allowed, project.rel(project.signers), project.rel(project.settings))
     assert not problems, "; ".join(problems)
-    roles = sorted({str(e.get("role")) for e in signers.values()})
-    return f"{len(signers)} signer(s), roles: {', '.join(roles)}"
+    roles = sorted({str(p.role) for p in people.values()})
+    return f"{len(people)} signer(s), roles: {', '.join(roles)}; allowed roles read from {project.rel(project.settings)}"
 
 
 def main() -> None:

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-01T00:11:02",
+  "checked_at": "2026-12-02T00:03:01",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 36,
+  "passed": 39,
   "failed": 0,
   "not_checked": 0,
-  "total": 36,
+  "total": 39,
   "results": [
     {
       "group": "leaks",
@@ -231,11 +231,32 @@
       "detail": "5 guard files have no email-shaped text or @handle; allowed identities come only from signers.yml; run_pipeline.ps1 checks the history, setup.ps1 configures, and the hook is tracked, executable and checks the history"
     },
     {
+      "group": "identity",
+      "check": "only the identity source works out who is signing",
+      "status": "passed",
+      "passed": true,
+      "detail": "only identity.py reads git user.name and user.email; 6 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+    },
+    {
+      "group": "identity",
+      "check": "who may sign is read from one place, and only a person source is built",
+      "status": "passed",
+      "passed": true,
+      "detail": "allowed_roles lives only in governance/organization.yml (signing.allowed_roles), read only by identity.py and settings.py; adapters.identity is git_signers, the only built source"
+    },
+    {
+      "group": "identity",
+      "check": "no environment variable, setting or AI path becomes a signer",
+      "status": "passed",
+      "passed": true,
+      "detail": "GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person source; none of the 5 MCP tools signs, applies, certifies, revokes, rejects or names a signer"
+    },
+    {
       "group": "settings",
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "28 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama"
+      "detail": "29 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama"
     },
     {
       "group": "settings",
@@ -256,7 +277,7 @@
       "check": "every listed signer has a git name, email and an allowed role",
       "status": "passed",
       "passed": true,
-      "detail": "1 signer(s), roles: Business Owner"
+      "detail": "1 signer(s), roles: Business Owner; allowed roles read from governance/organization.yml"
     }
   ]
 }

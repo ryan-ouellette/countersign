@@ -43,7 +43,7 @@ class SettingsTest(TempProject):
         self.assertEqual(s.get("conventions.metric_table"), {"name": None, "id_column": None})
         self.assertEqual(s.get("retention.backup_days"), 90)
         self.assertEqual((s.get("notices.naming_notice_every_days"), s.get("notices.admin_alert_after")), (7, 5))
-        self.assertNotIn("signing", s.data, "allowed_roles moves in step 4, not before")
+        self.assertEqual(s.get("signing.allowed_roles"), ["Business Analyst", "Business Owner", "Product Owner"])
         self.assertNotIn("sensitivity", s.data, "the sensitivity keys move in step 8, not before")
 
     # 2
@@ -183,6 +183,32 @@ class SettingsTest(TempProject):
         bad = run()
         self.assertEqual(bad.returncode, 1, bad.stdout)
         self.assertIn("governance/templates/organization.yml has 1 problem(s)", bad.stdout)
+
+    # 16 (step 4)
+    def test_allowed_roles_must_be_a_list_of_known_roles_without_repeats(self):
+        line = "allowed_roles: [Business Analyst, Business Owner, Product Owner]"
+        cases = [("allowed_roles: Business Owner", "signing.allowed_roles: must be a list of roles, found text"),
+                 ("allowed_roles: []", "signing.allowed_roles: is empty, so nobody could sign"),
+                 ("allowed_roles: [Business Owner, Data Steward]",
+                  'signing.allowed_roles: unknown role "Data Steward"; only Business Analyst, Business Owner, '
+                  "Product Owner can ever sign"),
+                 ("allowed_roles: [Business Owner, Business Owner]",
+                  "signing.allowed_roles: lists Business Owner more than once")]
+        for new, expected in cases:
+            with self.subTest(new=new):
+                self.edit(DEMO, line, new)
+                self.assertProblem(expected)
+                self.edit(DEMO, new, line)
+        self.assertEqual(load_settings(self.project).get("signing.allowed_roles"),
+                         ["Business Analyst", "Business Owner", "Product Owner"])
+
+    # 17 (step 4)
+    def test_template_lists_the_three_roles_and_check_settings_shows_them(self):
+        self.path(DEMO).write_text(self.path(TEMPLATE).read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(load_settings(self.project).get("signing.allowed_roles"),
+                         ["Business Analyst", "Business Owner", "Product Owner"])
+        rows = {key: note for key, _, note in S.describe(load_settings(self.project))}
+        self.assertEqual(rows["signing.allowed_roles"], "built; read by signing from step 4")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ Which list a commit is checked against: signers.yml as it was in the commit's pa
 merge). Today's list is used only when no parent has a signers.yml, such as the root commit. So removing a
 signer never fails their old commits, and a commit can't approve itself by adding its own email.
 
-    allow_list(project)               today's (name, email) pairs, from identity.load_signers
+    allow_list(project)               today's (name, email) pairs, from the git identity source's people()
     would_commit_problems(project)    layer 1: the identity git would use for the next commit
     hooks_path_problem(project)       layer 1 on a person's machine: the pre-push hook is turned on
     check_history(project, revs)      layers 2 and 4: every commit reachable from HEAD (or each rev),
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from .identity import load_signers
+from .identity import GitSigners
 from .project import Project
 
 SIGNERS_PATH = "governance/signers.yml"     # as git names it, inside any commit
@@ -72,9 +72,15 @@ def _pairs(signers: dict) -> frozenset[tuple[str, str]]:
                      for e in (signers or {}).values() if isinstance(e, dict) and e.get("email"))
 
 
+def _today(project: Project) -> dict[str, dict]:
+    """Today's people, from the git identity source. Always git, whatever adapters.identity says: commits
+    are git's."""
+    return {s.id: {"name": s.name, "email": s.email} for s in GitSigners(project).people().values()}
+
+
 def allow_list(project: Project) -> frozenset[tuple[str, str]]:
     """Today's allowed (name, lower-case email) pairs: exactly the signers in governance/signers.yml."""
-    return _pairs(load_signers(project))
+    return _pairs(_today(project))
 
 
 def _pairs_from_text(text: str) -> frozenset[tuple[str, str]]:
@@ -226,7 +232,7 @@ def configure(project: Project, signer: str | None = None) -> list[str]:
 
     Writes only .git/config (git config --local), never the global config. Safe to run again.
     """
-    signers = load_signers(project)
+    signers = _today(project)
     ids = sorted(signers)
     if not ids:
         raise CommitIdentityError(f"{SIGNERS_PATH} lists no signers, so there is no identity to set")

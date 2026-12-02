@@ -3,13 +3,15 @@
     build_status(project, identity=None) -> Status
 
 Sections, each of which carries a `problem` instead of failing when its source is missing:
-    who         the signer this machine's git identity belongs to, with their role
+    who         the signer the identity source (identity.py) says is at the keyboard, with their role; a
+                name that doesn't match a listed signer is never shown
     governance  the live governance evaluation (models and metrics, rubric, signed, usable by the AI);
                 computed fresh, so governance/report.json is not rewritten. Each rubric result is passed,
                 failed or not checked; without a dbt manifest every item is listed as not checked
     ledger      chain, entry problems, counts by status, snapshots, and how many entries record a role
     build       when dbt last built, and which files changed since
-    signers     the allowed roles, and each signer with their role (no email addresses)
+    signers     the identity source, the allowed roles (from organization.yml), Business Owner signing on or
+                off, and each signer with their role (no email addresses)
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline
 
 Every date and time is shown in one friendly local format, for example "Nov 27, 2026, 11:34 PM"
@@ -57,9 +59,10 @@ from . import ledger
 from . import rules
 from .dbt_state import dbt_access, stale_files
 from .governance import evaluate
-from .identity import GitIdentity, allowed_roles, git_identity, load_signers, role_problems, signer_for
+from .identity import Identity, IdentityError, acting, allowed_roles, identity_source, leftover_problems, role_allowed
 from .items import load_items
 from .project import Project
+from .settings import SettingsError
 from .signing import verify
 
 
@@ -73,7 +76,7 @@ class Who:
     @property
     def label(self) -> str:
         if self.signer_id is None:
-            return f"{self.name or 'unknown git user'}: not a listed signer, so signing will be disabled"
+            return "this machine's identity: not a listed signer, so signing will be disabled"
         return f"{self.name}, {self.role or 'no role'}"
 
 
@@ -132,6 +135,14 @@ class Status:
     signers: list[SignerRow]
     safety: SafetySection
     access: str = ""                     # what this run could read, in one line
+    identity_source_name: str | None = None   # adapters.identity, e.g. git_signers
+    allowed_roles_from: str = ""         # the file allowed_roles is read from
+    signing_problems: list[str] = field(default_factory=list)   # settings or leftover problems: signing is off
+
+    @property
+    def business_owner_signing(self) -> bool:
+        """On when Business Owner is in signing.allowed_roles (there is no separate toggle)."""
+        return "Business Owner" in self.allowed_roles
 
     @property
     def usable_metrics(self) -> int:
@@ -147,12 +158,11 @@ class Status:
         return {s: sum(1 for r in everything if r.get("rubric_status") == s) for s in rules.STATUSES}
 
 
-def _who(project: Project, identity: GitIdentity | None) -> Who:
-    identity = identity or git_identity(project)
-    signer = signer_for(identity, project)
-    if signer is None:
-        return Who(identity.name or None, None, None, ["not a listed signer"])
-    return Who(signer.name, signer.role, signer.id, role_problems(project, signer.id))
+def _who(project: Project, identity: Identity | None) -> Who:
+    who = acting(project, identity=identity)
+    if who.signer is None:
+        return Who(None, None, None, who.problems or ["not a listed signer"])
+    return Who(who.signer.name, who.signer.role, who.signer.id, who.problems)
 
 
 def _ledger(project: Project) -> LedgerSection:
@@ -192,7 +202,7 @@ def _safety(project: Project) -> SafetySection:
     return section
 
 
-def build_status(project: Project | None = None, identity: GitIdentity | None = None) -> Status:
+def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:
     project = project or Project()
     dbt = dbt_access(project)
     report = evaluate(project, dbt.manifest, access=dbt.access, manifest_built_at=dbt.manifest_built_at)
@@ -206,12 +216,17 @@ def build_status(project: Project | None = None, identity: GitIdentity | None = 
         build.built_at = friendly_time(dbt.state.built_at)
         build.stale = sorted({f for it in load_items(project).values() for f in stale_files(it, dbt.state, project)})
 
-    allowed = allowed_roles(project)
-    signers = [SignerRow(sid, str(entry.get("name", "")), entry.get("role"),
-                         not role_problems(project, sid))
-               for sid, entry in load_signers(project).items()]
+    allowed, signers, source_name, signing_problems = [], [], None, leftover_problems(project)
+    try:
+        source = identity_source(project)
+        allowed = allowed_roles(project)
+        source_name = source.name
+        signers = [SignerRow(p.id, p.name, p.role, role_allowed(p.role, allowed)) for p in source.people().values()]
+    except (SettingsError, IdentityError) as e:
+        signing_problems.insert(0, str(e))
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
-                  allowed, signers, _safety(project), dbt.access.describe())
+                  allowed, signers, _safety(project), dbt.access.describe(), source_name,
+                  project.rel(project.settings), signing_problems)
 
 
 def generated_at() -> str:
