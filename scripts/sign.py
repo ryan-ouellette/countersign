@@ -13,6 +13,9 @@ Usage (from the project root):
     python scripts/sign.py sign fct_independent_expenditures --signer ryan-ouellette --dry-run
     python scripts/sign.py revoke metric:candidates_targeted --signer ryan-ouellette --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
+    python scripts/sign.py check-append                # read only: every committed version of the ledger, and
+                                                       # the working file, only added lines (run_pipeline, CI)
+    python scripts/sign.py check-append --rev <sha>    # the same, for that commit's history (pull requests)
 
 Run `dbt build` inside fec_semantic first: signing checks the tests from the last build. A check that
 can't run (no manifest, no real build results, files changed since the build) is "not checked", and that
@@ -31,6 +34,7 @@ import sys
 
 from countersign_core import ledger, rules, snapshots
 from countersign_core.items import load_items
+from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
 from countersign_core.signing import SignPlan, commit, item_statuses, plan_sign, readiness, revoke, verify
 
@@ -109,7 +113,7 @@ def cmd_status(args) -> int:
 def cmd_verify(args) -> int:
     project = Project()
     result = verify(project)
-    print(f"Sign-off ledger: {project.rel(project.ledger)} ({result.entry_count} entries)")
+    print(f"Sign-off ledger: {ledger_store(project).location()} ({result.entry_count} entries)")
     if result.chain_problems:
         print("  Chain: BROKEN")
         for p in result.chain_problems:
@@ -181,7 +185,7 @@ def cmd_sign(args) -> int:
         print("Nothing written.")
         return 1
     written = commit(plan)
-    print(f"Signed {len(written)} item(s) into {plan.project.rel(plan.project.ledger)}.")
+    print(f"Signed {len(written)} item(s) into {ledger_store(plan.project).location()}.")
     return 0
 
 
@@ -214,6 +218,26 @@ def cmd_backfill(args) -> int:
         return 1
     print(f"Wrote {len(written)} snapshot(s). The ledger was not changed. "
           f"Commit {project.rel(project.signed_dir)} when you are ready.")
+    return 0
+
+
+def cmd_check_append(args) -> int:
+    """Read only: the ledger only ever grew, across git history and in the working file."""
+    project = Project()
+    store = ledger_store(project)
+    if store.name != "jsonl":
+        print(f"Append-only: not checked: there is no append-only check for the {store.name} ledger store. "
+              f"\"Not checked\" fails like a failure.")
+        return 1
+    result = append_only_problems(project, args.rev or None)
+    print(f"Sign-off ledger {store.location()}: {result.changes} change(s) in {result.commits} commit(s)"
+          + (f"; working file {result.working_file}" if result.working_file else ""))
+    if result.problems:
+        for p in result.problems:
+            print(f"  - {p}")
+        print("Append-only check failed: a line already in the ledger was changed or removed.")
+        return 1
+    print("Append-only: every change only added lines.")
     return 0
 
 
@@ -261,6 +285,12 @@ def main() -> None:
                        help="One time: store the definitions of imported entries whose items are unchanged")
     p.add_argument("--dry-run", action="store_true", help="Show what would be written, write nothing")
     p.set_defaults(func=cmd_backfill)
+
+    p = sub.add_parser("check-append",
+                       help="Read only: check that every committed version of the ledger only added lines")
+    p.add_argument("--rev", action="append", default=[],
+                   help="check this commit's history instead of HEAD and the working file (repeatable)")
+    p.set_defaults(func=cmd_check_append)
 
     args = parser.parse_args()
     sys.exit(args.func(args))

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-02T00:03:01",
+  "checked_at": "2026-12-02T22:34:20",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 39,
+  "passed": 43,
   "failed": 0,
   "not_checked": 0,
-  "total": 39,
+  "total": 43,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "22 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "23 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -155,10 +155,10 @@
     },
     {
       "group": "structure",
-      "check": "AI-side scripts import nothing from signing, snapshots, inbox or review",
+      "check": "AI-side scripts import nothing from signing, snapshots, inbox, review or the ledger store",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, mcp_server load none of inbox, review, signing, snapshots, directly or indirectly"
+      "detail": "ai_gateway, draft_metric, mcp_server load none of inbox, ledger_store, review, signing, snapshots, directly or indirectly"
     },
     {
       "group": "structure",
@@ -179,7 +179,7 @@
       "check": "the sign-off ledger and snapshots are protected from line-ending conversion",
       "status": "passed",
       "passed": true,
-      "detail": "ledger is explicit LF text with no CR bytes; snapshots are never converted"
+      "detail": "ledger is explicit LF text with no CR bytes, and the store appends LF only; snapshots are never converted"
     },
     {
       "group": "ci",
@@ -250,6 +250,34 @@
       "status": "passed",
       "passed": true,
       "detail": "GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person source; none of the 5 MCP tools signs, applies, certifies, revokes, rejects or names a signer"
+    },
+    {
+      "group": "ledger",
+      "check": "the ledger store can only read and append",
+      "status": "passed",
+      "passed": true,
+      "detail": "2 store classes offer only append, head, location, read_lines; the file is opened only to read (rb) or append (ab), never rewritten, truncated or removed"
+    },
+    {
+      "group": "ledger",
+      "check": "only the ledger store touches signoffs.jsonl",
+      "status": "passed",
+      "passed": true,
+      "detail": "no code under scripts/ outside ledger_store.py names the ledger file or builds a store (these checks read it as stored and append only to a temporary store); Project has no ledger path"
+    },
+    {
+      "group": "ledger",
+      "check": "the ledger store comes from the settings, and only jsonl is built",
+      "status": "passed",
+      "passed": true,
+      "detail": "jsonl is the only store; postgres, unknown, missing key, missing file each stop with the reason, nothing falls back"
+    },
+    {
+      "group": "ledger",
+      "check": "the sign-off ledger is append-only across git history",
+      "status": "passed",
+      "passed": true,
+      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 26 commit(s), all appends; working file matches HEAD"
     },
     {
       "group": "settings",

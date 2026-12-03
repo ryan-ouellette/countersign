@@ -69,6 +69,9 @@ jobs:
       - name: Sign-off ledger (chain, entries, snapshots)
         run: python scripts/sign.py verify --strict-ledger
 
+      - name: Sign-off ledger is append-only (every committed version)
+        run: python scripts/sign.py check-append --rev ${{ github.event.pull_request.head.sha || github.sha }}
+
       - name: Commit identity (every commit carries a listed signer's email)
         run: python scripts/check_commit_identity.py --history --rev ${{ github.event.pull_request.head.sha || github.sha }}
 

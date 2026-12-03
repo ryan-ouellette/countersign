@@ -9,8 +9,9 @@ Two kinds of setting:
                            file never claims a protection Countersign doesn't give (decision N3).
     recorded only          conventions, retention and notices: validated, may be changed, used by nothing yet.
 
-Read by: scripts/check_settings.py, the safety checks, and from step 4 the identity core (identity.py), which
-reads adapters.identity and signing.allowed_roles. The sensitivity keys arrive in step 8.
+Read by: scripts/check_settings.py, the safety checks, from step 4 the identity core (identity.py), which
+reads adapters.identity and signing.allowed_roles, and from step 5 the ledger store (ledger_store.py), which
+reads adapters.ledger_store alone (load_setting). The sensitivity keys arrive in step 8.
 
     load_settings(project) -> Settings     raises SettingsError
     settings_problems(path, project)       the problems in one file, without raising (for the checks)
@@ -394,6 +395,34 @@ def load_settings(project: Project | None = None) -> Settings:
         raise SettingsError(where, problems)
     data, _ = _read(project.settings)
     return Settings(project.settings, data)
+
+
+def load_setting(project: Project | None, dotted: str) -> Any:
+    """One setting, checked by the same rule load_settings uses for it, without needing the rest of the file
+    to be valid (sign.py status and verify read adapters.ledger_store this way, so a broken toggle doesn't
+    hide the ledger). A missing file, unreadable YAML, duplicate key, missing key or bad value still raises
+    SettingsError: nothing falls back to a default."""
+    project = project or Project()
+    where = project.rel(project.settings)
+    if not project.settings.exists():
+        raise MissingSettings(where, project.rel(project.settings_template))
+    try:
+        data, duplicates = _read(project.settings)
+    except yaml.YAMLError as e:
+        raise SettingsError(where, [f"not valid YAML: {e}"]) from None
+    if duplicates:
+        raise SettingsError(where, duplicates)
+    rule: Any = SHAPE
+    value: Any = data
+    for part in dotted.split("."):
+        rule = rule[part]                      # KeyError: not a setting Countersign knows (a coding error)
+        if not isinstance(value, dict) or part not in value:
+            raise SettingsError(where, [f"{dotted}: missing"])
+        value = value[part]
+    problems = rule.check(dotted, value, project)
+    if problems:
+        raise SettingsError(where, problems)
+    return value
 
 
 def _leaves(shape: dict, prefix: str = ""):

@@ -128,7 +128,7 @@ class Snapshots(TempProject):
         written = self.imported_without_snapshots()
         self.edit(FACT_YML, "Two-year FEC election cycle, for example 2024.",
                   "Two-year FEC election cycle, for example 2026.")
-        ledger_before = self.project.ledger.read_bytes()
+        ledger_before = self.ledger_path.read_bytes()
 
         plan = snapshots.plan_backfill(self.project)
         self.assertFalse(self.files())                  # planning writes nothing
@@ -139,8 +139,8 @@ class Snapshots(TempProject):
         self.assertIn(METRIC, planned)
 
         paths = snapshots.backfill(plan)
-        self.assertEqual(self.project.ledger.read_bytes(), ledger_before)
-        self.assertEqual(len(ledger.entries(self.project.ledger)), len(written))
+        self.assertEqual(self.ledger_path.read_bytes(), ledger_before)
+        self.assertEqual(len(ledger.entries(self.store)), len(written))
         for p in paths:
             self.assertEqual(file_hash(p), "sha256:" + p.stem)
         report = verify(self.project).snapshots
@@ -150,7 +150,7 @@ class Snapshots(TempProject):
         again = snapshots.plan_backfill(self.project)
         self.assertEqual(again.to_write, [])
         self.assertEqual(snapshots.backfill(again), [])
-        self.assertEqual(self.project.ledger.read_bytes(), ledger_before)
+        self.assertEqual(self.ledger_path.read_bytes(), ledger_before)
 
     def test_backfill_refuses_if_the_ledger_changed_since_planning(self):
         self.imported_without_snapshots()

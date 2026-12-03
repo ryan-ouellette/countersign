@@ -51,6 +51,7 @@ Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_go
 $verifyArgs = @("scripts\sign.py", "verify")
 if ($Strict) { $verifyArgs += "--strict" } else { $verifyArgs += "--strict-ledger" }
 Invoke-Step "Sign-off ledger (chain intact, nothing edited since signing)" { & $venvPython @verifyArgs }
+Invoke-Step "Sign-off ledger is append-only (every committed version, and the working file)" { & $venvPython scripts\sign.py check-append }
 Invoke-Step "Commit identity (every commit carries a listed signer's email)" { & $venvPython scripts\check_commit_identity.py --history }
 Invoke-Step "Unit tests (ledger, fingerprints, signing)" { & $venvPython -m unittest discover -s tests -t . }
 Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent)" { & $venvPython scripts\check_ai_safety.py }

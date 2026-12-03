@@ -3,7 +3,8 @@
 Every sign-off is two steps, so a caller can always show the person what is about to happen:
     plan = plan_sign(...)        # checks everything, writes nothing
     commit(plan)                 # stores each signed definition (snapshots.py), then writes one
-                                 # ledger entry per item, only if every check passed
+                                 # ledger entry per item, only if every check passed and the
+                                 # ledger's head is still the one the plan was made on
 
 Checks at sign-off, per item:
     the identity source (identity.py; git and governance/signers.yml today) confirms this is the signer
@@ -25,6 +26,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 
 from . import ledger, rules, snapshots
+from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
 from .items import Item, load_items, resolve
@@ -50,7 +52,7 @@ def item_statuses(project: Project | None = None, items: dict[str, Item] | None 
     project = project or Project()
     items = items if items is not None else load_items(project)
     version = rubric_version(load_rubric(project))
-    latest = ledger.latest_by_item(ledger.entries(project.ledger))
+    latest = ledger.latest_by_item(ledger.entries(ledger_store(project)))
     return {item_id: ItemStatus(item, ledger.status_of(item.fingerprint, latest.get(item_id), version),
                                 latest.get(item_id))
             for item_id, item in items.items()}
@@ -104,6 +106,7 @@ class SignPlan:
     notes: list[str] = field(default_factory=list)   # not blocking: e.g. reviews the model waits on
     signer_role: str | None = None       # from the identity source; recorded in every entry
     acting: Acting | None = None         # who is signing, worked out once; every entry copies entry_fields()
+    ledger_head: str | None = None       # the ledger's head when planned: commit appends only onto that head
 
     @property
     def identity_shown(self) -> str:
@@ -119,8 +122,8 @@ class SignPlan:
         return sum(1 for c in self.checks if c.not_checked)
 
 
-def _ledger_problems(project: Project) -> list[str]:
-    return ledger.verify_chain(project.ledger) + ledger.verify_entries(project.ledger)
+def _ledger_problems(store: LedgerStore) -> list[str]:
+    return ledger.verify_chain(store) + ledger.verify_entries(store)
 
 
 # ---------------------------------------------------------------- readiness: the item checks at sign-off
@@ -192,7 +195,7 @@ def _context(project: Project, signer: str, identity: Identity | None, role: str
              items: dict[str, Item] | None = None, source: IdentitySource | None = None):
     who = acting(project, signer, role, identity=identity, source=source)
     problems = list(who.problems)
-    problems += [f"ledger: {p}" for p in _ledger_problems(project)]
+    problems += [f"ledger: {p}" for p in _ledger_problems(ledger_store(project))]
     return who, problems, sign_context(project, items)
 
 
@@ -211,6 +214,7 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
               source: IdentitySource | None = None) -> SignPlan:
     """role: optional; when given it must match the signer's role. identity and source: tests only."""
     project = project or Project()
+    head = ledger_store(project).head()       # the ledger this plan is based on; commit refuses if it moved
     items = load_items(project)
     statuses = item_statuses(project, items)
     who, problems, ctx = _context(project, signer, identity, role, items, source)
@@ -254,7 +258,7 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
         problems.append("nothing to sign")
     return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped,
                     rubric_version(rubric), rubric_hash(rubric), notes,
-                    who.signer.role if who.signer is not None else None, who)
+                    who.signer.role if who.signer is not None else None, who, head)
 
 
 # ---------------------------------------------------------------- writing
@@ -269,7 +273,11 @@ def commit(plan: SignPlan) -> list[dict]:
         raise ledger.LedgerError("Not signed: the plan has problems or checks that weren't run "
                                  "(not checked blocks signing like a failure). Fix them and plan again.")
     who = plan.acting.entry_fields()                     # signer, signer_role and the source's fields
-    problems = _ledger_problems(plan.project)
+    store = ledger_store(plan.project)
+    if plan.ledger_head is None or store.head() != plan.ledger_head:
+        raise ledger.LedgerConflict("Not signed: the ledger changed since this sign-off was planned (another "
+                                    "entry was written). Plan again. Nothing was written.")
+    problems = _ledger_problems(store)
     if problems:
         raise ledger.LedgerError("The ledger has problems, so nothing was written: " + "; ".join(problems))
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
@@ -294,7 +302,7 @@ def commit(plan: SignPlan) -> list[dict]:
             "tests_warned": check.tests_warned,
         }
         new.append(entry)
-    return ledger.append(plan.project.ledger, new)
+    return ledger.append(store, new, plan.ledger_head)
 
 
 def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, str], *, confirmed: bool,
@@ -331,6 +339,8 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
            source: IdentitySource | None = None) -> dict:
     """Withdraw a signature without editing the item. Only the owner (or, for reviews, a listed signer)."""
     project = project or Project()
+    store = ledger_store(project)
+    head = store.head()                       # the ledger the status below is read from
     items = load_items(project)
     item_id = resolve(items, ref)
     item = items[item_id]
@@ -353,7 +363,7 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
         "reason": reason.strip(),
     }
-    return ledger.append(project.ledger, [entry])[0]
+    return ledger.append(store, [entry], head)[0]
 
 
 # ---------------------------------------------------------------- verify
@@ -385,6 +395,7 @@ class VerifyResult:
 
 def verify(project: Project | None = None) -> VerifyResult:
     project = project or Project()
-    return VerifyResult(ledger.verify_chain(project.ledger), item_statuses(project),
-                        len(ledger.read_lines(project.ledger)), snapshots.verify_snapshots(project),
-                        ledger.verify_entries(project.ledger))
+    store = ledger_store(project)
+    return VerifyResult(ledger.verify_chain(store), item_statuses(project),
+                        len(store.read_lines()), snapshots.verify_snapshots(project),
+                        ledger.verify_entries(store))

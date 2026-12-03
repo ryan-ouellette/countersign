@@ -26,6 +26,7 @@ from pathlib import Path
 from . import ledger
 from .fingerprint import canonical
 from .items import Item, load_items
+from .ledger_store import ledger_store
 from .project import Project
 
 PREFIX = "sha256:"
@@ -102,7 +103,7 @@ class SnapshotReport:
 
 
 def _sign_entries(project: Project) -> list[dict]:
-    return [e for e in ledger.entries(project.ledger) if e.get("action") == "sign"]
+    return [e for e in ledger.entries(ledger_store(project)) if e.get("action") == "sign"]
 
 
 def verify_snapshots(project: Project | None = None) -> SnapshotReport:
@@ -139,11 +140,7 @@ class BackfillPlan:
     to_write: list[tuple[str, Item]]       # (fingerprint, item) whose current definition matches the entry
     skipped: list[str]                     # entries left on the git fallback, with the reason
     already: list[str]                     # entries that already have their snapshot
-    ledger_hash: str                       # SHA-256 of the ledger file when planned
-
-
-def _file_hash(path: Path) -> str:
-    return _bytes_hash(path.read_bytes()) if path.exists() else "missing"
+    ledger_hash: str                       # ledger.digest of the ledger when planned
 
 
 def plan_backfill(project: Project | None = None) -> BackfillPlan:
@@ -170,13 +167,13 @@ def plan_backfill(project: Project | None = None) -> BackfillPlan:
             to_write.append((fp, item))
         else:
             already.append(f"{item_id} (same definition as another entry)")
-    return BackfillPlan(project, to_write, skipped, already, _file_hash(project.ledger))
+    return BackfillPlan(project, to_write, skipped, already, ledger.digest(ledger_store(project)))
 
 
 def backfill(plan: BackfillPlan) -> list[Path]:
     """Write the planned snapshots. Never touches the ledger, and refuses if the ledger changed since planning."""
     project = plan.project
-    if _file_hash(project.ledger) != plan.ledger_hash:
+    if ledger.digest(ledger_store(project)) != plan.ledger_hash:
         raise SnapshotError("The ledger changed since the backfill was planned; plan again. Nothing written.")
     written = []
     for fp, item in plan.to_write:
@@ -184,6 +181,6 @@ def backfill(plan: BackfillPlan) -> list[Path]:
             raise SnapshotError(f"{item.id} changed since the backfill was planned; plan again. "
                                 f"{len(written)} snapshot(s) were written before this.")
         written.append(write_snapshot(project, item))
-    if _file_hash(project.ledger) != plan.ledger_hash:   # belt and braces: the backfill must never touch it
-        raise SnapshotError("The ledger changed while the backfill ran. Check governance/signoffs.jsonl.")
+    if ledger.digest(ledger_store(project)) != plan.ledger_hash:   # belt and braces: the backfill must never touch it
+        raise SnapshotError("The ledger changed while the backfill ran. Check the sign-off ledger.")
     return written

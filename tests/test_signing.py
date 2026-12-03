@@ -37,7 +37,7 @@ class Signing(TempProject):
         self.assertEqual(e["prev"], ledger.GENESIS)
         self.assertIn("not_null_fct_independent_expenditures_amount", e["tests_passed"])
         self.assertEqual(self.status(METRIC), ledger.SIGNED)
-        self.assertEqual(ledger.verify_chain(self.project.ledger), [])
+        self.assertEqual(ledger.verify_chain(self.store), [])
 
     def test_signing_a_model_signs_its_dimensions_and_entities_separately(self):
         written = self.sign(FACT)
@@ -85,7 +85,7 @@ class Signing(TempProject):
         self.assertTrue(any("did not pass" in p for p in plan.checks[0].problems))
         with self.assertRaises(ledger.LedgerError):
             commit(plan)
-        self.assertFalse(self.project.ledger.exists())
+        self.assertFalse(self.ledger_path.exists())
 
     def test_warning_tests_are_recorded_not_blocking(self):
         self.set_test_status("not_null_fct_independent_expenditures_amount", "warn")

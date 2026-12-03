@@ -35,7 +35,7 @@ class Governance(TempProject):
         report = self.report()
         named = item_ids_named(report)
         items = load_items(self.project)
-        in_ledger = ledger.latest_by_item(ledger.entries(self.project.ledger))
+        in_ledger = ledger.latest_by_item(ledger.entries(self.store))
         self.assertTrue(any(i.startswith("entity:") for i in named))
         self.assertEqual(named - items.keys(), set(), "named by the governance check but not a governed item")
         self.assertEqual(named - in_ledger.keys(), set(), "named by the governance check but not in the ledger")

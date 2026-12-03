@@ -14,6 +14,7 @@ from unittest import mock
 from tests.support import FACT_YML, TempProject, needs_dbt_state  # also puts scripts/ on the import path
 
 from countersign_core import ledger
+from countersign_core.ledger_store import JsonlLedgerStore
 from countersign_core.project import ROOT_VARIABLE
 
 
@@ -27,8 +28,9 @@ class LedgerChain(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "signoffs.jsonl"
-        ledger.append(self.path, [entry("metric:a"), entry("metric:b")])
-        ledger.append(self.path, [entry("metric:c")])
+        self.store = JsonlLedgerStore(self.path)
+        ledger.append(self.store, [entry("metric:a"), entry("metric:b")], self.store.head())
+        ledger.append(self.store, [entry("metric:c")], self.store.head())
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -40,50 +42,50 @@ class LedgerChain(unittest.TestCase):
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def test_entries_are_chained_from_genesis(self):
-        lines = ledger.read_lines(self.path)
+        lines = self.store.read_lines()
         self.assertEqual(lines[0].entry["prev"], ledger.GENESIS)
         self.assertEqual(lines[1].entry["prev"], ledger.line_hash(lines[0].raw))
         self.assertEqual(lines[2].entry["prev"], ledger.line_hash(lines[1].raw))
-        self.assertEqual(ledger.verify_chain(self.path), [])
+        self.assertEqual(ledger.verify_chain(self.store), [])
 
     def test_editing_a_past_line_breaks_the_chain(self):
         lines = self.raw_lines()
         lines[0] = lines[0].replace("2026-11-25", "2026-11-20", 1)
         self.write_lines(lines)
-        problems = ledger.verify_chain(self.path)
+        problems = ledger.verify_chain(self.store)
         self.assertTrue(any(p.startswith("line 2:") and "chain broken" in p for p in problems), problems)
 
     def test_removing_a_line_breaks_the_chain(self):
         lines = self.raw_lines()
         self.write_lines([lines[0], lines[2]])
-        self.assertTrue(ledger.verify_chain(self.path))
+        self.assertTrue(ledger.verify_chain(self.store))
 
     def test_reordering_lines_breaks_the_chain(self):
         lines = self.raw_lines()
         self.write_lines([lines[1], lines[0], lines[2]])
-        self.assertTrue(ledger.verify_chain(self.path))
+        self.assertTrue(ledger.verify_chain(self.store))
 
     def test_garbage_line_is_reported(self):
         self.path.write_text(self.path.read_text(encoding="utf-8") + "not json\n", encoding="utf-8")
-        self.assertTrue(any("not valid JSON" in p for p in ledger.verify_chain(self.path)))
+        self.assertTrue(any("not valid JSON" in p for p in ledger.verify_chain(self.store)))
 
     def test_append_refuses_on_a_broken_chain(self):
         lines = self.raw_lines()
         self.write_lines([lines[1], lines[0], lines[2]])
         before = self.path.read_text(encoding="utf-8")
         with self.assertRaises(ledger.LedgerError):
-            ledger.append(self.path, [entry("metric:d")])
+            ledger.append(self.store, [entry("metric:d")], self.store.head())
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_windows_line_endings_still_verify(self):
         self.path.write_bytes(self.path.read_bytes().replace(b"\n", b"\r\n"))
-        self.assertEqual(ledger.verify_chain(self.path), [])
-        ledger.append(self.path, [entry("metric:d")])
-        self.assertEqual(ledger.verify_chain(self.path), [])
+        self.assertEqual(ledger.verify_chain(self.store), [])
+        ledger.append(self.store, [entry("metric:d")], self.store.head())
+        self.assertEqual(ledger.verify_chain(self.store), [])
 
     def test_latest_entry_wins(self):
-        ledger.append(self.path, [entry("metric:a", fp="sha256:bbb")])
-        self.assertEqual(ledger.latest_by_item(ledger.entries(self.path))["metric:a"]["fingerprint"], "sha256:bbb")
+        ledger.append(self.store, [entry("metric:a", fp="sha256:bbb")], self.store.head())
+        self.assertEqual(ledger.latest_by_item(ledger.entries(self.store))["metric:a"]["fingerprint"], "sha256:bbb")
 
 
 class Statuses(unittest.TestCase):
@@ -121,9 +123,9 @@ class StrictLedger(TempProject):
         self.assertEqual(code, 1)
         self.assertIn("ALTERED", text)
         snap.write_bytes(original)
-        lines = self.project.ledger.read_text(encoding="utf-8").splitlines()
+        lines = self.ledger_path.read_text(encoding="utf-8").splitlines()
         lines[0] = lines[0].replace('"ryan-ouellette"', '"someone-else"', 1)
-        self.project.ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.ledger_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         code, text = self.run_verify()
         self.assertEqual(code, 1)
         self.assertIn("Chain: BROKEN", text)

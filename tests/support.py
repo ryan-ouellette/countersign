@@ -24,6 +24,7 @@ from countersign_core.dbt_state import STAND_IN_LABEL  # noqa: E402
 dbt_state.allow_stand_ins_in_tests()
 from countersign_core.identity import GitIdentity  # noqa: E402
 from countersign_core.items import load_items  # noqa: E402
+from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.signing import commit, plan_sign  # noqa: E402
 
@@ -115,6 +116,15 @@ class TempProject(unittest.TestCase):
         self._tmp.cleanup()
 
     # ---- helpers ----
+    @property
+    def ledger_path(self) -> Path:
+        """The temporary project's ledger file, for tests that damage it on purpose."""
+        return self.project.root / LEDGER_FILE
+
+    @property
+    def store(self) -> JsonlLedgerStore:
+        return JsonlLedgerStore(self.ledger_path)
+
     def path(self, rel: str) -> Path:
         return self.project.root / rel
 

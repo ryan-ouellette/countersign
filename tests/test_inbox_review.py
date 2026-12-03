@@ -104,9 +104,9 @@ class WithEverythingSigned(TempProject):
         snap.write_bytes(snap.read_bytes().replace(b"{", b"{ ", 1))
         self.edit(FACT_YML, "Two-year FEC election cycle, for example 2024.",
                   "Two-year FEC election cycle, for example 2026.")          # newer than the build
-        lines = self.project.ledger.read_text(encoding="utf-8").splitlines()
+        lines = self.ledger_path.read_text(encoding="utf-8").splitlines()
         lines[0] = lines[0].replace('"sign"', '"sign "', 1)
-        self.project.ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.ledger_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         banners = " | ".join(build_inbox(self.project).banners)
         self.assertIn("chain is broken", banners)
         self.assertIn("no longer matches its name", banners)
@@ -154,12 +154,12 @@ class WithEverythingSigned(TempProject):
         self.assertEqual(r.displayed, {FACT: item_statuses(self.project)[FACT].item.fingerprint})
 
     def test_pre_role_entries_show_role_not_recorded(self):
-        lines = self.project.ledger.read_text(encoding="utf-8").splitlines()
+        lines = self.ledger_path.read_text(encoding="utf-8").splitlines()
         old = [json.loads(x) for x in lines]
         for e in old:
             e.pop("schema"), e.pop("signer_role"), e.pop("prev")
-        self.project.ledger.unlink()
-        ledger.append(self.project.ledger, old)                       # the same entries, written before roles
+        self.ledger_path.unlink()
+        ledger.append(self.store, old, self.store.head())                       # the same entries, written before roles
         self.assertEqual(review_item(self.project, METRIC).history[-1]["role"], "role not recorded")
 
     # ---- Review: a draft ----
@@ -193,11 +193,11 @@ class WithEverythingSigned(TempProject):
         shown = review_item(self.project, METRIC).displayed
         self.edit(FACT_YML, "Each transaction counts once", "Each transaction counts exactly once")
         self.age_sources()
-        before = self.project.ledger.read_bytes()
+        before = self.ledger_path.read_bytes()
         with self.assertRaises(ledger.LedgerError) as ctx:
             sign_reviewed(self.project, [METRIC], shown, confirmed=True, identity=IDENTITY)
         self.assertIn("changed while you were reviewing; reload", str(ctx.exception))
-        self.assertEqual(self.project.ledger.read_bytes(), before)
+        self.assertEqual(self.ledger_path.read_bytes(), before)
 
     def test_sign_reviewed_refuses_an_item_that_was_not_displayed(self):
         revoke(self.project, FACT, SIGNER, "re-check", identity=IDENTITY)

@@ -21,6 +21,7 @@ from . import drafts, ledger, snapshots
 from .dbt_state import DbtStateError, load_state, stale_files, tests_for
 from .fingerprint import _normalize
 from .items import load_items
+from .ledger_store import ledger_store
 from .project import Project
 from .rubric import load_rubric, rules_problems
 from .signing import item_readiness, item_statuses, sign_context
@@ -79,7 +80,7 @@ def diff(old, new, path: str = "") -> list[Change]:
 # ---------------------------------------------------------------- signed definitions
 
 def _entries_for(project: Project, item_id: str) -> list[dict]:
-    return [e for e in ledger.entries(project.ledger) if e.get("item") == item_id]
+    return [e for e in ledger.entries(ledger_store(project)) if e.get("item") == item_id]
 
 
 def signed_definition(project: Project | None, item_id: str) -> tuple[dict | None, str | None]:

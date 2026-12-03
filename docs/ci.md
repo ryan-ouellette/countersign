@@ -15,6 +15,7 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Settings | `python scripts/check_settings.py` | Reads `governance/organization.yml` and its starter template only |
 | Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
 | Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
+| Ledger append-only | `python scripts/sign.py check-append --rev <head>` | Reads git history only: every commit that changed `governance/signoffs.jsonl` must only add lines to its parent's version, so an edit to the newest line is caught once it is committed. A shallow clone fails rather than passing on part of the history. Locally, `run_pipeline.ps1` runs it without `--rev`, which also compares the working file with `HEAD` |
 | Commit identity | `python scripts/check_commit_identity.py --history --rev <head>` | Reads git history only. The checkout uses `fetch-depth: 0`; a shallow clone fails rather than passing on part of the history |
 | Unit tests | `python -m unittest discover -s tests -t .` | Tests that need a dbt build use stand-in build results (below) |
 | Safety | `python scripts/check_ai_safety.py` | Uses a stand-in model; nothing leaves the runner |
@@ -148,6 +149,8 @@ jobs:
     displayName: Governance check
   - script: python scripts/sign.py verify --strict-ledger
     displayName: Sign-off ledger
+  - script: python scripts/sign.py check-append --rev $(Build.SourceVersion)
+    displayName: Sign-off ledger is append-only
   - script: python -m unittest discover -s tests -t .
     displayName: Unit tests
   - script: python scripts/check_ai_safety.py

@@ -26,6 +26,7 @@ from . import rules
 from .dbt_state import _parse_time
 from .items import Item, load_items, old_signature_fields
 from .ledger import UNSIGNED
+from .ledger_store import ledger_store
 from .project import Project
 from .rubric import (entity_to_semantic_model, get_field, governed_objects, load_rubric, meta_of, model_node,
                      models_behind, filters_of, rubric_results)
@@ -230,7 +231,7 @@ def _report(project: Project, access: AccessReport, models: list[dict], metrics:
     everything = models + metrics
     return {
         "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
-        "signatures_from": project.rel(project.ledger),
+        "signatures_from": ledger_store(project).location(),
         "access": access.as_dict(),
         "rubric_counts": {s: sum(1 for r in everything if r["rubric_status"] == s) for s in rules.STATUSES},
         "old_signature_fields": old_signature_fields(project),

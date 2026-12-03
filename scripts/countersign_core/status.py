@@ -61,6 +61,7 @@ from .dbt_state import dbt_access, stale_files
 from .governance import evaluate
 from .identity import Identity, IdentityError, acting, allowed_roles, identity_source, leftover_problems, role_allowed
 from .items import load_items
+from .ledger_store import ledger_store
 from .project import Project
 from .settings import SettingsError
 from .signing import verify
@@ -167,7 +168,7 @@ def _who(project: Project, identity: Identity | None) -> Who:
 
 def _ledger(project: Project) -> LedgerSection:
     result = verify(project)
-    entries = ledger.entries(project.ledger)
+    entries = ledger.entries(ledger_store(project))
     snap = result.snapshots
     return LedgerSection(
         entries=result.entry_count, chain_problems=result.chain_problems, entry_problems=result.entry_problems,

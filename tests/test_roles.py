@@ -13,6 +13,7 @@ from pathlib import Path
 from tests.support import IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state
 
 from countersign_core import ledger
+from countersign_core.ledger_store import JsonlLedgerStore
 from countersign_core.signing import commit, item_statuses, plan_sign, revoke, verify
 
 METRIC = "metric:total_independent_expenditures"
@@ -49,21 +50,22 @@ class LedgerFormat(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "signoffs.jsonl"
+        self.store = JsonlLedgerStore(self.path)
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def problems(self, entries: list[dict]) -> list[str]:
         write_chained(self.path, entries)
-        self.assertEqual(ledger.verify_chain(self.path), [], "test setup: the chain itself should be intact")
-        return ledger.verify_entries(self.path)
+        self.assertEqual(ledger.verify_chain(self.store), [], "test setup: the chain itself should be intact")
+        return ledger.verify_entries(self.store)
 
     def test_the_real_ledger_verifies_and_is_untouched(self):
         before = REAL_LEDGER.read_bytes()
-        self.assertGreaterEqual(len(ledger.read_lines(REAL_LEDGER)), 55)
-        self.assertEqual(ledger.verify_chain(REAL_LEDGER), [])
-        self.assertEqual(ledger.verify_entries(REAL_LEDGER), [])
-        first_55 = [line.entry for line in ledger.read_lines(REAL_LEDGER)[:55]]
+        self.assertGreaterEqual(len(JsonlLedgerStore(REAL_LEDGER).read_lines()), 55)
+        self.assertEqual(ledger.verify_chain(JsonlLedgerStore(REAL_LEDGER)), [])
+        self.assertEqual(ledger.verify_entries(JsonlLedgerStore(REAL_LEDGER)), [])
+        first_55 = [line.entry for line in JsonlLedgerStore(REAL_LEDGER).read_lines()[:55]]
         self.assertTrue(all("schema" not in e and "signer_role" not in e for e in first_55))
         self.assertEqual(REAL_LEDGER.read_bytes(), before)
 
@@ -96,8 +98,8 @@ class LedgerFormat(unittest.TestCase):
         lines = self.path.read_text(encoding="utf-8").splitlines()
         lines[0] = lines[0].replace('"Business Owner"', '"Product Owner"')
         self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        self.assertEqual(ledger.verify_entries(self.path), [])     # still a valid role...
-        problems = ledger.verify_chain(self.path)                  # ...but the next entry no longer matches
+        self.assertEqual(ledger.verify_entries(self.store), [])     # still a valid role...
+        problems = ledger.verify_chain(self.store)                  # ...but the next entry no longer matches
         self.assertEqual(len(problems), 1)
         self.assertIn("line 2: chain broken", problems[0])
 
@@ -106,7 +108,7 @@ class LedgerFormat(unittest.TestCase):
         before = self.path.read_bytes()
         for bad in (entry("metric:b"), entry("metric:b", schema=2), entry("metric:b", schema=2, signer_role="CEO")):
             with self.assertRaises(ledger.LedgerError):
-                ledger.append(self.path, [bad])
+                ledger.append(self.store, [bad], self.store.head())
         self.assertEqual(self.path.read_bytes(), before)
 
 
@@ -137,7 +139,7 @@ class SigningRoles(TempProject):
     def test_new_entries_record_the_role_from_signers_yml(self):
         [e] = commit(self.plan())
         self.assertEqual((e["schema"], e["signer_role"]), (2, "Business Owner"))
-        self.assertEqual(ledger.verify_entries(self.project.ledger), [])
+        self.assertEqual(ledger.verify_entries(self.store), [])
 
     def test_a_matching_typed_role_is_accepted(self):
         [e] = commit(self.plan(role="Business Owner"))
@@ -201,15 +203,15 @@ class SigningRoles(TempProject):
     def test_pre_role_entries_are_never_rewritten(self):
         lines = REAL_LEDGER.read_bytes().decode("utf-8").replace("\r\n", "\n").split("\n")[:55]
         before = ("\n".join(lines) + "\n").encode("utf-8")
-        self.project.ledger.write_bytes(before)
+        self.ledger_path.write_bytes(before)
         self.sign_reviews_and_metric()
-        after = self.project.ledger.read_bytes()
+        after = self.ledger_path.read_bytes()
         self.assertTrue(after.startswith(before), "the first 55 entries were rewritten")
         self.assertEqual(hashlib.sha256(after[:len(before)]).hexdigest(), hashlib.sha256(before).hexdigest())
         new_lines = after[len(before):].decode("utf-8").splitlines()
         self.assertEqual(len(new_lines), 2)                       # one revoke, one sign
         self.assertTrue(all(json.loads(x)["schema"] == 2 for x in new_lines))
-        self.assertEqual(ledger.verify_chain(self.project.ledger) + ledger.verify_entries(self.project.ledger), [])
+        self.assertEqual(ledger.verify_chain(self.store) + ledger.verify_entries(self.store), [])
 
     def sign_reviews_and_metric(self):
         revoke(self.project, METRIC, SIGNER, "re-check", identity=IDENTITY)

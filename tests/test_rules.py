@@ -153,7 +153,7 @@ class InTheProject(TempProject):
         self.assertIn("no dbt build results: run dbt build inside fec_semantic", plan.checks[0].not_checked[0])
         with self.assertRaises(ledger.LedgerError):
             commit(plan)
-        self.assertFalse(self.project.ledger.exists())
+        self.assertFalse(self.ledger_path.exists())
 
     def test_a_test_that_did_not_run_is_not_checked(self):
         results = json.loads(self.project.run_results.read_text(encoding="utf-8"))
@@ -173,7 +173,7 @@ class InTheProject(TempProject):
         with self.assertRaises(ledger.LedgerError) as caught:
             sign_reviewed(self.project, [METRIC], {METRIC: item.fingerprint}, confirmed=True, identity=IDENTITY)
         self.assertIn("not checked: no dbt build results", str(caught.exception))
-        self.assertFalse(self.project.ledger.exists())
+        self.assertFalse(self.ledger_path.exists())
 
     def test_sign_status_shows_the_access_and_readiness(self):
         import sign

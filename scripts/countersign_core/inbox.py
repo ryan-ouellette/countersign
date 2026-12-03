@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from . import drafts, ledger, snapshots
 from .dbt_state import DbtStateError, load_state, stale_files
 from .items import load_items, old_signature_fields
+from .ledger_store import ledger_store
 from .project import Project
 from .rubric import load_rubric, rules_problems
 from .signing import item_statuses
@@ -101,8 +102,9 @@ def build_inbox(project: Project | None = None) -> Inbox:
     project = project or Project()
     banners: list[str] = []
 
-    chain = ledger.verify_chain(project.ledger)
-    entries = ledger.verify_entries(project.ledger)
+    store = ledger_store(project)
+    chain = ledger.verify_chain(store)
+    entries = ledger.verify_entries(store)
     if chain:
         banners.append("The sign-off ledger chain is broken: " + "; ".join(chain))
     if entries:

@@ -64,10 +64,6 @@ class Project:
         return self.governance_dir / "rubric.yml"
 
     @property
-    def ledger(self) -> Path:
-        return self.governance_dir / "signoffs.jsonl"
-
-    @property
     def signed_dir(self) -> Path:
         return self.governance_dir / "signed"
 

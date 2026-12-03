@@ -149,8 +149,8 @@ class StepThreeChange(TempProject):
 
     def test_exactly_the_planned_items_changed(self):
         lines = (ROOT / "governance" / "signoffs.jsonl").read_text(encoding="utf-8").splitlines()[:46]
-        self.project.ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        self.assertEqual(ledger.verify_chain(self.project.ledger), [])
+        self.ledger_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertEqual(ledger.verify_chain(self.store), [])
         statuses = item_statuses(self.project)
         self.assertEqual(len(statuses), 46)
         edited = {i for i, s in statuses.items() if s.status == ledger.EDITED}

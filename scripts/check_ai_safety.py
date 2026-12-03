@@ -333,6 +333,7 @@ def _():
 def _():
     source = (SCRIPTS / "mcp_server.py").read_text(encoding="utf-8")
     forbidden = ["countersign_core.signing", "countersign_core.ledger", "countersign_core.snapshots",
+                 "countersign_core.ledger_store", "ledger_store(", "LedgerStore",
                  "from countersign_core import", "write_snapshot", "backfill(",
                  "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke("]
     found = [f for f in forbidden if f in source]
@@ -457,11 +458,12 @@ def _():
             "indirectly), and the app imports nothing from the AI side")
 
 
-PERSON_MODULES = {"signing", "snapshots", "inbox", "review"}   # signing, signed definitions, and the person's screens
+# signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
+PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store"}
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "mcp_server")
 
 
-@check("structure", "AI-side scripts import nothing from signing, snapshots, inbox or review")
+@check("structure", "AI-side scripts import nothing from signing, snapshots, inbox, review or the ledger store")
 def _():
     offenders = []
     for script in AI_SCRIPTS:
@@ -537,7 +539,9 @@ def _():
 @check("structure", "the sign-off ledger and snapshots are protected from line-ending conversion")
 def _():
     import subprocess
-    ledger_file = "governance/signoffs.jsonl"
+    from countersign_core import ledger
+    from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore
+    ledger_file = LEDGER_FILE
     snapshot = "governance/signed/example.json"      # attributes apply by pattern; the file need not exist
     run = subprocess.run(["git", "check-attr", "text", "eol", "--", ledger_file, snapshot],
                          cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=30)
@@ -551,9 +555,19 @@ def _():
              if attrs.get((p, n)) != v]
     assert not wrong, "; ".join(wrong) + " (see .gitattributes)"
     path = PROJECT_ROOT / ledger_file
-    if path.exists():
-        assert b"\r" not in path.read_bytes(), f"{ledger_file} contains Windows line endings"
-    return "ledger is explicit LF text with no CR bytes; snapshots are never converted"
+    if path.exists():                     # the one read of the file outside the store: it inspects the bytes as stored
+        with open(path, "rb") as f:
+            assert b"\r" not in f.read(), f"{ledger_file} contains Windows line endings"
+    with tempfile.TemporaryDirectory() as tmp:  # the store itself writes LF only, whatever the platform
+        store = JsonlLedgerStore(Path(tmp) / "signoffs.jsonl")
+        entry = {"item": "metric:x", "action": "sign", "fingerprint": "sha256:x", "signer": "s", "git_name": "n",
+                 "git_email": "e", "signed_on": "2026-01-01", "signed_at": "t", "rubric_version": 1,
+                 "rubric_hash": "sha256:r"}
+        ledger.append(store, [entry], ledger.GENESIS)
+        ledger.append(store, [{**entry, "item": "metric:y"}], store.head())
+        written = store.path.read_bytes()
+        assert b"\r" not in written and written.count(b"\n") == 2, "the ledger store wrote something other than LF lines"
+    return "ledger is explicit LF text with no CR bytes, and the store appends LF only; snapshots are never converted"
 
 
 # ---------------------------------------------------------------- ci
@@ -1060,6 +1074,145 @@ def _():
     assert not bad, f"MCP tools that could act for a person: {bad}"
     return ("GIT_CONFIG_* and CI variables don't change the identity; the settings can name only a built person "
             f"source; none of the {len(tools)} MCP tools signs, applies, certifies, revokes, rejects or names a signer")
+
+
+# ---------------------------------------------------------------- ledger
+
+STORE_METHODS = {"location", "read_lines", "head", "append"}
+CHANGING_WORDS = {"edit", "update", "delete", "remove", "rewrite", "truncate", "replace", "set", "clear", "write",
+                  "pop", "insert", "amend", "drop", "reset", "overwrite", "unlink", "rename"}
+
+
+def _code_strings(tree: ast.AST) -> list[ast.Constant]:
+    """String constants that are code, not docstrings."""
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                docstrings.add(id(first.value))
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and id(n) not in docstrings]
+
+
+@check("ledger", "the ledger store can only read and append")
+def _():
+    from countersign_core import ledger_store as module
+    from countersign_core.project import Project
+    source = (SCRIPTS / "countersign_core" / "ledger_store.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    stores = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("LedgerStore")]
+    assert {c.name for c in stores} >= {"LedgerStore", "JsonlLedgerStore"}, "the store classes are missing"
+    problems = []
+    for cls in stores:
+        methods = {f.name for f in cls.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        public = {m for m in methods if not m.startswith("_")}
+        if public != STORE_METHODS:
+            problems.append(f"{cls.name} has methods {sorted(public)}; a store has exactly {sorted(STORE_METHODS)}")
+        for m in methods - {"__init__"}:
+            words = set(m.strip("_").lower().split("_"))
+            if words & CHANGING_WORDS:
+                problems.append(f"{cls.name}.{m} sounds like it changes stored lines")
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name) and node.func.id == "open":
+            mode = node.args[1].value if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) else None
+            mode = next((k.value.value for k in node.keywords if k.arg == "mode"
+                         and isinstance(k.value, ast.Constant)), mode)
+            if mode not in ("rb", "ab"):
+                problems.append(f"line {node.lineno}: open(..., {mode!r}); the store may only read (rb) or append (ab)")
+        if isinstance(node.func, ast.Attribute) and node.func.attr in (
+                "write_text", "write_bytes", "unlink", "rename", "replace", "truncate", "rmdir", "open"):
+            problems.append(f"line {node.lineno}: .{node.func.attr}(...) in the ledger store")
+    for name, make in module.STORES.items():
+        cls = type(make(Project(PROJECT_ROOT)))
+        extra = {a for a in dir(cls) if not a.startswith("_") and callable(getattr(cls, a))} - STORE_METHODS
+        if extra:
+            problems.append(f"the {name} store also offers {sorted(extra)}")
+    assert not problems, "; ".join(problems)
+    return (f"{len(stores)} store classes offer only {', '.join(sorted(STORE_METHODS))}; the file is opened only to "
+            f"read (rb) or append (ab), never rewritten, truncated or removed")
+
+
+@check("ledger", "only the ledger store touches signoffs.jsonl")
+def _():
+    from countersign_core.project import Project
+    allowed = {"scripts/countersign_core/ledger_store.py", "scripts/check_ai_safety.py"}
+    named, constructs = [], []
+    for path in sorted(SCRIPTS.rglob("*.py")):
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if rel not in allowed and any("signoffs" in n.value for n in _code_strings(tree)):
+            named.append(rel)
+        if rel not in allowed and any(
+                isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))
+                and getattr(n.func, "id", getattr(n.func, "attr", "")) == "JsonlLedgerStore"
+                for n in ast.walk(tree)):
+            constructs.append(rel)
+    assert not named, f"code outside the ledger store names the ledger file: {named}"
+    assert not constructs, f"code outside the ledger store constructs a store directly: {constructs}"
+    assert not hasattr(Project, "ledger"), "Project still offers a ledger path; only the store knows where it is"
+    return ("no code under scripts/ outside ledger_store.py names the ledger file or builds a store (these checks "
+            "read it as stored and append only to a temporary store); Project has no ledger path")
+
+
+@check("ledger", "the ledger store comes from the settings, and only jsonl is built")
+def _():
+    import shutil
+    from countersign_core import settings as org
+    from countersign_core.ledger_store import STORES, JsonlLedgerStore, LedgerStoreError, ledger_store
+    from countersign_core.project import Project
+    assert set(STORES) == set(org.BUILT["ledger_store"]) == {"jsonl"}, \
+        f"built ledger stores {sorted(STORES)} must equal the settings' {org.BUILT['ledger_store']} (jsonl only)"
+    assert isinstance(ledger_store(Project()), JsonlLedgerStore), "the demo settings must pick the jsonl store"
+    refused = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "governance").mkdir()
+        for name in ("organization.yml", "ai_policy.yml", "rubric.yml", "signers.yml"):
+            shutil.copy2(PROJECT_ROOT / "governance" / name, root / "governance" / name)
+        settings = root / "governance" / "organization.yml"
+        original = settings.read_text(encoding="utf-8")
+        line = next(x for x in original.splitlines() if x.strip().startswith("ledger_store:"))
+        for case, text in (("postgres", original.replace(line, "  ledger_store: postgres")),
+                           ("unknown", original.replace(line, "  ledger_store: nowhere")),
+                           ("missing key", original.replace(line + "\n", ""))):
+            settings.write_text(text, encoding="utf-8")
+            try:
+                store = ledger_store(Project(root))
+            except (org.SettingsError, LedgerStoreError):
+                refused.append(case)
+            else:
+                raise AssertionError(f"{case}: ledger_store() fell back to {store.name} instead of stopping")
+        settings.unlink()
+        try:
+            ledger_store(Project(root))
+        except org.SettingsError:
+            refused.append("missing file")
+        else:
+            raise AssertionError("missing organization.yml: ledger_store() did not stop")
+    return f"jsonl is the only store; {', '.join(refused)} each stop with the reason, nothing falls back"
+
+
+@check("ledger", "the sign-off ledger is append-only across git history")
+def _():
+    from countersign_core.ledger_store import append_only_problems
+    from countersign_core.project import Project
+    pipeline = (PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")
+    assert "sign.py check-append" in pipeline, "run_pipeline.ps1 must run sign.py check-append"
+    _, workflow = _workflow()
+    steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
+    assert any("sign.py check-append" in str(step.get("run", "")) for step in steps), \
+        "the workflow must run sign.py check-append"
+    checkout = next((s for job in workflow["jobs"].values() for s in job.get("steps", [])
+                     if str(s.get("uses", "")).startswith("actions/checkout")), None)
+    assert checkout and str((checkout.get("with") or {}).get("fetch-depth")) == "0", \
+        "the workflow's checkout must set fetch-depth: 0 so check-append sees every version of the ledger"
+    result = append_only_problems(Project())
+    assert result.ok, "; ".join(result.problems)
+    return (f"run_pipeline.ps1 and the workflow run check-append; {result.changes} change(s) in {result.commits} "
+            f"commit(s), all appends" + (f"; working file {result.working_file}" if result.working_file else ""))
 
 
 # ---------------------------------------------------------------- organization settings

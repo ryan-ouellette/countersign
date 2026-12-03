@@ -23,6 +23,7 @@ from tests.support import ROOT, SIGNER, TempProject, needs_dbt_state
 from countersign_core import drafts, ledger
 from countersign_core.identity import (GIT_SOURCE, SOURCES, GitIdentity, GitSigners, Identity, IdentityError, Signer,
                                        acting, allowed_roles, identity_source)
+from countersign_core.ledger_store import LEDGER_FILE
 from countersign_core.project import Project
 from countersign_core.settings import BUILT
 from countersign_core.signing import commit, plan_sign, revoke, verify
@@ -264,7 +265,7 @@ class SigningThroughTheInterface(IdentityBase):
                              (SIGNER, "Business Owner", self.name, self.email))
         written[0]["signer"] = "changed"
         self.assertTrue(all(e["signer"] == SIGNER for e in written[1:]), "entries must not share one dict")
-        lines = [line.entry for line in ledger.read_lines(self.project.ledger)]
+        lines = [line.entry for line in self.store.read_lines()]
         self.assertTrue(all(e["signer"] == SIGNER and e["signer_role"] == "Business Owner" for e in lines))
 
     # 13
@@ -289,7 +290,7 @@ class RealLedger(unittest.TestCase):
     # 15
     def test_the_real_ledger_and_every_sign_off_are_unchanged(self):
         project = Project(ROOT)
-        raw = project.ledger.read_bytes().replace(b"\r\n", b"\n").split(b"\n")
+        raw = (ROOT / LEDGER_FILE).read_bytes().replace(b"\r\n", b"\n").split(b"\n")
         self.assertEqual(hashlib.sha256(b"\n".join(raw[:55]) + b"\n").hexdigest(), FIRST_55_SHA256)
         result = verify(project)
         self.assertGreaterEqual(result.entry_count, 55)
