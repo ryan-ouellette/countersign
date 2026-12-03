@@ -64,7 +64,9 @@ repository's owner. Merges and edits happen locally only, so GitHub never become
 Offline, the gateway:
 
 - never opens `.env`, and ignores `GEMINI_*`, `ANTHROPIC_*` and `OLLAMA_*` variables even when they are set;
-- refuses every real model call in `send()`, and logs it as `blocked_offline`;
+- refuses every real model call in `send()`, and logs it as `blocked_offline`. The provider allow-list
+  (`adapters.ai_providers`) is checked first, so a provider that isn't allowed is logged as `blocked_provider`
+  instead; either way nothing is sent, whatever the list says;
 - refuses `list_models()`, and refuses in `_http_json()` too, in case a future code path skips `send()`;
 - still works with a test stand-in model (`responder`), detectors and all, which is what the tests and the
   safety checks use.

@@ -108,6 +108,19 @@ class StatusCore(TempProject):
         self.assertIsNone(status.who.signer_id)
         self.assertIn("not a listed signer", status.who.label)
 
+    def test_allowed_ai_providers_are_shown_and_never_read_as_all_ai_off(self):
+        status = build_status(self.project, IDENTITY)
+        self.assertEqual(status.safety.ai_providers_line,
+                         "AI providers allowed (governance/organization.yml, adapters.ai_providers): claude, gemini, ollama")
+        self.assertIn("does not cover agents that connect over MCP", status.safety.MCP_NOTE)
+        self.assertIn("An empty list does not mean all AI is off", status.safety.MCP_NOTE)
+        self.edit("governance/organization.yml", "ai_providers: [claude, gemini, ollama]", "ai_providers: []")
+        self.assertIn(": none. Countersign calls no AI model until an admin adds one",
+                      build_status(self.project, IDENTITY).safety.ai_providers_line)
+        self.edit("governance/organization.yml", "ai_providers: []", "ai_providers: [azure_openai]")
+        line = build_status(self.project, IDENTITY).safety.ai_providers_line
+        self.assertIn("can't be read, so no AI provider can be used (adapters.ai_providers: azure_openai isn't built yet", line)
+
     def test_no_dbt_build_is_a_warning_and_everything_is_not_checked(self):
         self.sign_everything()
         shutil.rmtree(self.project.dbt_dir / "target")
@@ -171,6 +184,8 @@ class StatusScreen(TempProject):
         self.assertNotIn("# AI exposure report", exposure[0])          # the expander already says it
         self.assertIsNone(ISO.search(exposure[0]))
         self.assertEqual(len(at.dataframe), 4)        # models, metrics, signers, every safety check
+        self.assertIn("AI providers allowed (governance/organization.yml, adapters.ai_providers): claude, gemini, ollama", text)
+        self.assertIn("does not cover agents that connect over MCP", text)
 
     def test_an_edited_item_shows_up(self):
         self.edit(FACT_YML, "Two-year FEC election cycle, for example 2024.",

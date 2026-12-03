@@ -3,6 +3,10 @@
 Every request is assembled from labelled pieces of content (Item), and the gateway applies
 governance/ai_policy.yml before anything leaves this machine:
 
+    0. Providers        only providers listed in adapters.ai_providers in governance/organization.yml may be
+                        called (R-030). Read from this repository's file on every call; refused calls are
+                        logged as blocked_provider. An empty list means no provider may be called. It covers
+                        the models Countersign calls itself, not agents that call Countersign over MCP
     1. Allow-list       only approved kinds of content (definitions, descriptions, evidence...)
     2. Classification   nothing above the allowed sensitivity; unclassified counts as confidential
     3. Detectors        patterns such as SSNs, emails, phone and card numbers block the request
@@ -14,11 +18,17 @@ in this file; scripts/check_ai_safety.py fails if any other file tries to reach 
 
 Offline mode (countersign_core.runtime.offline: on in CI, or with COUNTERSIGN_OFFLINE=1) refuses every
 real model call and never reads .env. A test stand-in model (responder) still works.
+
+Tests try other provider lists with stand_in_providers, a code argument that only works together with a
+stand-in model. A gateway with a stand-in can't reach a model at all (send() asks the stand-in, list_models()
+refuses), so a looser list given that way never lets a real call through. No environment variable, path or
+setting can change the list the gateway reads.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import hashlib
 import json
 import os
@@ -55,12 +65,31 @@ class GatewayBlocked(Exception):
         self.findings = findings
 
 
+class ProviderRefused(GatewayBlocked):
+    """A provider that isn't built or isn't allowed in organization.yml. Nothing was sent."""
+
+    def __init__(self, message: str, provider: str, reason: str, allowed: list[str] | None):
+        super().__init__(message, [])
+        self.provider, self.reason, self.allowed = provider, reason, allowed
+
+
+SETTING = "adapters.ai_providers"
+_NAME_SHAPE = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _shown(name: str) -> str:
+    """A provider name as it may appear in a message: never a value that could be a key or an endpoint."""
+    return f'"{name}"' if isinstance(name, str) and _NAME_SHAPE.fullmatch(name.lower()) else "(value not shown)"
+
+
 # ---------------------------------------------------------------- classification helpers
 
 # sensitivity_of and sensitivity_of_document live in the core (plain lookups, no network) so the
 # drafting core can classify content without importing the gateway. Re-exported here unchanged.
 from countersign_core.sensitivity import sensitivity_of, sensitivity_of_document  # noqa: E402,F401
 from countersign_core import runtime  # noqa: E402
+from countersign_core import settings as org_settings  # noqa: E402  (plain YAML, no network)
+from countersign_core.project import Project  # noqa: E402
 
 
 def offline_message() -> str:
@@ -91,11 +120,77 @@ def _mask(value: str) -> str:
 
 class Gateway:
     def __init__(self, policy_path: Path = DEFAULT_POLICY, env: dict | None = None,
-                 responder: Callable[[str, str, str], str] | None = None):
+                 responder: Callable[[str, str, str], str] | None = None, *,
+                 stand_in_providers: list[str] | None = None):
+        if stand_in_providers is not None and responder is None:
+            raise ValueError("stand_in_providers only works with a stand-in model (responder): a gateway that "
+                             "can reach a real model always reads adapters.ai_providers from organization.yml")
         self.policy = yaml.safe_load(Path(policy_path).read_text(encoding="utf-8"))
         self.env = env if env is not None else load_env()
         self.responder = responder          # tests only: replaces the network call
+        self._stand_in_providers = None if stand_in_providers is None else list(stand_in_providers)
         self.log_path = PROJECT_ROOT / self.policy.get("audit_log", "governance/ai_gateway_log.jsonl")
+
+    # ---- which providers may be called (R-030)
+    def allowed_providers(self) -> list[str]:
+        """adapters.ai_providers, read fresh from this repository's organization.yml on every call.
+
+        Raises SettingsError if the file or the key is missing or invalid: nothing falls back to "all".
+        Only a gateway with a stand-in model may be given another list (stand_in_providers), checked by the
+        same rule as the file.
+        """
+        if self._stand_in_providers is not None:
+            problems = org_settings.value_problems(SETTING, self._stand_in_providers)
+            if problems:
+                raise org_settings.SettingsError("stand_in_providers", problems)
+            return list(self._stand_in_providers)
+        return list(org_settings.load_setting(Project(PROJECT_ROOT), SETTING))
+
+    def check_provider(self, provider: str, purpose: str) -> list[str]:
+        """Refuse, and log, a provider that isn't built or isn't allowed. Sends nothing.
+
+        The first thing send() and list_models() do. draft_metric.py calls it too, before gathering evidence,
+        so the person gets the message straight away. Returns the allowed list it checked against.
+        """
+        allowed: list[str] | None = None
+        where = f"governance/organization.yml ({SETTING})"
+        if provider not in PROVIDERS:
+            close = [c for c in difflib.get_close_matches(str(provider).lower(), list(PROVIDERS), n=1)]
+            hint = f" (did you mean {close[0]}?)" if close and _NAME_SHAPE.fullmatch(str(provider).lower()) else ""
+            reason, message = "unknown", (f"{_shown(provider)} isn't a provider Countersign knows. "
+                                          f"Built: {', '.join(sorted(PROVIDERS))}{hint}.")
+        else:
+            try:
+                allowed = self.allowed_providers()
+            except org_settings.SettingsError as e:
+                self._refusal(provider, purpose, "settings_invalid", None, e.problems[0] if e.problems else str(e))
+                raise ProviderRefused(f"{e}\nNo AI provider can be used until this is fixed.",
+                                      provider, "settings_invalid", None) from None
+            if provider in allowed:
+                return allowed
+            if not allowed:
+                built = sorted(PROVIDERS)
+                reason, message = "none_allowed", (
+                    f"No AI provider is allowed. An admin can add one in {where}: "
+                    f"{', '.join(built[:-1])} or {built[-1]}.")
+            else:
+                reason, message = "not_allowed", (
+                    f"{provider} isn't an allowed AI provider here.\n"
+                    f"Allowed in {where}: {', '.join(allowed)}.\nAn admin can add {provider} there.")
+        self._refusal(provider, purpose, reason, allowed)
+        raise ProviderRefused(message, provider, reason, allowed)
+
+    def _refusal(self, provider: str, purpose: str, reason: str, allowed: list[str] | None,
+                 problem: str | None = None) -> None:
+        entry = {"at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose,
+                 "provider": provider if provider in PROVIDERS or _shown(provider) != "(value not shown)"
+                 else "(value not shown)",
+                 "items_sent": 0, "decision": "blocked_provider", "refused_because": reason}
+        if allowed is not None:
+            entry["providers_allowed"] = allowed
+        if problem is not None:
+            entry["settings_problem"] = problem
+        self._log(entry)
 
     # ---- policy checks
     def _level(self, sensitivity: str | None) -> str:
@@ -162,12 +257,12 @@ class Gateway:
 
     # ---- the one way out
     def send(self, provider: str, system: str, items: list[Item], purpose: str) -> tuple[str, str]:
-        if provider not in PROVIDERS and self.responder is None:
-            raise GatewayBlocked(f"Provider '{provider}' is not supported by the gateway.", [])
+        allowed = self.check_provider(provider, purpose)          # always first, stand-in model or not
         if self.responder is None and runtime.offline():
             self._log({"at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose,
                        "provider": provider, "model": self._model_name(provider), "items_sent": 0,
-                       "decision": "blocked_offline", "offline_by": runtime.offline_reason()})
+                       "decision": "blocked_offline", "offline_by": runtime.offline_reason(),
+                       "providers_allowed": allowed})
             raise GatewayBlocked(offline_message(), [])
         sent, withheld = self.prepare(provider, items)
         prompt = self.assemble(sent)
@@ -184,6 +279,7 @@ class Gateway:
             "sent_by_source_type": _count(i.source.split(":")[0] for i in sent),
             "withheld": withheld,
             "prompt_sha256": hashlib.sha256((system + prompt).encode()).hexdigest(),
+            "providers_allowed": allowed,
         }
 
         findings = [{**f, "found_in": "instructions"} for f in self.detect(system)]
@@ -263,8 +359,11 @@ class Gateway:
         return findings
 
     def list_models(self, provider: str = "gemini") -> list[str]:
+        self.check_provider(provider, "list_models")
         if provider != "gemini":
             raise GatewayBlocked("Listing models is only supported for gemini.", [])
+        if self.responder is not None:
+            raise GatewayBlocked("A gateway with a stand-in model never reaches the network.", [])
         if runtime.offline():
             raise GatewayBlocked(offline_message(), [])
         key = self.env.get("GEMINI_API_KEY")

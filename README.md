@@ -177,6 +177,11 @@ The model is a setting, so any organization can use the AI it has already approv
 | `ollama` | Free, runs locally | Slower and less precise on modest hardware; nothing leaves your machine |
 | `claude` | Paid API | Key from the Claude Console |
 
+Only providers listed in `adapters.ai_providers` in `governance/organization.yml` can be used: the gateway
+refuses any other and logs the attempt. The demo lists all three; a new organization's starter file lists
+none, so Countersign calls no model until an admin picks one. The list covers the models Countersign calls
+itself, not agents that connect over MCP.
+
 Every attempt, passing or failing, is logged to `governance/draft_log.jsonl` with the request, the model,
 the check results and the raw answer. That log is the start of an evaluation set: how often does each
 model's first draft pass the checks, and how often does it survive human review?

@@ -17,6 +17,11 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Every exchange with AI goes through `scripts/ai_gateway.py`.** No other script may name a model
   endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exception
   is `scripts/load_fec.py`, which may reach www.fec.gov.
+- **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
+  in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
+  `blocked_provider`. An empty list means Countersign calls no model (agents over MCP aren't covered by the
+  list). No variable, path or setting can add a provider; tests use `stand_in_providers`, which only works
+  with a stand-in model. A safety check enforces this.
 - **The review app is the one local web server.** Streamlit runs only under `scripts/review_app/`, bound
   to 127.0.0.1 with usage statistics off (`.streamlit/config.toml`, and the same flags in `run_app.ps1`).
   `countersign_core` never imports Streamlit, and the app imports nothing from the AI side. Safety checks
@@ -96,7 +101,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
 | `scripts/countersign_core/rules.py` | Rule results: passed, failed or not checked. Each check declares the access it needs (`Access`) and its kind (automatic; AI-assisted and attestation reserved, always not checked). `dbt_state.dbt_access` says what the dbt project offers; the Service rules plug in the same way later |
-| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Read by the check and by the identity core (`adapters.identity`, `signing.allowed_roles`, from step 4); the sensitivity keys move here in step 8. New organizations copy `governance/templates/organization.yml` |
+| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Read by the check, the identity core (`adapters.identity`, `signing.allowed_roles`, from step 4), the ledger store (`adapters.ledger_store`, step 5), the AI gateway (`adapters.ai_providers`, on every call, step 6) and the Status screen; the sensitivity keys move here in step 8. New organizations copy `governance/templates/organization.yml` |
 | `scripts/countersign_core/identity.py` | The identity interface (`IdentitySource`: `current`, `signer_for`, `confirms`, `people`, `ledger_fields`) and its one implementation, `GitSigners`; the core's role rules and `acting()`, worked out once per confirmation, whose `entry_fields()` every ledger entry copies |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots, check-append) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts, and the read-only inbox and review used by the review app |
@@ -105,7 +110,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `governance/signers.yml` | The people (data for the git identity source): each signer ID with the git user.name and user.email it must match and their role (no default role; the admin flag comes with L2). Which roles may sign is in `organization.yml` |
 | `scripts/countersign_core/ledger_store.py` | The ledger storage interface (`LedgerStore`: `location`, `read_lines`, `head`, `append`; no edit or delete) and its one implementation, `jsonl`, picked by `adapters.ledger_store`. Nothing else opens the ledger file. `append` refuses unless the head is still the one the caller planned against, and writes raw LF bytes in append mode. Also the read-only append-only check across git history (`sign.py check-append`) |
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Every new entry is `"schema": 3` with a `section` (`metadata` today; `service_governance` and `waivers` reserved) and `signer_role`, from a closed field list; the 55 earlier entries (schema 1) count as `metadata` and are never rewritten. Schema numbers never go down. `batch_id`, `batch_size` and `batch_exception` are reserved for bulk sign-off (R-093) and refused until it is built. Only people's decisions go in it, never rule results or scans |
-| `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |
+| `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allowed providers (from `organization.yml`), allow-list, sensitivity ceilings, detectors, audit log |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
 | `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |

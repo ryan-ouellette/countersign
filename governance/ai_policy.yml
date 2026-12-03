@@ -27,6 +27,8 @@ unclassified_as: confidential
 sample_values_allowed_for: [public]
 
 # Providers that may only receive public content, for example free tiers that may train on prompts.
+# Which providers may be called at all is adapters.ai_providers in organization.yml; allowing a provider
+# there never lifts this.
 public_only_providers: [gemini]
 
 # Per-audience ceilings, which override the two settings above. mcp_agent is any AI agent that calls

@@ -12,7 +12,9 @@ Sections, each of which carries a `problem` instead of failing when its source i
     build       when dbt last built, and which files changed since
     signers     the identity source, the allowed roles (from organization.yml), Business Owner signing on or
                 off, and each signer with their role (no email addresses)
-    safety      the latest AI safety report and the AI exposure report, as written by the pipeline
+    safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
+                AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
+                Countersign calls itself, never agents that connect over MCP, and the screen says so
 
 Every date and time is shown in one friendly local format, for example "Nov 27, 2026, 11:34 PM"
 (friendly_time), including the timestamps inside the exposure report.
@@ -63,7 +65,7 @@ from .identity import Identity, IdentityError, acting, allowed_roles, identity_s
 from .items import load_items
 from .ledger_store import ledger_store
 from .project import Project
-from .settings import SettingsError
+from .settings import SettingsError, load_setting
 from .signing import verify
 
 
@@ -122,6 +124,22 @@ class SafetySection:
     checks: list[dict] = field(default_factory=list)       # group, check, status, passed, detail
     exposure_markdown: str | None = None
     problem: str | None = None
+    ai_providers: list[str] | None = None        # adapters.ai_providers; None when it can't be read
+    ai_providers_problem: str | None = None
+    ai_providers_from: str = ""
+
+    @property
+    def ai_providers_line(self) -> str:
+        where = f"AI providers allowed ({self.ai_providers_from})"
+        if self.ai_providers is None:
+            return f"{where}: can't be read, so no AI provider can be used ({self.ai_providers_problem})"
+        if not self.ai_providers:
+            return f"{where}: none. Countersign calls no AI model until an admin adds one"
+        return f"{where}: {', '.join(self.ai_providers)}"
+
+    MCP_NOTE = ("This list covers only the AI models Countersign calls itself (draft_metric.py). It does not cover "
+                "agents that connect over MCP (Claude Desktop, Copilot, ...): they can still read definitions and "
+                "submit drafts, under the mcp_agent ceiling in ai_policy.yml. An empty list does not mean all AI is off.")
 
 
 @dataclass
@@ -197,6 +215,11 @@ def _safety(project: Project) -> SafetySection:
                            if r["status"] != rules.NOT_CHECKED and not (r["status"] == rules.PASSED and r.get("passed") is True)]
     else:
         section.problem = "No AI safety report yet: run the pipeline (scripts/check_ai_safety.py)."
+    section.ai_providers_from = f"{project.rel(project.settings)}, adapters.ai_providers"
+    try:
+        section.ai_providers = list(load_setting(project, "adapters.ai_providers"))
+    except SettingsError as e:
+        section.ai_providers_problem = e.problems[0] if e.problems else str(e)
     exposure = project.governance_dir / "ai_exposure_report.md"
     if exposure.exists():
         section.exposure_markdown = friendly_timestamps(_without_title(exposure.read_text(encoding="utf-8")))

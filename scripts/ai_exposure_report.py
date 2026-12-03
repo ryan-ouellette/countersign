@@ -76,15 +76,27 @@ def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | No
         rows.append([audience, len(es), decisions.get("sent", 0) + decisions.get("released", 0)
                      + decisions.get("released_with_items_blocked", 0),
                      decisions.get("blocked_request", 0), decisions.get("blocked_response", 0),
-                     highest, ceiling, "yes" if within else "**NO**"])
+                     decisions.get("blocked_provider", 0), highest, ceiling, "yes" if within else "**NO**"])
     out += ["", "## Who received content", "",
             "Model providers receive requests from Countersign; `mcp_agent` is any agent calling Countersign's "
             "MCP server. The ceiling is the current policy's limit for that audience.", "",
             table(["Audience", "Calls", "Delivered", "Blocked before sending", "Answer discarded",
-                   "Highest level delivered", "Ceiling", "Within ceiling"], rows)]
+                   "Refused (provider not allowed)", "Highest level delivered", "Ceiling", "Within ceiling"], rows)]
     if breaches:
         out += ["", f"**Attention:** content above the current ceiling was delivered to {', '.join(breaches)}. "
                 "The policy may have been tightened since; compare policy fingerprints below."]
+
+    # providers the gateway refused (adapters.ai_providers in organization.yml), by reason
+    refusals = Counter((e["provider"], e.get("refused_because", "unknown reason"))
+                       for e in outbound if e["decision"] == "blocked_provider")
+    if refusals:
+        out += ["", "## Provider refusals", "",
+                "Calls the gateway refused before anything was sent, because the provider isn't built or isn't "
+                "listed in `adapters.ai_providers` (`governance/organization.yml`). Reasons: `not_allowed` (not on "
+                "the list), `none_allowed` (the list is empty), `unknown` (not a provider Countersign knows), "
+                "`settings_invalid` (the setting couldn't be read).", "",
+                table(["Provider", "Reason", "Times"],
+                      [[prov, reason, n] for (prov, reason), n in sorted(refusals.items(), key=lambda kv: (-kv[1], kv[0]))])]
 
     # what kinds of content
     delivered = [e for e in outbound if e["decision"] in ("sent", "released", "released_with_items_blocked")]

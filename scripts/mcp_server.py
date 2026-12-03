@@ -8,6 +8,10 @@ Every answer passes through the AI gateway (scripts/ai_gateway.py) on its way ou
 "mcp_agent" ceiling in governance/ai_policy.yml, and every call is written to the audit log.
 Submitted drafts are scanned on the way in, too.
 
+An agent isn't a model provider Countersign calls: adapters.ai_providers in governance/organization.yml
+doesn't apply here (it covers draft_metric.py's own model calls). The mcp_agent ceiling does. This server never
+calls Gateway.send().
+
 Run it (normally your MCP client starts it for you):
     python scripts/mcp_server.py
 

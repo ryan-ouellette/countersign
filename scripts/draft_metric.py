@@ -6,6 +6,11 @@ Two ways to draft, with the same checks:
     - From any MCP client such as Claude Desktop, through Countersign's MCP server
       (scripts/mcp_server.py): the agent asks for draft context and submits its draft.
 
+From the command line, the provider must be listed in adapters.ai_providers in governance/organization.yml
+(the gateway refuses any other, and logs the attempt). Which one: --provider, else COUNTERSIGN_PROVIDER, else
+gemini; if that one isn't allowed the script stops and says so. It never switches to another provider.
+Agents over MCP aren't model providers, so that list doesn't apply to them.
+
 Either way the AI only drafts. Countersign sets every governance field itself (owner, drafted_by,
 drafted_model; a draft is never signed), checks the draft against the semantic layer, and never signs
 anything.
@@ -15,7 +20,7 @@ Usage (from the project root, with the virtual environment active):
     python scripts/draft_metric.py draft "..." --context "Finance counts spending by expenditure date"
     python scripts/draft_metric.py draft "..." --provider ollama
     python scripts/draft_metric.py apply drafts/independent_expenditures_supporting.yml
-    python scripts/draft_metric.py models                      # Gemini models your key can use
+    python scripts/draft_metric.py models                      # Gemini models your key can use (needs gemini allowed)
 
 Traceability: before drafting, Countersign gathers what is already defined and gives each piece an ID:
     dbt:...   descriptions already written in the dbt project
@@ -40,7 +45,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ai_gateway import (PROVIDERS, Gateway, GatewayBlocked, Item, load_env,  # noqa: E402
+from ai_gateway import (PROVIDERS, Gateway, GatewayBlocked, Item, ProviderRefused, load_env,  # noqa: E402
                         sensitivity_of, sensitivity_of_document)
 # The checks, stamping, saving and applying involve no AI, so they live in the core where the review
 # app can use them without loading the gateway. Re-exported here so existing callers keep working.
@@ -216,16 +221,48 @@ def released_evidence(gateway: Gateway, audience: str, items: list[Item], eviden
 
 # ---------------------------------------------------------------- commands
 
+DEFAULT_PROVIDER = "gemini"
+
+
+def choose_provider(args, env: dict) -> tuple[str, str]:
+    """(provider, where the choice came from). Never a fallback to another provider."""
+    if args.provider:
+        return args.provider, "--provider"
+    if env.get("COUNTERSIGN_PROVIDER"):
+        return env["COUNTERSIGN_PROVIDER"], "COUNTERSIGN_PROVIDER"
+    return DEFAULT_PROVIDER, "default"
+
+
+def refusal_message(refused: ProviderRefused, source: str) -> str:
+    """What the person sees when the gateway refuses the provider. Nothing was sent."""
+    if source == "default" and refused.reason == "not_allowed":
+        lines = [f"Refused: no --provider was given and COUNTERSIGN_PROVIDER isn't set, so the default is "
+                 f"{refused.provider},",
+                 "which isn't an allowed AI provider here.",
+                 f"Allowed in governance/organization.yml (adapters.ai_providers): {', '.join(refused.allowed)}.",
+                 f"Run again with {' or '.join('--provider ' + a for a in refused.allowed)}, "
+                 "or set COUNTERSIGN_PROVIDER in .env."]
+    else:
+        prefix = "Refused: COUNTERSIGN_PROVIDER is set, and " if source == "COUNTERSIGN_PROVIDER" else "Refused: "
+        lines = [prefix + str(refused)]
+        if refused.reason == "not_allowed":
+            lines[-1] += f" Or run again with {' or '.join('--provider ' + a for a in refused.allowed)}."
+    lines.append("Nothing was sent; the attempt is in the audit log.")
+    return "\n".join(lines)
+
+
 def cmd_draft(args) -> None:
     env = load_env()
-    provider = args.provider or env.get("COUNTERSIGN_PROVIDER", "gemini")
-    if provider not in PROVIDERS:
-        sys.exit(f"Unknown provider {provider!r}. Choose one of {sorted(PROVIDERS)}.")
+    provider, source = choose_provider(args, env)
     responder = None
     if args.response_file:
         saved = Path(args.response_file).read_text(encoding="utf-8")
         responder = lambda system, prompt, model: saved  # noqa: E731  (testing: replay a saved answer)
     gateway = Gateway(env=env, responder=responder)
+    try:                      # before any evidence is gathered; send() checks again
+        gateway.check_provider(provider, "draft_metric")
+    except ProviderRefused as refused:
+        sys.exit(refusal_message(refused, source))
     user_level = gateway.policy.get("user_input_as", "public")
 
     layer = load_layer()
@@ -282,7 +319,8 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     p_draft = sub.add_parser("draft", help="Ask an AI model to draft a metric, through the gateway")
     p_draft.add_argument("request", help='Plain-language request, for example "spending supporting candidates"')
-    p_draft.add_argument("--provider", choices=sorted(PROVIDERS), help="Override COUNTERSIGN_PROVIDER")
+    p_draft.add_argument("--provider", help=f"One of {', '.join(sorted(PROVIDERS))}; overrides COUNTERSIGN_PROVIDER "
+                         "(default gemini). Must be listed in adapters.ai_providers in governance/organization.yml")
     p_draft.add_argument("--context", help="What the person asking means, in their words (cited as ctx:requester)")
     p_draft.add_argument("--response-file", help="Replay a saved model answer instead of calling a model (testing)")
     p_draft.set_defaults(func=cmd_draft)

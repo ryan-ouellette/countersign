@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-02T22:48:05",
+  "checked_at": "2026-12-02T23:42:32",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 44,
+  "passed": 49,
   "failed": 0,
   "not_checked": 0,
-  "total": 44,
+  "total": 49,
   "results": [
     {
       "group": "leaks",
@@ -284,14 +284,14 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 27 commit(s), all appends; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 28 commit(s), all appends; working file matches HEAD"
     },
     {
       "group": "settings",
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "29 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama"
+      "detail": "29 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -313,6 +313,41 @@
       "status": "passed",
       "passed": true,
       "detail": "1 signer(s), roles: Business Owner; allowed roles read from governance/organization.yml"
+    },
+    {
+      "group": "providers",
+      "check": "only providers allowed in organization.yml can be called, whoever calls the gateway",
+      "status": "passed",
+      "passed": true,
+      "detail": "with [ollama]: claude and gemini refused through send() and list_models(), stand-in never reached, logged as blocked_provider; check_provider is the first statement of send() and list_models()"
+    },
+    {
+      "group": "providers",
+      "check": "an empty or missing list sends nothing, through the gateway or draft_metric.py",
+      "status": "passed",
+      "passed": true,
+      "detail": "[]: claude, gemini, ollama each refused and logged; draft_metric.py stops before gathering evidence; a missing ai_providers key is refused, never read as all providers"
+    },
+    {
+      "group": "providers",
+      "check": "unknown, unbuilt and key-shaped provider names are refused and never repeated",
+      "status": "passed",
+      "passed": true,
+      "detail": "gpt, azure_openai, Claude and a key-shaped value: refused in organization.yml and by send(); the value is never shown"
+    },
+    {
+      "group": "providers",
+      "check": "allowing a provider never loosens the gateway",
+      "status": "passed",
+      "passed": true,
+      "detail": "gemini allowed still gets public content only; organization.yml can't name the gateway's mechanics; every allowed provider (claude, gemini, ollama) and public-only provider is built"
+    },
+    {
+      "group": "providers",
+      "check": "a test-only provider list can never reach a real model",
+      "status": "passed",
+      "passed": true,
+      "detail": "refused without a stand-in model; with one, no model function or network is ever reached; COUNTERSIGN_ROOT and environment variables don't widen the list; only this script passes it"
     }
   ]
 }

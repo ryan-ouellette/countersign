@@ -19,7 +19,11 @@ files:                                     # the other governance files, relativ
 adapters:
   identity: git_signers                    # built (git config plus signers.yml). Later: sso
   ledger_store: jsonl                      # built (governance/signoffs.jsonl). Later: postgres
-  ai_providers: []                         # no AI provider until an admin picks one: claude, gemini, ollama
+  ai_providers: []                         # the AI models Countersign itself may call: none until an admin
+                                           # lists one. Built: claude, gemini, ollama. Names only: keys stay
+                                           # in .env. This list does NOT cover agents that connect over MCP
+                                           # (they get the mcp_agent ceiling in ai_policy.yml), so an empty
+                                           # list does not mean all AI is off
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
   governance_catalog: none                 # only none is built. Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)

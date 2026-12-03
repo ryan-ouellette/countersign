@@ -52,7 +52,7 @@ Measured at 1837489 (the baseline every count below starts from):
 | R-033 / decided default for typed text | Internal in the starter template, public in the demo file | 2, 8 |
 | R-072 access levels and "not checked" | `countersign_core/rules.py`; rubric, sign-off test check and one safety check use it | 3 |
 | R-071 three rule kinds (ready for) | Each rule carries a kind: automatic (built), AI-assisted and attestation (reserved, always "not checked") | 3 |
-| R-030 organization picks AI providers (part) | `adapters.ai_providers` allow-list enforced in `send()`; provider registry so Azure OpenAI is one entry later | 7 |
+| R-030 organization picks AI providers (part) | `adapters.ai_providers` allow-list enforced in `send()` (built, step 7 as the owner's step 6); provider registry so Azure OpenAI is one entry later (deferred) | 7 |
 | R-019, R-037, R-048, R-049, R-061 settings | Recorded and validated only (toggle defaults, backup retention, attribute map, metric table) | 2 |
 | Commit identity guard (the owner's request, 2026-11-29) | Every commit's author and committer email comes from `signers.yml`: checked before committing, across history locally and in CI, before every push by a tracked hook, and set by `setup.ps1` on a fresh clone | 2 |
 
@@ -813,6 +813,11 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
   schema 3 entry).
 
 ### Step 7. AI provider registry and allowed providers (N-009, R-030 part)
+- **Allowed providers built 2026-12-02 as the owner's step 6** (plan and answers: `docs/plans/allowed_providers.md`).
+  The `ProviderSpec` registry is deferred to the Azure OpenAI step (answer 2). Real numbers: 299 tests, 49 of 49
+  safety checks. **Later work (answer 1):** a separate MCP drafting switch (for example
+  `toggles.mcp_drafting`, on in the demo, off in the starter) that turns off `get_draft_context` and
+  `submit_metric_draft`, because `adapters.ai_providers` doesn't cover agents over MCP.
 - **Files:** `scripts/ai_gateway.py` (`ProviderSpec`, allow-list in `send()`), `scripts/draft_metric.py`
   (choices from the allowed list; a default provider that isn't allowed stops), `settings.py`,
   `check_ai_safety.py`, `tests/test_providers.py` (new).

@@ -19,6 +19,7 @@ What is checked:
     rules      "not checked" never counts as passed, and no environment variable makes stand-ins count
     identity   this repo commits only as a listed signer, and the commit identity guard knows only the allow-list
     settings   the organization settings file and its starter template are valid and claim nothing unbuilt
+    providers  only providers allowed in organization.yml can be called, and a test-only list never reaches a model
     policy     the policy itself keeps its safe defaults
 """
 
@@ -121,9 +122,16 @@ _policy = {**REAL_POLICY, "audit_log": str(TMP / "audit.jsonl")}   # keep test e
 TEST_POLICY.write_text(yaml.safe_dump(_policy), encoding="utf-8")
 
 
-def gateway(answer: str | None = None) -> tuple[Gateway, Recorder]:
+BUILT_PROVIDERS = sorted(ai_gateway.PROVIDERS)
+
+
+def gateway(answer: str | None = None, providers: list[str] | None = None) -> tuple[Gateway, Recorder]:
+    """The real gateway with a stand-in model. The leak and filter checks allow every built provider (a test-only
+    list, which only works with a stand-in), so they prove the same thing whichever providers organization.yml
+    allows; the real list has its own checks in the providers group."""
     recorder = Recorder(answer) if answer is not None else Recorder()
-    return Gateway(policy_path=TEST_POLICY, env={}, responder=recorder), recorder
+    return Gateway(policy_path=TEST_POLICY, env={}, responder=recorder,
+                   stand_in_providers=BUILT_PROVIDERS if providers is None else providers), recorder
 
 
 def audit_entries() -> list[dict]:
@@ -1281,7 +1289,8 @@ def _():
                                         f"ai_gateway.PROVIDERS ({', '.join(sorted(gateway_providers))})")
     providers = loaded.get("adapters.ai_providers")
     return (f"{len(org.keys())} settings present and valid; identity {loaded.get('adapters.identity')}, "
-            f"ledger store {loaded.get('adapters.ledger_store')}, AI providers {', '.join(providers) or 'none'}")
+            f"ledger store {loaded.get('adapters.ledger_store')}, AI providers {', '.join(providers) or 'none'} "
+            "(enforced by the gateway)")
 
 
 @check("settings", "the starter template is valid, allows no AI provider and turns on no unbuilt feature")
@@ -1341,6 +1350,202 @@ def _():
     assert not problems, "; ".join(problems)
     roles = sorted({str(p.role) for p in people.values()})
     return f"{len(people)} signer(s), roles: {', '.join(roles)}; allowed roles read from {project.rel(project.settings)}"
+
+
+# ---------------------------------------------------------------- providers (R-030)
+
+KEY_LIKE = "sk-planted-0123456789abcdefABCDEF"
+
+
+def _provider_project(value: str) -> Path:
+    """A throwaway project folder whose organization.yml allows `value`, for the gateway to read in place of
+    this repository's (by patching ai_gateway.PROJECT_ROOT here, never through a setting or variable)."""
+    root = TMP / f"providers_{len(list(TMP.glob('providers_*')))}"
+    (root / "governance" / "templates").mkdir(parents=True)
+    text = (PROJECT_ROOT / "governance" / "organization.yml").read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.lstrip().startswith("ai_providers:"))
+    (root / "governance" / "organization.yml").write_text(text.replace(line, f"  ai_providers: {value}"),
+                                                         encoding="utf-8")
+    return root
+
+
+def _fail_network(*_args, **_kwargs):
+    raise AssertionError("the network was reached")
+
+
+def _expect_refused(gw: Gateway, recorder: Recorder, provider: str, reason: str) -> ai_gateway.ProviderRefused:
+    try:
+        gw.send(provider, "system", [Item("instruction", "Draft a metric.", "countersign", "public")], "safety_check")
+    except ai_gateway.ProviderRefused as refused:
+        assert not recorder.prompts, f"the stand-in model was reached for {provider}"
+        assert refused.reason == reason, f"{provider}: refused as {refused.reason}, expected {reason}"
+        entry = audit_entries()[-1]
+        assert entry["decision"] == "blocked_provider" and entry["refused_because"] == reason, entry
+        assert entry["items_sent"] == 0 and "prompt" not in entry, "a refused call stored content"
+        return refused
+    raise AssertionError(f"{provider} was called; it should have been refused ({reason})")
+
+
+@check("providers", "only providers allowed in organization.yml can be called, whoever calls the gateway")
+def _():
+    from unittest import mock
+    with mock.patch.object(ai_gateway, "PROJECT_ROOT", _provider_project("[ollama]")):
+        gw, rec = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder()), None
+        rec = gw.responder
+        _expect_refused(gw, rec, "claude", "not_allowed")
+        _expect_refused(gw, rec, "gemini", "not_allowed")
+        try:
+            gw.list_models("gemini")
+            raise AssertionError("list_models reached gemini when it isn't allowed")
+        except ai_gateway.ProviderRefused:
+            pass
+        gw.send("ollama", "system", [Item("instruction", "Draft a metric.", "countersign", "public")], "safety_check")
+        assert len(rec.prompts) == 1, "the allowed provider was not reached"
+    tree = ast.parse(Path(ai_gateway.__file__).read_text(encoding="utf-8"))
+    methods = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    for name in ("send", "list_models"):
+        first = methods[name].body[0]
+        call = first.value if isinstance(first, (ast.Expr, ast.Assign)) else None
+        func = getattr(call, "func", None)
+        assert getattr(func, "attr", "") == "check_provider", f"{name}() must call check_provider first"
+    return ("with [ollama]: claude and gemini refused through send() and list_models(), stand-in never reached, "
+            "logged as blocked_provider; check_provider is the first statement of send() and list_models()")
+
+
+@check("providers", "an empty or missing list sends nothing, through the gateway or draft_metric.py")
+def _():
+    from unittest import mock
+    with mock.patch.object(ai_gateway, "PROJECT_ROOT", _provider_project("[]")):
+        gw = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder())
+        for provider in BUILT_PROVIDERS:
+            refused = _expect_refused(gw, gw.responder, provider, "none_allowed")
+            assert str(refused).startswith("No AI provider is allowed. An admin can add one in"), str(refused)
+        # draft_metric.py: refused before evidence is gathered, whatever the provider
+        answer = TMP / "answer.md"
+        answer.write_text("```yaml\n- name: placeholder\n```\n", encoding="utf-8")
+        import argparse
+        args = argparse.Namespace(request="total spending", context=None, provider="claude", response_file=str(answer))
+        made = []
+
+        def make(env=None, responder=None):
+            made.append(Gateway(policy_path=TEST_POLICY, env={}, responder=responder))
+            return made[-1]
+        with mock.patch.object(core, "Gateway", make), mock.patch.object(core, "load_env", return_value={}), \
+                mock.patch.object(core, "load_layer", side_effect=AssertionError("evidence gathered before the check")):
+            try:
+                core.cmd_draft(args)
+                raise AssertionError("draft_metric.py drafted with an empty list")
+            except SystemExit as stopped:
+                assert "No AI provider is allowed" in str(stopped.code), str(stopped.code)
+    root = _provider_project("[]")
+    org_file = root / "governance" / "organization.yml"
+    text = org_file.read_text(encoding="utf-8")
+    org_file.write_text(text.replace(next(l for l in text.splitlines() if "ai_providers:" in l) + "\n", ""),
+                        encoding="utf-8")
+    with mock.patch.object(ai_gateway, "PROJECT_ROOT", root):
+        gw = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder())
+        _expect_refused(gw, gw.responder, "claude", "settings_invalid")
+    return (f"[]: {', '.join(BUILT_PROVIDERS)} each refused and logged; draft_metric.py stops before gathering "
+            "evidence; a missing ai_providers key is refused, never read as all providers")
+
+
+@check("providers", "unknown, unbuilt and key-shaped provider names are refused and never repeated")
+def _():
+    from countersign_core import settings as org
+    from unittest import mock
+    for bad in (["gpt"], ["azure_openai"], ["Claude"], [KEY_LIKE]):
+        problems = org.value_problems("adapters.ai_providers", bad)
+        assert problems, f"{bad} was accepted in organization.yml"
+        assert KEY_LIKE not in " ".join(problems), "a key-shaped value was repeated in a settings message"
+        with mock.patch.object(ai_gateway, "PROJECT_ROOT", _provider_project("[" + ", ".join(bad) + "]")):
+            gw = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder())
+            refused = _expect_refused(gw, gw.responder, "claude", "settings_invalid")
+            assert KEY_LIKE not in str(refused), "a key-shaped value was repeated in the refusal"
+    gw, rec = gateway()
+    for name in ("gpt", "azure_openai", "Claude", KEY_LIKE):
+        refused = _expect_refused(gw, rec, name, "unknown")
+        assert KEY_LIKE not in str(refused)
+    assert KEY_LIKE not in (TMP / "audit.jsonl").read_text(encoding="utf-8"), "a key-shaped value reached the audit log"
+    return "gpt, azure_openai, Claude and a key-shaped value: refused in organization.yml and by send(); the value is never shown"
+
+
+@check("providers", "allowing a provider never loosens the gateway")
+def _():
+    from countersign_core import settings as org
+    from countersign_core.project import Project
+    gw, rec = gateway(providers=["gemini"])
+    gw.send("gemini", "system", [Item("instruction", "Draft a metric.", "countersign", "public"),
+                                 Item("description", SECRET_WORD, "dbt:x.y", "internal")], "safety_check")
+    assert SECRET_WORD not in rec.prompts[-1], "internal text reached gemini once it was allowed"
+    assert "gemini" in (_policy.get("public_only_providers") or []), "the demo policy should keep gemini public-only"
+    root = _provider_project("[claude, gemini, ollama]")
+    org_file = root / "governance" / "organization.yml"
+    base = org_file.read_text(encoding="utf-8")
+    for key in ("on_detection: allow", "detectors: {}", "audit_log: none", "public_only_providers: []",
+                "max_sensitivity_sent: restricted"):
+        org_file.write_text(base + "\n" + key + "\n", encoding="utf-8")
+        problems = org.settings_problems(org_file, Project(root))
+        assert any("unknown key" in p for p in problems), f"organization.yml accepted {key}"
+    real = org.load_settings(Project(PROJECT_ROOT)).get("adapters.ai_providers")
+    unknown = [p for p in real if p not in ai_gateway.PROVIDERS]
+    assert not unknown, f"organization.yml allows providers the gateway doesn't have: {unknown}"
+    public_only = [p for p in (_policy.get("public_only_providers") or []) if p not in ai_gateway.PROVIDERS]
+    assert not public_only, f"public_only_providers names providers that aren't built: {public_only}"
+    return ("gemini allowed still gets public content only; organization.yml can't name the gateway's mechanics; "
+            f"every allowed provider ({', '.join(real) or 'none'}) and public-only provider is built")
+
+
+@check("providers", "a test-only provider list can never reach a real model")
+def _():
+    from unittest import mock
+    from countersign_core.project import ROOT_VARIABLE
+    # 1. Only together with a stand-in model.
+    try:
+        Gateway(policy_path=TEST_POLICY, env={}, stand_in_providers=BUILT_PROVIDERS)
+        raise AssertionError("stand_in_providers was accepted without a stand-in model")
+    except ValueError:
+        pass
+    # 2. With a stand-in, every provider allowed: no model call and no network, by any way out.
+    failing = {name: _fail_network for name in ai_gateway.PROVIDERS}
+    with mock.patch.dict(ai_gateway.PROVIDERS, failing), mock.patch.object(ai_gateway, "_http_json", _fail_network):
+        gw, rec = gateway(providers=BUILT_PROVIDERS)
+        for provider in BUILT_PROVIDERS:
+            gw.send(provider, "system", [Item("instruction", "Draft a metric.", "countersign", "public")], "safety_check")
+        assert len(rec.prompts) == len(BUILT_PROVIDERS)
+        try:
+            gw.list_models("gemini")
+            raise AssertionError("a stand-in gateway listed models")
+        except GatewayBlocked as e:
+            assert "never reaches the network" in str(e), str(e)
+    # 3. No variable, path or setting widens the gateway's own list.
+    looser = _provider_project("[claude, gemini, ollama]")
+    with mock.patch.object(ai_gateway, "PROJECT_ROOT", _provider_project("[ollama]")), \
+            _ci_environment(**{ROOT_VARIABLE: str(looser), "COUNTERSIGN_PROVIDER": "claude",
+                               "COUNTERSIGN_AI_PROVIDERS": "claude,gemini,ollama",
+                               "COUNTERSIGN_STAND_IN_PROVIDERS": "claude"}):
+        gw = Gateway(policy_path=TEST_POLICY, env={"COUNTERSIGN_AI_PROVIDERS": "claude"}, responder=Recorder())
+        assert gw.allowed_providers() == ["ollama"], gw.allowed_providers()
+        _expect_refused(gw, gw.responder, "claude", "not_allowed")
+    # 4. Only this script and the gateway itself name stand_in_providers under scripts/, always with a responder.
+    offenders = []
+    for f in sorted(SCRIPTS.rglob("*.py")):
+        rel = f.relative_to(SCRIPTS).as_posix()
+        if "__pycache__" in f.parts:
+            continue
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        # calls made inside `try: ... except ValueError`: this check's own proof that the gateway refuses them
+        expected_refusals = {id(n) for t in ast.walk(tree) if isinstance(t, ast.Try)
+                             and any(getattr(h.type, "id", "") == "ValueError" for h in t.handlers)
+                             for stmt in t.body for n in ast.walk(stmt)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and any(k.arg == "stand_in_providers" for k in node.keywords):
+                if rel != Path(__file__).name:
+                    offenders.append(f"{rel} passes stand_in_providers")
+                elif not any(k.arg == "responder" for k in node.keywords) and id(node) not in expected_refusals:
+                    offenders.append(f"{rel}: a call passes stand_in_providers without responder")
+    assert not offenders, "; ".join(offenders)
+    return ("refused without a stand-in model; with one, no model function or network is ever reached; "
+            "COUNTERSIGN_ROOT and environment variables don't widen the list; only this script passes it")
 
 
 def main() -> None:

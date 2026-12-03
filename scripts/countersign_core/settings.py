@@ -10,8 +10,10 @@ Two kinds of setting:
     recorded only          conventions, retention and notices: validated, may be changed, used by nothing yet.
 
 Read by: scripts/check_settings.py, the safety checks, from step 4 the identity core (identity.py), which
-reads adapters.identity and signing.allowed_roles, and from step 5 the ledger store (ledger_store.py), which
-reads adapters.ledger_store alone (load_setting). The sensitivity keys arrive in step 8.
+reads adapters.identity and signing.allowed_roles, from step 5 the ledger store (ledger_store.py), which
+reads adapters.ledger_store alone (load_setting), and from step 6 the AI gateway (scripts/ai_gateway.py),
+which reads adapters.ai_providers alone on every call, and the Status screen. The sensitivity keys arrive in
+step 8.
 
     load_settings(project) -> Settings     raises SettingsError
     settings_problems(path, project)       the problems in one file, without raising (for the checks)
@@ -184,18 +186,30 @@ def _adapter(name: str) -> Check:
     return check
 
 
-def _ai_providers(key: str, value: Any, _: Project) -> list[str]:
+# A provider name is short, lowercase letters, digits and underscores. Anything else is never repeated in a
+# message, so a key or endpoint pasted into the list by mistake doesn't end up in a log (keys belong in .env).
+PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _ai_providers(key: str, value: Any, _: Project | None) -> list[str]:
     if not isinstance(value, list):
+        if isinstance(value, str) and not PROVIDER_NAME.fullmatch(value.lower()):
+            return [f"{key}: must be a list of provider names (empty for none), found text (value not shown; "
+                    "keys and endpoints belong in .env)"]
         return [f"{key}: must be a list of provider names (empty for none), found {_kind(value)}"]
     problems = []
     for i, name in enumerate(value):
         if not isinstance(name, str):
             problems.append(f"{key}[{i}]: must be a provider name, found {_kind(name)}")
+        elif not PROVIDER_NAME.fullmatch(name.lower()):
+            problems.append(f"{key}[{i}]: not a provider name (value not shown; keys and endpoints belong in .env)")
         elif name in LATER_AI_PROVIDERS:
             problems.append(f"{key}: {name} isn't built yet; choose from {', '.join(AI_PROVIDERS)}")
         elif name not in AI_PROVIDERS:
-            problems.append(f'{key}: unknown provider "{name}"; choose from {", ".join(AI_PROVIDERS)}')
-    names = [n for n in value if isinstance(n, str)]
+            close = difflib.get_close_matches(name.lower(), AI_PROVIDERS, n=1)
+            hint = f" (did you mean {close[0]}?)" if close else ""
+            problems.append(f'{key}: unknown provider "{name}"; choose from {", ".join(AI_PROVIDERS)}{hint}')
+    names = [n for n in value if isinstance(n, str) and PROVIDER_NAME.fullmatch(n.lower())]
     repeated = sorted({n for n in names if names.count(n) > 1})
     if repeated:
         problems.append(f"{key}: lists {', '.join(repeated)} more than once")
@@ -316,7 +330,7 @@ SHAPE: dict = {
     "adapters": {
         "identity": Leaf(_adapter("identity"), "built; read from step 4"),
         "ledger_store": Leaf(_adapter("ledger_store"), "built; read from step 5"),
-        "ai_providers": Leaf(_ai_providers, "built; enforced from step 7"),
+        "ai_providers": Leaf(_ai_providers, "built; enforced by the AI gateway (not agents over MCP)"),
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
         "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
@@ -423,6 +437,15 @@ def load_setting(project: Project | None, dotted: str) -> Any:
     if problems:
         raise SettingsError(where, problems)
     return value
+
+
+def value_problems(dotted: str, value: Any, project: Project | None = None) -> list[str]:
+    """The problems the file's rule for one setting finds in a value given in code (the AI gateway's
+    test-only provider list). Only for rules that don't need the project folder."""
+    rule: Any = SHAPE
+    for part in dotted.split("."):
+        rule = rule[part]
+    return rule.check(dotted, value, project)
 
 
 def _leaves(shape: dict, prefix: str = ""):

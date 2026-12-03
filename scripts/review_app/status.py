@@ -105,6 +105,8 @@ def _safety(status) -> None:
             st.dataframe([{"group": c.get("group"), "check": c.get("check"), "result": c.get("status"),
                            "detail": c.get("detail")} for c in section.checks],
                          hide_index=True, width="stretch")
+    (st.write if section.ai_providers is not None else st.error)(section.ai_providers_line)
+    st.caption(section.MCP_NOTE)
     if section.exposure_markdown:
         with st.expander("AI exposure report"):
             st.markdown(section.exposure_markdown)
