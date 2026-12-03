@@ -36,7 +36,8 @@ METRIC = "metric:total_independent_expenditures"
 def entry(item: str, **extra) -> dict:
     return {"item": item, "kind": "metric", "action": "sign", "fingerprint": "sha256:aaa", "signer": "someone",
             "git_name": "Some One", "git_email": "someone@example.invalid", "signed_on": "2026-11-25",
-            "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": 1, "rubric_hash": "sha256:r", **extra}
+            "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": 1, "rubric_hash": "sha256:r",
+            "schema": 3, "section": "metadata", "method": "sign", "signer_role": "Business Owner", **extra}
 
 
 def old_write(path: Path, raws: list[str]) -> None:
@@ -174,7 +175,7 @@ class Store(unittest.TestCase):
     def test_a_direct_append_refuses_an_invalid_entry(self):
         self.append(entry("metric:a"))
         before, head = self.path.read_bytes(), self.store.head()
-        raws, _ = ledger.chained_lines(head, [entry("metric:b", schema=2)])     # schema 2 needs a signer_role
+        raws, _ = ledger.chained_lines(head, [entry("metric:b", signer_role="CEO")])     # not one of ROLES
         with self.assertRaises(ledger.LedgerError):
             self.store.append(raws, head)
         self.assertEqual(self.path.read_bytes(), before)

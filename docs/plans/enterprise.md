@@ -1,8 +1,8 @@
 # Plan: enterprise foundations (roadmap step 2, "foundations first")
 
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
-(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Step 4 plan approved 2026-12-01. Based on the code at commit 1837489. Steps 4 and 6 still stop for the owner before
-any change.
+(see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Step 4 plan approved 2026-12-01. Step 5 plan approved and built 2026-12-02, with step 6 (L3) folded in (see
+"Step 5 as built"). Based on the code at commit 1837489.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
 in one settings file, make "not checked" a result of its own, and run the checks on every push, all
@@ -784,7 +784,19 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
   the workflow runs the append-only check.
 - **After:** 229 tests, 41 safety checks, 55 entries, chain intact, 46 signed.
 
-### Step 6. Ledger sections, schema 3 (L3)
+- **Step 5 as built (2026-12-02),** from the plan in `docs/plans/ledger_store.md`, approved with step 6 (L3)
+  folded in, as two commits:
+  - **5a, storage:** `LedgerStore` (`location`, `read_lines`, `head`, `append`) in `ledger_store.py`, the one
+    store `jsonl`, picked by `adapters.ledger_store`. `status` and `verify` read only that setting (answer 1);
+    a missing or unknown value stops. Append opens the file in append mode and writes raw LF bytes (it used to
+    rewrite the whole file), refuses unless the head is the one planned against, and re-checks the rules
+    itself. `sign.py check-append` checks the whole history, not only the previous commit, plus the working
+    file. 4 safety checks, 21 tests: 262 tests, 43 of 43.
+  - **5b, sections (L3):** schema 3 with a required `section`, a closed field list, never-go-down schemas, a
+    revoke needs a reason, `batch_id`/`batch_size`/`batch_exception` reserved and refused (answer 4), status
+    per section. 1 safety check, 16 tests: 278 tests, 44 of 44. Ledger unchanged: 55 entries, 46 signed.
+
+### Step 6. Ledger sections, schema 3 (L3): done in step 5b
 - **Stop first:** the owner approves L3 (section 3) before any code. This is a ledger format change.
 - **Files:** `ledger.py` (sections, schema 3, the never-go-down rule, status per section), `signing.py`
   (writes `section: metadata`), `drafts.py` if it shares the entry builder, `tests/test_ledger_sections.py`

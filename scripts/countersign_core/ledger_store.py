@@ -96,7 +96,8 @@ class JsonlLedgerStore:
         last = lines[-1].number if lines else 0
         new = [ledger.parse_line(last + i, raw) for i, raw in enumerate(raws, start=1)]
         bad = [f"line {line.number}: {line.error}" for line in new if line.entry is None]
-        problems = bad or ledger.lines_problems(lines + new)
+        problems = bad or (ledger.new_entry_problems([line.entry for line in new])
+                           + ledger.lines_problems(lines + new))
         if problems:
             raise ledger.LedgerError("Not appended, nothing was written: " + "; ".join(problems))
         self.path.parent.mkdir(parents=True, exist_ok=True)

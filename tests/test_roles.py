@@ -79,11 +79,12 @@ class LedgerFormat(unittest.TestCase):
     def test_an_entry_without_a_role_after_the_cutoff_fails(self):
         problems = self.problems([entry("metric:a", **ROLE_2), entry("metric:b")])
         self.assertEqual(len(problems), 1)
-        self.assertIn("line 2: an entry without a schema", problems[0])
+        self.assertIn("line 2: a schema 1 entry after the schema 2 entry on line 1; schema numbers never go down",
+                      problems[0])
 
     def test_an_unknown_schema_number_fails(self):
-        problems = self.problems([entry("metric:a", schema=3, signer_role="Business Owner")])
-        self.assertEqual(problems, ["line 1: unknown schema 3 (known: 1, 2)"])
+        problems = self.problems([entry("metric:a", schema=4, signer_role="Business Owner")])
+        self.assertEqual(problems, ["line 1: unknown schema 4 (known: 1, 2, 3)"])
 
     def test_an_unknown_recorded_role_fails(self):
         problems = self.problems([entry("metric:a", schema=2, signer_role="Data Steward")])
@@ -138,7 +139,7 @@ class SigningRoles(TempProject):
 
     def test_new_entries_record_the_role_from_signers_yml(self):
         [e] = commit(self.plan())
-        self.assertEqual((e["schema"], e["signer_role"]), (2, "Business Owner"))
+        self.assertEqual((e["schema"], e["section"], e["signer_role"]), (3, "metadata", "Business Owner"))
         self.assertEqual(ledger.verify_entries(self.store), [])
 
     def test_a_matching_typed_role_is_accepted(self):
@@ -148,7 +149,8 @@ class SigningRoles(TempProject):
     def test_revoke_records_the_role(self):
         commit(self.plan())
         e = revoke(self.project, METRIC, SIGNER, "under review", identity=IDENTITY)
-        self.assertEqual((e["action"], e["schema"], e["signer_role"]), ("revoke", 2, "Business Owner"))
+        self.assertEqual((e["action"], e["schema"], e["section"], e["signer_role"]),
+                         ("revoke", 3, "metadata", "Business Owner"))
 
     def test_a_mismatched_typed_role_is_refused(self):
         self.refused(self.plan(role="Product Owner"), "does not match")
@@ -210,7 +212,7 @@ class SigningRoles(TempProject):
         self.assertEqual(hashlib.sha256(after[:len(before)]).hexdigest(), hashlib.sha256(before).hexdigest())
         new_lines = after[len(before):].decode("utf-8").splitlines()
         self.assertEqual(len(new_lines), 2)                       # one revoke, one sign
-        self.assertTrue(all(json.loads(x)["schema"] == 2 for x in new_lines))
+        self.assertTrue(all(json.loads(x)["schema"] == 3 for x in new_lines))
         self.assertEqual(ledger.verify_chain(self.store) + ledger.verify_entries(self.store), [])
 
     def sign_reviews_and_metric(self):

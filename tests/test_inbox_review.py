@@ -158,8 +158,8 @@ class WithEverythingSigned(TempProject):
         old = [json.loads(x) for x in lines]
         for e in old:
             e.pop("schema"), e.pop("signer_role"), e.pop("prev")
-        self.ledger_path.unlink()
-        ledger.append(self.store, old, self.store.head())                       # the same entries, written before roles
+        raws, _ = ledger.chained_lines(ledger.GENESIS, old)            # the same entries, written before roles
+        self.ledger_path.write_bytes("".join(r + "\n" for r in raws).encode("utf-8"))
         self.assertEqual(review_item(self.project, METRIC).history[-1]["role"], "role not recorded")
 
     # ---- Review: a draft ----

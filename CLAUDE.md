@@ -104,7 +104,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `run_app.ps1` + `scripts/review_app/` | The review app (Streamlit): start it with `run_app.ps1`, then open http://127.0.0.1:8501. Status screen so far (read only); Inbox and Review come next |
 | `governance/signers.yml` | The people (data for the git identity source): each signer ID with the git user.name and user.email it must match and their role (no default role; the admin flag comes with L2). Which roles may sign is in `organization.yml` |
 | `scripts/countersign_core/ledger_store.py` | The ledger storage interface (`LedgerStore`: `location`, `read_lines`, `head`, `append`; no edit or delete) and its one implementation, `jsonl`, picked by `adapters.ledger_store`. Nothing else opens the ledger file. `append` refuses unless the head is still the one the caller planned against, and writes raw LF bytes in append mode. Also the read-only append-only check across git history (`sign.py check-append`) |
-| `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Entries from the first `"schema": 2` entry on record `signer_role`; the 55 earlier entries have none |
+| `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Every new entry is `"schema": 3` with a `section` (`metadata` today; `service_governance` and `waivers` reserved) and `signer_role`, from a closed field list; the 55 earlier entries (schema 1) count as `metadata` and are never rewritten. Schema numbers never go down. `batch_id`, `batch_size` and `batch_exception` are reserved for bulk sign-off (R-093) and refused until it is built. Only people's decisions go in it, never rule results or scans |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allow-list, sensitivity ceilings, detectors, audit log |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
@@ -122,8 +122,9 @@ Items 1 to 3 and 6 (ledger, fingerprints, `sign` command, tests) are built. The 
 including the review app, snapshots, removing the in-file signature fields and seed coverage, is
 `docs/plans/review_app.md`. Follow its build order and stop before each step that changes what the owner has signed,
 who may sign, or the ledger entry format. Decisions I to M there cover signer roles, the two approvals,
-separation of duties and the AI never signing. Ledger addition L1 (`signer_role`) is approved; L2
-(policy entries for separation of duties) is not, so don't build it.
+separation of duties and the AI never signing. Ledger additions L1 (`signer_role`) and L3 (sections,
+schema 3, enterprise step 5) are approved and built; L2 (policy entries for separation of duties) is not, so
+don't build it.
 
 1. **Sign-off ledger** in git, the same for every platform: one entry per signed item with the item ID,
    a fingerprint of its definition, signer, date and rubric version. Editing an item voids only that

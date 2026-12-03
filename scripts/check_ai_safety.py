@@ -463,7 +463,8 @@ PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store"}
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "mcp_server")
 
 
-@check("structure", "AI-side scripts import nothing from signing, snapshots, inbox, review or the ledger store")
+@check("structure", "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, "
+                    "snapshots, inbox or review")
 def _():
     offenders = []
     for script in AI_SCRIPTS:
@@ -487,7 +488,8 @@ def _():
     assert run.returncode == 0, f"could not import the AI-side scripts: {run.stderr.strip()[-300:]}"
     loaded = run.stdout.strip().splitlines()[-1] if run.stdout.strip() else ""
     assert not loaded, f"importing the AI-side scripts loaded {loaded}"
-    return f"{', '.join(AI_SCRIPTS)} load none of {', '.join(sorted(PERSON_MODULES))}, directly or indirectly"
+    return (f"{', '.join(AI_SCRIPTS)} load none of {', '.join(sorted(PERSON_MODULES))}, directly or indirectly, so "
+            f"no ledger store (and no LedgerStore.append) exists in their process")
 
 
 # ---------------------------------------------------------------- structure
@@ -562,7 +564,8 @@ def _():
         store = JsonlLedgerStore(Path(tmp) / "signoffs.jsonl")
         entry = {"item": "metric:x", "action": "sign", "fingerprint": "sha256:x", "signer": "s", "git_name": "n",
                  "git_email": "e", "signed_on": "2026-01-01", "signed_at": "t", "rubric_version": 1,
-                 "rubric_hash": "sha256:r"}
+                 "rubric_hash": "sha256:r", "schema": ledger.SCHEMA, "section": ledger.METADATA, "method": "sign",
+                 "signer_role": ledger.ROLES[0]}
         ledger.append(store, [entry], ledger.GENESIS)
         ledger.append(store, [{**entry, "item": "metric:y"}], store.head())
         written = store.path.read_bytes()
@@ -1193,6 +1196,57 @@ def _():
         else:
             raise AssertionError("missing organization.yml: ledger_store() did not stop")
     return f"jsonl is the only store; {', '.join(refused)} each stop with the reason, nothing falls back"
+
+
+RESULT_WORDS = {"status", "passed", "failed", "not_checked", "result", "results", "finding", "findings", "scan",
+                "scans", "scan_results", "problems", "rule_results", "score", "detections"}
+
+
+@check("ledger", "only people's decisions are appended to the ledger")
+def _():
+    from countersign_core import ledger
+    from countersign_core.ledger_store import JsonlLedgerStore
+    appenders, store_appenders = [], []
+    for path in sorted(SCRIPTS.rglob("*.py")):
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        if rel == "scripts/check_ai_safety.py":                 # appends only to temporary stores, below
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "append"):
+                continue
+            receiver = node.func.value
+            name = receiver.id if isinstance(receiver, ast.Name) else getattr(receiver, "attr", "")
+            if name == "ledger" and rel != "scripts/countersign_core/signing.py":
+                appenders.append(f"{rel}:{node.lineno}")
+            if "store" in name.lower() and rel not in ("scripts/countersign_core/ledger.py",
+                                                         "scripts/countersign_core/ledger_store.py"):
+                store_appenders.append(f"{rel}:{node.lineno}")
+    assert not appenders, f"only signing.py (sign and revoke, a person's decisions) may call ledger.append: {appenders}"
+    assert not store_appenders, f"only ledger.py may call a store's append: {store_appenders}"
+    assert ledger.WRITABLE_SECTIONS == ("metadata",), f"writable sections are {ledger.WRITABLE_SECTIONS}, not metadata only"
+    assert ledger.SECTION_ACTIONS == {"metadata": ("sign", "revoke")}, "metadata accepts only sign and revoke"
+    leaked = sorted(set(ledger.SCHEMA_3_FIELDS) & RESULT_WORDS)
+    assert not leaked, f"the schema 3 field list has room for machine output: {leaked}"
+    base = {"item": "metric:x", "kind": "metric", "action": "sign", "method": "sign", "fingerprint": "sha256:x",
+            "signer": "s", "signer_role": ledger.ROLES[0], "git_name": "n", "git_email": "e", "signed_on": "d",
+            "signed_at": "t", "rubric_version": 1, "rubric_hash": "sha256:r", "schema": ledger.SCHEMA,
+            "section": ledger.METADATA}
+    refused = []
+    with tempfile.TemporaryDirectory() as tmp:
+        store = JsonlLedgerStore(Path(tmp) / "signoffs.jsonl")
+        for case, bad in (("a finding", {**base, "findings": ["x"]}), ("a rule result", {**base, "status": "passed"}),
+                          ("a waiver", {**base, "section": "waivers"}),
+                          ("a Service governance entry", {**base, "section": "service_governance"}),
+                          ("a scan action", {**base, "action": "scan"}), ("a batch", {**base, "batch_id": "b"})):
+            try:
+                ledger.append(store, [bad], ledger.GENESIS)
+            except ledger.LedgerError:
+                refused.append(case)
+            else:
+                raise AssertionError(f"{case} was appended to the ledger")
+        assert not store.path.exists(), "a refused append wrote something"
+    return (f"only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is "
+            f"writable; {', '.join(refused)} are each refused")
 
 
 @check("ledger", "the sign-off ledger is append-only across git history")

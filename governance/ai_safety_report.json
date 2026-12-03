@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-02T22:34:20",
+  "checked_at": "2026-12-02T22:48:05",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 43,
+  "passed": 44,
   "failed": 0,
   "not_checked": 0,
-  "total": 43,
+  "total": 44,
   "results": [
     {
       "group": "leaks",
@@ -155,10 +155,10 @@
     },
     {
       "group": "structure",
-      "check": "AI-side scripts import nothing from signing, snapshots, inbox, review or the ledger store",
+      "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, mcp_server load none of inbox, ledger_store, review, signing, snapshots, directly or indirectly"
+      "detail": "ai_gateway, draft_metric, mcp_server load none of inbox, ledger_store, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -274,10 +274,17 @@
     },
     {
       "group": "ledger",
+      "check": "only people's decisions are appended to the ledger",
+      "status": "passed",
+      "passed": true,
+      "detail": "only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is writable; a finding, a rule result, a waiver, a Service governance entry, a scan action, a batch are each refused"
+    },
+    {
+      "group": "ledger",
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 26 commit(s), all appends; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 27 commit(s), all appends; working file matches HEAD"
     },
     {
       "group": "settings",

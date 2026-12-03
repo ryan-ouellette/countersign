@@ -9,7 +9,8 @@ Every sign-off is two steps, so a caller can always show the person what is abou
 Checks at sign-off, per item:
     the identity source (identity.py; git and governance/signers.yml today) confirms this is the signer
     the signer's role is in signing.allowed_roles in governance/organization.yml (a role typed on the
-    command must match it); the role is recorded in each entry as signer_role, with "schema": 2
+    command must match it); the role is recorded in each entry as signer_role, with "schema": 3 and
+    "section": "metadata"
     the signer is the item's owner (dimensions and entities: the model's owner; reviews: anyone listed)
     the item passes the rubric's rules (scripts/check_governance.py shows the same results)
     the item's dbt tests passed in the last dbt build, and its files have not changed since
@@ -291,6 +292,7 @@ def commit(plan: SignPlan) -> list[dict]:
             "kind": check.item.kind,
             "action": "sign",
             "schema": ledger.SCHEMA,
+            "section": ledger.METADATA,
             "method": plan.method,
             "fingerprint": check.item.fingerprint,
             **who,
@@ -357,7 +359,7 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         raise ledger.LedgerError("Not revoked: " + "; ".join(problems))
     rubric = load_rubric(project)
     entry = {
-        "item": item_id, "kind": item.kind, "action": "revoke", "schema": ledger.SCHEMA, "method": "revoke",
+        "item": item_id, "kind": item.kind, "action": "revoke", "schema": ledger.SCHEMA, "section": ledger.METADATA, "method": "revoke",
         "fingerprint": item.fingerprint, **who.entry_fields(),
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),

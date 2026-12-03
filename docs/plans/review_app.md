@@ -190,10 +190,17 @@ every entry must be schema 2 with a role; `verify` fails an entry that drops bac
 entry with no role, an unknown schema number and a role outside the three. Roles are checked against
 that fixed list, never against today's `signers.yml`. A role doesn't affect status.
 
+**L3. Sections, `"schema": 3` (approved 2026-12-02, built in enterprise step 5b).** Every new entry also
+records `"section"` (`metadata` for everything signed today; `service_governance` and `waivers` reserved, with
+no approved format yet) and uses only fields from a closed list, so rule results and scans can't be written.
+Schema 1 and 2 entries count as `metadata` and are never rewritten. Schema numbers never go down. Details:
+`docs/plans/ledger_store.md`.
+
 **Known limit of the chain.** Each entry's `prev` hashes the whole line before it, so a change to any
 field of an entry (its role included) breaks the chain at the next entry. The newest entry has no entry
 after it, so an edit to the last line is not caught by the chain; git history is the anchor for that
-line. An external anchor, such as a signed tag on each ledger commit, would close the gap. Not built.
+line, and since enterprise step 5 `sign.py check-append` checks it in the pipeline and CI. An external anchor,
+such as a signed tag on each ledger commit, would close the gap fully. Not built.
 
 **L2. `policy` entries for separation of duties (proposal, not approved; decide with the Collibra connector).** One new action, written only by `sign.py policy`:
 

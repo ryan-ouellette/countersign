@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import yaml  # noqa: E402
 
-from countersign_core import dbt_state, runtime  # noqa: E402
+from countersign_core import dbt_state, ledger, runtime  # noqa: E402
 from countersign_core.dbt_state import STAND_IN_LABEL  # noqa: E402
 
 # This program is a test run. Stand-in build results still need CI plus COUNTERSIGN_OFFLINE=1 and a temporary
@@ -148,12 +148,20 @@ class TempProject(unittest.TestCase):
                 os.utime(p, (old, old))
 
     def sign_everything(self, method: str = "sign") -> list[dict]:
-        """Sign every model (with its dimensions and entities), metric and review, as in the repo."""
+        """Sign every model (with its dimensions and entities), metric and review, as in the repo.
+        method="imported" writes them as the 2026 import did: schema 1 lines (no schema, section or role,
+        method imported). Today's code can't append those, so they are written straight to the test file."""
         ids = [i for i, it in load_items(self.project).items() if it.kind in ("model", "metric", "review")]
         plan = plan_sign(self.project, ids, SIGNER, identity=IDENTITY)
         self.assertTrue(plan.ok, [plan.problems] + [(c.item.id, c.problems) for c in plan.checks if c.problems])
-        plan.method = method
-        return commit(plan)
+        written = commit(plan)
+        if method == "sign":
+            return written
+        old = [{k: v for k, v in e.items() if k not in ("schema", "section", "signer_role", "prev")}
+               | {"method": method} for e in written]
+        raws, written = ledger.chained_lines(ledger.GENESIS, old)
+        self.ledger_path.write_bytes("".join(r + "\n" for r in raws).encode("utf-8"))
+        return written
 
     def set_test_status(self, test_name: str, status: str) -> None:
         manifest = json.loads(self.project.manifest.read_text(encoding="utf-8"))

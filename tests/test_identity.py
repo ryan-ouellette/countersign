@@ -36,7 +36,7 @@ SIGNERS = "governance/signers.yml"
 ROLES_LINE = "allowed_roles: [Business Analyst, Business Owner, Product Owner]"
 # The first 55 ledger lines (all signed before step 4), pinned: step 4 must not change a byte of them.
 FIRST_55_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"
-TODAYS_SIGN_KEYS = {"item", "kind", "action", "schema", "method", "fingerprint", "signer", "signer_role", "git_name",
+TODAYS_SIGN_KEYS = {"item", "kind", "action", "schema", "section", "method", "fingerprint", "signer", "signer_role", "git_name",
                     "git_email", "signed_on", "signed_at", "rubric_version", "rubric_hash", "tests_passed",
                     "tests_warned", "prev"}
 
@@ -251,7 +251,7 @@ class SigningThroughTheInterface(IdentityBase):
         [entry] = commit(plan)
         self.assertEqual(set(entry), TODAYS_SIGN_KEYS)
         self.assertEqual((entry["signer"], entry["signer_role"], entry["git_name"], entry["git_email"], entry["schema"]),
-                         (SIGNER, "Business Owner", self.name, self.email, 2))
+                         (SIGNER, "Business Owner", self.name, self.email, 3))
         revoked = revoke(self.project, METRIC, SIGNER, "re-check")
         self.assertEqual((revoked["signer"], revoked["signer_role"], revoked["git_name"], revoked["git_email"]),
                          (SIGNER, "Business Owner", self.name, self.email))

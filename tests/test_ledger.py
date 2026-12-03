@@ -19,9 +19,11 @@ from countersign_core.project import ROOT_VARIABLE
 
 
 def entry(item: str, fp: str = "sha256:aaa", rubric_version: int = 1, action: str = "sign") -> dict:
-    return {"item": item, "kind": "metric", "action": action, "fingerprint": fp, "signer": "ryan-ouellette",
-            "git_name": "the owner", "git_email": "x@example.com", "signed_on": "2026-11-25",
-            "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": rubric_version, "rubric_hash": "sha256:r"}
+    e = {"item": item, "kind": "metric", "action": action, "fingerprint": fp, "signer": "ryan-ouellette",
+         "git_name": "the owner", "git_email": "x@example.com", "signed_on": "2026-11-25",
+         "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": rubric_version, "rubric_hash": "sha256:r",
+         "schema": 3, "section": "metadata", "method": action, "signer_role": "Business Owner"}
+    return e | ({"reason": "test"} if action == "revoke" else {})
 
 
 class LedgerChain(unittest.TestCase):

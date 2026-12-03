@@ -8,19 +8,26 @@ the same bytes. A store can only read lines and append them; nothing can edit or
 One JSON object per line. Each entry stores `prev`, the hash of the line before it (the first entry
 stores GENESIS), so editing, deleting or reordering any past line breaks the chain from that point
 on, and verify_chain() reports where. The hash covers the whole line as stored, so every field in an
-entry, signer_role included, is protected by the entry after it.
+entry, signer_role and section included, is protected by the entry after it.
 
 Known limit: the newest entry has no entry after it, so an edit to the last line is not caught by
 the chain. For the jsonl store, git history is the anchor for that line: `sign.py check-append` checks that
 every committed version of the ledger, and the working file, only added lines to the one before. A
 database store will record its head() in an outside anchor instead (not built).
 
-Entry formats (verify_entries() checks them):
-    schema 1   no "schema" key: the 55 entries written before signer roles. No signer_role.
-    schema 2   "schema": 2 and "signer_role", one of ROLES. Every entry from the first schema 2
-               entry on must be schema 2, so a role can't be dropped later.
+Entry formats (verify_entries() checks them). Older entries are never rewritten:
+    schema 1   no "schema" key: the 55 entries written before signer roles. No signer_role, no section;
+               counts as section metadata.
+    schema 2   "schema": 2 and "signer_role", one of ROLES. No section; counts as section metadata.
+    schema 3   every new entry (L3): "section" too, one of SECTIONS. Only fields from SCHEMA_3_FIELDS.
+               metadata: action and method sign or revoke, a signer_role from ROLES, a revoke has a reason.
+               service_governance and waivers: no approved entry format yet, so any such entry fails.
+               batch_id, batch_size and batch_exception are reserved for bulk sign-off (R-093), not built.
+Schema numbers never go down from one entry to the next, so a later entry can't drop its role or section.
+Only people's decisions go in the ledger (sign-offs and revokes today; waivers and attestations later).
+Rule results, scans and findings never do: the closed field list leaves nowhere to put them.
 
-An item's status comes from its latest entry:
+An item's status comes from its latest entry in its section (metadata for everything signed today):
     signed                        latest entry is a sign whose fingerprint matches the item today
     signed under an older rubric  as above, but signed when the rubric had a lower version
     edited since signing          latest entry is a sign, but the item's fingerprint has changed
@@ -51,8 +58,15 @@ UNSIGNED = "unsigned"
 STATUSES = (SIGNED, OLDER_RUBRIC, EDITED, REVOKED, UNSIGNED)
 COUNTS_AS_SIGNED = (SIGNED, OLDER_RUBRIC)
 
-SCHEMA = 2                       # written on every new entry
-SCHEMAS = (1, 2)
+SCHEMA = 3                       # written on every new entry
+SCHEMAS = (1, 2, 3)
+METADATA = "metadata"
+SECTIONS = (METADATA, "service_governance", "waivers")   # one ledger, separated by section
+WRITABLE_SECTIONS = (METADATA,)                          # the others wait for an approved entry format
+SECTION_ACTIONS = {METADATA: ("sign", "revoke")}         # what a person can decide in each section
+SCHEMA_3_FIELDS = REQUIRED_FIELDS + ("kind", "schema", "section", "method", "signer_role",
+                                     "tests_passed", "tests_warned", "reason", "note")
+BATCH_FIELDS = ("batch_id", "batch_size", "batch_exception")   # reserved for bulk sign-off (R-093)
 ROLES = ("Business Analyst", "Business Owner", "Product Owner")   # the only roles that can ever sign
 
 
@@ -122,29 +136,77 @@ def verify_chain(store: "LedgerStore") -> list[str]:
     return chain_problems(store.read_lines())
 
 
+def section_of(entry: dict) -> str:
+    """The section an entry belongs to. Entries before schema 3 have none and count as metadata."""
+    return entry.get("section", METADATA) if entry.get("schema", 1) >= 3 else METADATA
+
+
+def _schema_3_problems(number: int, entry: dict) -> list[str]:
+    problems = []
+    section = entry.get("section")
+    if section is None:
+        return [f"line {number}: schema 3 entry without a section"]
+    if section not in SECTIONS:
+        return [f"line {number}: unknown section {section!r} (known: {', '.join(SECTIONS)})"]
+    if section not in WRITABLE_SECTIONS:
+        return [f"line {number}: section {section} has no approved entry format yet"]
+    batch = [f for f in BATCH_FIELDS if f in entry]
+    if batch:
+        problems.append(f"line {number}: {', '.join(batch)}: batch fields are reserved for bulk sign-off "
+                        f"(R-093), not built yet")
+    unknown = sorted(f for f in entry if f not in SCHEMA_3_FIELDS and f not in BATCH_FIELDS)
+    if unknown:
+        problems.append(f"line {number}: {', '.join(unknown)} not allowed in a schema 3 entry; the ledger records "
+                        f"people's decisions only, never rule results or findings")
+    actions = SECTION_ACTIONS[section]
+    if entry.get("action") not in actions:
+        problems.append(f"line {number}: action {entry.get('action')!r} is not allowed in section {section} "
+                        f"(allowed: {', '.join(actions)})")
+    if entry.get("method") not in actions:
+        problems.append(f"line {number}: method {entry.get('method')!r} is not allowed in a schema 3 {section} "
+                        f"entry (allowed: {', '.join(actions)})")
+    if not entry.get("signer_role"):
+        problems.append(f"line {number}: schema 3 entry without a signer_role")
+    if entry.get("action") == "revoke" and not str(entry.get("reason") or "").strip():
+        problems.append(f"line {number}: a revoke without a reason")
+    return problems
+
+
 def entry_problems(numbered: list[tuple[int, dict]]) -> list[str]:
     """Format problems in (line number, entry) pairs, in ledger order. See the module docstring."""
     problems = []
-    seen_schema_2 = None
+    highest, highest_line = 1, None
     for number, entry in numbered:
         schema = entry.get("schema", 1)
         role = entry.get("signer_role")
-        if schema not in SCHEMAS:
+        if schema not in SCHEMAS or isinstance(schema, bool):
             problems.append(f"line {number}: unknown schema {schema!r} (known: {', '.join(map(str, SCHEMAS))})")
             continue
+        if schema < highest:
+            problems.append(f"line {number}: a schema {schema} entry after the schema {highest} entry on line "
+                            f"{highest_line}; schema numbers never go down, so a later entry can't drop its "
+                            f"role or section")
+        elif schema > highest:
+            highest, highest_line = schema, number
+        if schema < 3 and "section" in entry:
+            problems.append(f"line {number}: section on a schema {schema} entry (sections start at schema 3)")
         if schema == 1:
-            if seen_schema_2 is not None:
-                problems.append(f"line {number}: an entry without a schema (no signer role) after the schema 2 "
-                                f"entry on line {seen_schema_2}; every entry from then on must record a role")
             if "signer_role" in entry:
                 problems.append(f"line {number}: signer_role on an entry without a schema")
-        else:
-            seen_schema_2 = seen_schema_2 or number
+        elif schema == 2:
             if not role:
                 problems.append(f"line {number}: schema 2 entry without a signer_role")
+        else:
+            problems += _schema_3_problems(number, entry)
         if role and role not in ROLES:
             problems.append(f"line {number}: signer_role {role!r} is not one of {', '.join(ROLES)}")
     return problems
+
+
+def new_entry_problems(new_entries: list[dict]) -> list[str]:
+    """New entries are always written in today's format (schema 3); older formats are only ever read."""
+    return [f"new entry {i}: schema {e.get('schema', 1)!r}; new entries are written as schema {SCHEMA}"
+            for i, e in enumerate(new_entries, start=1) if e.get("schema", 1) != SCHEMA]
 
 
 def lines_problems(lines: list[Line]) -> list[str]:
@@ -190,7 +252,7 @@ def append(store: "LedgerStore", new_entries: list[dict], expected_head: str) ->
     numbered = [(line.number, line.entry) for line in lines if line.entry is not None]
     last = lines[-1].number if lines else 0
     numbered += [(last + i, e) for i, e in enumerate(new_entries, start=1)]
-    problems = entry_problems(numbered)
+    problems = new_entry_problems(new_entries) + entry_problems(numbered)
     if problems:
         raise LedgerError("Invalid ledger entries, so nothing was written: " + "; ".join(problems))
     raws, written = chained_lines(expected_head, new_entries)
@@ -198,10 +260,12 @@ def append(store: "LedgerStore", new_entries: list[dict], expected_head: str) ->
     return written
 
 
-def latest_by_item(all_entries: list[dict]) -> dict[str, dict]:
+def latest_by_item(all_entries: list[dict], section: str = METADATA) -> dict[str, dict]:
+    """The latest entry for each item in one section, so an entry in another section (a waiver, later) can
+    never change an item's signed status."""
     latest = {}
     for entry in all_entries:
-        if "item" in entry:
+        if "item" in entry and section_of(entry) == section:
             latest[entry["item"]] = entry
     return latest
 
