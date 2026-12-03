@@ -1,16 +1,16 @@
 # AI exposure report
 
-Generated 2026-11-27T23:52:37 from `governance/ai_gateway_log.jsonl`.
+Generated 2026-12-02T23:42:32 from `governance/ai_gateway_log.jsonl`.
 Period covered: 2026-11-25T23:33:40 to 2026-11-25T23:34:22 (4 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 27 of 27 passed at 2026-11-27T23:52:36.
+Latest leak tests (`scripts/check_ai_safety.py`): 49 of 49 passed at 2026-12-02T23:42:32.
 
 ## Who received content
 
 Model providers receive requests from Countersign; `mcp_agent` is any agent calling Countersign's MCP server. The ceiling is the current policy's limit for that audience.
 
-| Audience | Calls | Delivered | Blocked before sending | Answer discarded | Highest level delivered | Ceiling | Within ceiling |
-|---|---|---|---|---|---|---|---|
-| mcp_agent | 3 | 3 | 0 | 0 | public | internal | yes |
+| Audience | Calls | Delivered | Blocked before sending | Answer discarded | Refused (provider not allowed) | Highest level delivered | Ceiling | Within ceiling |
+|---|---|---|---|---|---|---|---|---|
+| mcp_agent | 3 | 3 | 0 | 0 | 0 | public | internal | yes |
 
 ## What was delivered
 
