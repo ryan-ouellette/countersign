@@ -2,7 +2,8 @@
 
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
 (see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Step 4 plan approved 2026-12-01. Step 5 plan approved and built 2026-12-02, with step 6 (L3) folded in (see
-"Step 5 as built"). Based on the code at commit 1837489.
+"Step 5 as built"). Allowed providers built 2026-12-02 (step 7 below). Step 8, the sensitivity settings move, approved
+and built 2026-12-03 (plan and answers: `docs/plans/sensitivity_settings.md`); the foundations are complete. Based on the code at commit 1837489.
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
 in one settings file, make "not checked" a result of its own, and run the checks on every push, all
@@ -205,12 +206,12 @@ toggles may only hold their default (decision N3).
 | `toggles.publish_owner_roles` | `false` | `false` | no | Principle 4, R-037 |
 | `toggles.role_names_to_ai` | `false` | `false` | no | Principle 4, R-037 |
 | **Sensitivity (moved from ai_policy.yml, step 8)** | | | | |
-| `sensitivity.typed_text` | `public` | `internal` | yes | Today's `user_input_as`. Decided: internal for organizations, public for the demo |
+| `sensitivity.user_input_as` | `public` | `internal` | yes (step 8) | Decided: internal for organizations, public for the demo. Names kept from `ai_policy.yml` (answer Q3 in `sensitivity_settings.md`) |
 | `sensitivity.unclassified_as` | `confidential` | `confidential` | yes | Must be confidential or restricted |
-| `sensitivity.max_sent` | `internal` | `internal` | yes | Today's `max_sensitivity_sent` |
-| `sensitivity.audience_ceilings` | `{mcp_agent: internal}` | same | yes | |
-| `sensitivity.public_only_providers` | `[gemini]` | `[]` | yes | |
-| `sensitivity.sample_values_allowed_for` | `[public]` | `[public]` | yes | |
+| `sensitivity.max_sensitivity_sent` | `internal` | `internal` | yes | Never restricted: confidential is the highest ceiling (answer Q1) |
+| `sensitivity.audience_ceilings` | `{mcp_agent: internal}` | same | yes | `mcp_agent` or a built provider; never restricted; public for a public-only provider |
+| `sensitivity.public_only_providers` | `[gemini]` | `[gemini]` | yes | Must always include gemini (answer Q4) |
+| `sensitivity.sample_values_allowed_for` | `[public]` | `[public]` | yes | `[]` or `[public]` only |
 | **Conventions (placeholders)** | | | | |
 | `conventions.naming` | `{}` | `{}` | no | Patterns by object type; each must compile as a regular expression |
 | `conventions.metric_table` | `{name: null, id_column: null}` | same | no | R-061 |
@@ -839,6 +840,13 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
   public content only.
 - **Safety checks (+1):** settings can't switch off the gateway's safe defaults.
 - **After:** 251 tests, 45 safety checks, rubric 8 of 8, 5 of 5 usable. The owner restarts Claude Desktop.
+- **Step 8 as built (2026-12-03, plan and answers in `docs/plans/sensitivity_settings.md`):** the six keys moved,
+  names and values unchanged, into a `sensitivity:` block (35 settings). `countersign_core/ai_policy.py` is the one
+  reader of `ai_policy.yml` and joins both files; the policy fingerprint stays `86981843dfb0b0b4`, now covering both,
+  pinned in `countersign_core/policy_baseline.py`. Floors are settings rules and gateway backstops: unclassified at
+  least confidential, no ceiling restricted, gemini always public-only (the starter lists it), sample values public
+  only, and the lowest ceiling that applies wins. The `user_input_as` fallbacks to public in the MCP server and
+  `draft_metric.py` are gone. Real numbers: 317 tests (+18), 54 of 54 safety checks (+5). The owner restarts Claude Desktop.
 
 Steps 4 and 6 stop for the owner before any change. No step changes what the owner has signed.
 

@@ -1,6 +1,11 @@
-# AI policy: what may leave this machine for an AI model, enforced by scripts/ai_gateway.py.
-# Every request to any model, and every answer from Countersign's MCP server, passes through the
-# gateway, which applies these rules in order and blocks anything that breaks them.
+# AI policy: the machinery that decides what may leave this machine for an AI model, enforced by
+# scripts/ai_gateway.py. Every request to any model, and every answer from Countersign's MCP server, passes
+# through the gateway, which applies these rules in order and blocks anything that breaks them.
+#
+# The sensitivity choices (the ceilings, what unclassified content and typed text count as, public-only
+# providers and sample-value levels) are organization settings: see the sensitivity block in
+# governance/organization.yml. countersign_core/ai_policy.py joins the two files into the one policy the gateway
+# uses. A sensitivity key written here as well stops the gateway with the reason. Every key below is required.
 #
 # Sensitivity levels, lowest to highest: public < internal < confidential < restricted
 # Set a column's or model's level in dbt with meta: {sensitivity: <level>} (columns override models),
@@ -17,28 +22,7 @@ allowed_kinds:
   - status           # Countersign's own results: check outcomes, file saved, governance status
   # - sample_values  # actual data values; leave commented out unless your organization approves it
 
-# 2. Classification filter: the highest sensitivity that may be sent.
-max_sensitivity_sent: internal
-
-# Content with no classification is treated as this level. Safe default: confidential (withheld).
-unclassified_as: confidential
-
-# Sample data values (if allowed above) are sent only for columns at these levels.
-sample_values_allowed_for: [public]
-
-# Providers that may only receive public content, for example free tiers that may train on prompts.
-# Which providers may be called at all is adapters.ai_providers in organization.yml; allowing a provider
-# there never lifts this.
-public_only_providers: [gemini]
-
-# Per-audience ceilings, which override the two settings above. mcp_agent is any AI agent that calls
-# Countersign's MCP server (Claude Desktop, Copilot, ...): everything those tools return passes through here.
-audience_ceilings:
-  mcp_agent: internal
-
-# What the person types (a request, --context) is treated as this level. Detectors still scan it.
-# Set to internal to keep typed requests away from public-only providers.
-user_input_as: public
+# 2. Classification filter: the ceilings and levels are in the sensitivity block of governance/organization.yml.
 
 # 3. Detectors: patterns that block the request if found anywhere in the outgoing text or the
 #    model's answer. Add your organization's own identifiers (record numbers, account formats).

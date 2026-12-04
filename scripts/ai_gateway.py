@@ -1,14 +1,19 @@
 """The AI gateway: the only way anything in Countersign reaches an AI model.
 
-Every request is assembled from labelled pieces of content (Item), and the gateway applies
-governance/ai_policy.yml before anything leaves this machine:
+Every request is assembled from labelled pieces of content (Item), and the gateway applies one policy before
+anything leaves this machine. countersign_core/ai_policy.py builds it from two files: the mechanics in
+governance/ai_policy.yml (allow-list, detectors, block on detection, audit log) and the sensitivity block in
+governance/organization.yml (ceilings, what unclassified content and typed text count as, public-only providers,
+sample-value levels). The sensitivity half always comes from this repository's organization.yml, like the
+provider list. Its floors are enforced twice: by the settings rules, and again here (no ceiling above
+confidential, gemini always public, the lowest ceiling that applies wins, sample values for public columns only):
 
     0. Providers        only providers listed in adapters.ai_providers in governance/organization.yml may be
                         called (R-030). Read from this repository's file on every call; refused calls are
                         logged as blocked_provider. An empty list means no provider may be called. It covers
                         the models Countersign calls itself, not agents that call Countersign over MCP
     1. Allow-list       only approved kinds of content (definitions, descriptions, evidence...)
-    2. Classification   nothing above the allowed sensitivity; unclassified counts as confidential
+    2. Classification   nothing above the audience's ceiling; unclassified counts as at least confidential
     3. Detectors        patterns such as SSNs, emails, phone and card numbers block the request
     4. Block or pass    detections stop the request and say where the text came from
     5. Audit log        every request and every refusal is written to the audit log
@@ -40,13 +45,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY = PROJECT_ROOT / "governance" / "ai_policy.yml"
-LEVELS = ["public", "internal", "confidential", "restricted"]
 
 
 @dataclass
@@ -90,6 +92,10 @@ from countersign_core.sensitivity import sensitivity_of, sensitivity_of_document
 from countersign_core import runtime  # noqa: E402
 from countersign_core import settings as org_settings  # noqa: E402  (plain YAML, no network)
 from countersign_core.project import Project  # noqa: E402
+from countersign_core.ai_policy import load_policy  # noqa: E402  (plain YAML, no network)
+
+LEVELS = list(org_settings.LEVELS)
+SettingsError = org_settings.SettingsError        # re-exported: the MCP server imports nothing else from the core
 
 
 def offline_message() -> str:
@@ -125,11 +131,13 @@ class Gateway:
         if stand_in_providers is not None and responder is None:
             raise ValueError("stand_in_providers only works with a stand-in model (responder): a gateway that "
                              "can reach a real model always reads adapters.ai_providers from organization.yml")
-        self.policy = yaml.safe_load(Path(policy_path).read_text(encoding="utf-8"))
+        # Mechanics from policy_path (tests pass a copy), sensitivity from this repository's organization.yml.
+        # Raises SettingsError, listing every problem, if either is missing or invalid: nothing falls back.
+        self.policy = load_policy(Project(PROJECT_ROOT), Path(policy_path))
         self.env = env if env is not None else load_env()
         self.responder = responder          # tests only: replaces the network call
         self._stand_in_providers = None if stand_in_providers is None else list(stand_in_providers)
-        self.log_path = PROJECT_ROOT / self.policy.get("audit_log", "governance/ai_gateway_log.jsonl")
+        self.log_path = PROJECT_ROOT / self.policy["audit_log"]
 
     # ---- which providers may be called (R-030)
     def allowed_providers(self) -> list[str]:
@@ -194,22 +202,35 @@ class Gateway:
 
     # ---- policy checks
     def _level(self, sensitivity: str | None) -> str:
-        level = (sensitivity or self.policy.get("unclassified_as", "confidential")).lower()
-        return level if level in LEVELS else "restricted"
+        level = str(sensitivity or self.policy["unclassified_as"]).lower()
+        if level not in LEVELS:
+            return "restricted"
+        if not sensitivity and LEVELS.index(level) < LEVELS.index(org_settings.UNCLASSIFIED_FLOOR):
+            return org_settings.UNCLASSIFIED_FLOOR          # backstop: unclassified is never below confidential
+        return level
 
     def _ceiling(self, audience: str) -> str:
-        """Highest sensitivity that may reach this audience (a model provider or an MCP agent)."""
-        per_audience = self.policy.get("audience_ceilings") or {}
-        if audience in per_audience:
-            return per_audience[audience]
-        if audience in (self.policy.get("public_only_providers") or []):
-            return "public"
-        return self.policy.get("max_sensitivity_sent", "internal")
+        """Highest sensitivity that may reach this audience (a model provider or an MCP agent).
+
+        The audience's own ceiling if it has one, otherwise max_sensitivity_sent. Then the lowest that applies
+        wins: a public-only provider (gemini always) gets public, and nothing is ever above confidential. An
+        unknown level counts as public. The settings rules refuse a file that tries otherwise; this is the backstop.
+        """
+        per_audience = self.policy["audience_ceilings"]
+        ceiling = per_audience[audience] if audience in per_audience else self.policy["max_sensitivity_sent"]
+        caps = [ceiling if ceiling in LEVELS else "public", org_settings.HIGHEST_CEILING]
+        if audience in set(self.policy["public_only_providers"]) | set(org_settings.ALWAYS_PUBLIC_ONLY):
+            caps.append("public")
+        return min(caps, key=LEVELS.index)
+
+    def typed_text_level(self) -> str:
+        """The level given to what a person types (a request, --context). No fallback: the policy is complete."""
+        return self.policy["user_input_as"]
 
     def prepare(self, provider: str, items: list[Item]) -> tuple[list[Item], list[dict]]:
-        allowed = set(self.policy.get("allowed_kinds") or [])
+        allowed = set(self.policy["allowed_kinds"])
         ceiling = LEVELS.index(self._ceiling(provider))
-        sample_ok = set(self.policy.get("sample_values_allowed_for") or [])
+        sample_ok = set(self.policy["sample_values_allowed_for"]) & set(org_settings.SAMPLE_VALUE_LEVELS)
         sent, withheld = [], []
         for item in items:
             level = self._level(item.sensitivity)
@@ -228,9 +249,9 @@ class Gateway:
         return sent, withheld
 
     def detect(self, text: str) -> list[dict]:
-        exceptions = [re.compile(p) for p in (self.policy.get("detector_exceptions") or [])]
+        exceptions = [re.compile(p) for p in self.policy["detector_exceptions"]]
         findings = []
-        for name, pattern in (self.policy.get("detectors") or {}).items():
+        for name, pattern in self.policy["detectors"].items():
             if pattern == "luhn":
                 # not part of a longer number or a decimal, but a sentence may end right after it
                 for m in re.finditer(r"(?<!\w)(?<!\d[.,])(?:\d[ -]?){12,18}\d(?!\w|[.,]\d)", text):
@@ -290,7 +311,7 @@ class Gateway:
             self._log(entry)
             raise GatewayBlocked("Request blocked: sensitive-looking content was found before sending.", findings)
 
-        if self.policy.get("log_full_prompt", True):
+        if self.policy["log_full_prompt"]:
             entry["prompt"] = prompt
         if self.responder is not None:
             text = self.responder(system, prompt, model)

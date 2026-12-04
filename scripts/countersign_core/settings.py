@@ -12,10 +12,14 @@ Two kinds of setting:
 Read by: scripts/check_settings.py, the safety checks, from step 4 the identity core (identity.py), which
 reads adapters.identity and signing.allowed_roles, from step 5 the ledger store (ledger_store.py), which
 reads adapters.ledger_store alone (load_setting), and from step 6 the AI gateway (scripts/ai_gateway.py),
-which reads adapters.ai_providers alone on every call, and the Status screen. The sensitivity keys arrive in
-step 8.
+which reads adapters.ai_providers alone on every call, and the Status screen. From step 8 the sensitivity block
+(sensitivity.*) is read as a whole by countersign_core/ai_policy.py, which joins it with the gateway's mechanics
+from ai_policy.yml into the one policy the gateway uses. Its safe floors (unclassified at least confidential, no
+ceiling above confidential, gemini always public-only, sample values for public columns only) are rules here,
+so no file can loosen them.
 
     load_settings(project) -> Settings     raises SettingsError
+    load_setting(project, dotted)          one setting, or one block such as "sensitivity", checked alone
     settings_problems(path, project)       the problems in one file, without raising (for the checks)
     describe(settings)                     (setting, value, note) rows for check_settings.py
 
@@ -55,6 +59,17 @@ AI_PROVIDERS = ("claude", "gemini", "ollama")
 LATER_AI_PROVIDERS = ("azure_openai",)
 LATER_SOURCE_SYSTEMS = ("snowflake", "fabric")
 ATTRIBUTE_RULES = ("required", "optional")
+
+# Sensitivity (R-091, R-033, R-004). The four levels, lowest to highest, and the floors no setting can loosen.
+LEVELS = ("public", "internal", "confidential", "restricted")
+HIGHEST_CEILING = "confidential"           # restricted content never goes to AI, whatever a ceiling says
+UNCLASSIFIED_FLOOR = "confidential"        # content with no level counts as at least this (R-004)
+ALWAYS_PUBLIC_ONLY = ("gemini",)           # free tiers that may train on prompts: public content only, always
+SAMPLE_VALUE_LEVELS = ("public",)          # sample values may only ever go out for these levels
+MCP_AUDIENCES = ("mcp_agent",)             # any agent that calls Countersign's MCP server (R-094 comes later)
+SENSITIVITY_KEYS = ("max_sensitivity_sent", "unclassified_as", "user_input_as", "sample_values_allowed_for",
+                    "public_only_providers", "audience_ceilings")
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 
 
 class SettingsError(Exception):
@@ -216,6 +231,98 @@ def _ai_providers(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+def _shown_value(value: Any) -> str:
+    """A value as it may appear in a message: a short word is shown, anything else never is (a key pasted into
+    the wrong place must not reach a log or a CI message)."""
+    return f'"{value}"' if isinstance(value, str) and _WORD.fullmatch(value) else "(value not shown)"
+
+
+def _level_problems(key: str, value: Any) -> list[str]:
+    if not isinstance(value, str):
+        return [f"{key}: must be one of {', '.join(LEVELS)}, found {_kind(value)}"]
+    if value in LEVELS:
+        return []
+    close = difflib.get_close_matches(value.lower(), LEVELS, n=1) if _WORD.fullmatch(value) else []
+    hint = f" (did you mean {close[0]}?)" if close else ""
+    return [f"{key}: unknown level {_shown_value(value)}{hint}; choose from {', '.join(LEVELS)}"]
+
+
+def _any_level(key: str, value: Any, _: Project | None) -> list[str]:
+    return _level_problems(key, value)
+
+
+def _ceiling_level(key: str, value: Any, _: Project | None) -> list[str]:
+    problems = _level_problems(key, value)
+    if not problems and LEVELS.index(value) > LEVELS.index(HIGHEST_CEILING):
+        problems.append(f"{key}: restricted content never goes to AI; the highest ceiling is {HIGHEST_CEILING}")
+    return problems
+
+
+def _unclassified(key: str, value: Any, _: Project | None) -> list[str]:
+    problems = _level_problems(key, value)
+    if not problems and LEVELS.index(value) < LEVELS.index(UNCLASSIFIED_FLOOR):
+        problems.append(f"{key}: is {value}, but content with no level always counts as at least "
+                        f"{UNCLASSIFIED_FLOOR} (R-004); use confidential or restricted")
+    return problems
+
+
+def _sample_levels(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of levels, [] or [public], found {_kind(value)}"]
+    problems = []
+    for i, level in enumerate(value):
+        found = _level_problems(f"{key}[{i}]", level)
+        problems += found
+        if not found and level not in SAMPLE_VALUE_LEVELS:
+            problems.append(f"{key}: sample values may only ever go out for public columns; must be [] or [public]")
+    if len(value) != len(set(map(str, value))):
+        problems.append(f"{key}: lists a level more than once")
+    return problems
+
+
+def _public_only(key: str, value: Any, project: Project | None) -> list[str]:
+    problems = _ai_providers(key, value, project)
+    if isinstance(value, list):
+        for name in ALWAYS_PUBLIC_ONLY:
+            if name not in value:
+                problems.append(f"{key}: {name} is always public-only (its free tier may train on prompts) and "
+                                f"can't be removed; add providers, don't remove {name}")
+    return problems
+
+
+def _audience_ceilings(key: str, value: Any, project: Project | None) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of audience to level, found {_kind(value)}"]
+    audiences = (*MCP_AUDIENCES, *AI_PROVIDERS)
+    problems = []
+    for audience, level in value.items():
+        where = f"{key}.{audience}" if isinstance(audience, str) and _WORD.fullmatch(audience) else f"{key}.(name not shown)"
+        if audience in LATER_AI_PROVIDERS:
+            problems.append(f"{where}: {audience} isn't built yet; choose from {', '.join(audiences)}")
+            continue
+        if audience not in audiences:
+            close = (difflib.get_close_matches(audience.lower(), audiences, n=1)
+                     if isinstance(audience, str) and _WORD.fullmatch(audience) else [])
+            hint = f" (did you mean {close[0]}?)" if close else ""
+            problems.append(f"{where}: unknown audience{hint}; choose from {', '.join(audiences)}")
+            continue
+        found = _ceiling_level(where, level, project)
+        problems += found
+        if not found and audience in ALWAYS_PUBLIC_ONLY and level != "public":
+            problems.append(f"{where}: {audience} is public-only; its ceiling can only be public")
+    return problems
+
+
+def _sensitivity_block(key: str, value: dict, _: Project | None) -> list[str]:
+    """Rules across the block's keys: a provider on the public-only list can't be given a higher ceiling."""
+    ceilings, public_only = value.get("audience_ceilings"), value.get("public_only_providers")
+    if not isinstance(ceilings, dict) or not isinstance(public_only, list):
+        return []
+    return [f"{key}.audience_ceilings.{audience}: {audience} is on public_only_providers; its ceiling can only be public"
+            for audience, level in ceilings.items()
+            if audience in public_only and audience not in ALWAYS_PUBLIC_ONLY and level in LEVELS and level != "public"]
+
+
 def _allowed_roles(key: str, value: Any, _: Project) -> list[str]:
     if not isinstance(value, list):
         return [f"{key}: must be a list of roles, found {_kind(value)}"]
@@ -314,6 +421,9 @@ def _days(key: str, value: Any, _: Project) -> list[str]:
 
 RECORDED = "recorded only"
 
+# Rules across one block's keys, run after each key's own rule: {block name: check(block name, value, project)}.
+BLOCK_RULES: dict[str, Callable[[str, dict, Project | None], list[str]]] = {}
+
 
 def _per_model_toggle(feature: str) -> dict:
     return {"default": Leaf(_toggle_off(feature), "not built: must stay false"),
@@ -337,6 +447,14 @@ SHAPE: dict = {
     },
     "signing": {
         "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
+    },
+    "sensitivity": {
+        "max_sensitivity_sent": Leaf(_ceiling_level, "built; read by the AI gateway: ceiling for model providers"),
+        "unclassified_as": Leaf(_unclassified, "built; read by the AI gateway: confidential or restricted only"),
+        "user_input_as": Leaf(_any_level, "built; read by the AI gateway: level of text people type"),
+        "sample_values_allowed_for": Leaf(_sample_levels, "built; read by the AI gateway: [] or [public] only"),
+        "public_only_providers": Leaf(_public_only, "built; read by the AI gateway: always includes gemini"),
+        "audience_ceilings": Leaf(_audience_ceilings, "built; read by the AI gateway: ceiling per audience"),
     },
     "toggles": {
         "separation_of_duties": _per_model_toggle("separation of duties"),
@@ -366,6 +484,9 @@ SHAPE: dict = {
 }
 
 
+BLOCK_RULES["sensitivity"] = _sensitivity_block
+
+
 # ---------------------------------------------------------------- walking the file against the shape
 
 def _walk(shape: dict, value: Any, prefix: str, project: Project) -> list[str]:
@@ -387,6 +508,8 @@ def _walk(shape: dict, value: Any, prefix: str, project: Project) -> list[str]:
             problems += rule.check(path, value[key], project)
         else:
             problems += _walk(rule, value[key], path, project)
+            if path in BLOCK_RULES and isinstance(value[key], dict):
+                problems += BLOCK_RULES[path](path, value[key], project)
     return problems
 
 
@@ -414,7 +537,7 @@ def load_settings(project: Project | None = None) -> Settings:
 def load_setting(project: Project | None, dotted: str) -> Any:
     """One setting, checked by the same rule load_settings uses for it, without needing the rest of the file
     to be valid (sign.py status and verify read adapters.ledger_store this way, so a broken toggle doesn't
-    hide the ledger). A missing file, unreadable YAML, duplicate key, missing key or bad value still raises
+    hide the ledger). A block name (for example "sensitivity") returns the whole block, every key checked. A missing file, unreadable YAML, duplicate key, missing key or bad value still raises
     SettingsError: nothing falls back to a default."""
     project = project or Project()
     where = project.rel(project.settings)
@@ -433,7 +556,12 @@ def load_setting(project: Project | None, dotted: str) -> Any:
         if not isinstance(value, dict) or part not in value:
             raise SettingsError(where, [f"{dotted}: missing"])
         value = value[part]
-    problems = rule.check(dotted, value, project)
+    if isinstance(rule, Leaf):
+        problems = rule.check(dotted, value, project)
+    else:                                      # a whole block, such as sensitivity: every key, and the block rule
+        problems = _walk(rule, value, dotted, project)
+        if not problems and dotted in BLOCK_RULES:
+            problems = BLOCK_RULES[dotted](dotted, value, project)
     if problems:
         raise SettingsError(where, problems)
     return value

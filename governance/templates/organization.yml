@@ -13,7 +13,7 @@ settings_version: 1
 
 files:                                     # the other governance files, relative to the project folder
   signers: governance/signers.yml          # the people who may sign
-  ai_policy: governance/ai_policy.yml      # the AI gateway's mechanics
+  ai_policy: governance/ai_policy.yml      # the AI gateway's mechanics (sensitivity choices are below)
   rubric: governance/rubric.yml            # the rubric (versioned and hashed into every ledger entry)
 
 adapters:
@@ -22,7 +22,7 @@ adapters:
   ai_providers: []                         # the AI models Countersign itself may call: none until an admin
                                            # lists one. Built: claude, gemini, ollama. Names only: keys stay
                                            # in .env. This list does NOT cover agents that connect over MCP
-                                           # (they get the mcp_agent ceiling in ai_policy.yml), so an empty
+                                           # (they get the mcp_agent ceiling in the sensitivity block), so an empty
                                            # list does not mean all AI is off
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
   governance_catalog: none                 # only none is built. Later: collibra
@@ -32,6 +32,20 @@ signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
                                            # that ever can. Each person's role is in signers.yml. Business
                                            # Owner signing is on when Business Owner is listed here
+
+sensitivity:                               # what may reach AI, by level. Levels, lowest to highest: public,
+                                           # internal, confidential, restricted. The gateway's safety machinery
+                                           # (allow-list, detectors, block, audit log) is in ai_policy.yml
+  max_sensitivity_sent: internal           # the highest level any AI model provider may receive; never restricted
+  unclassified_as: confidential            # content with no level counts as this; confidential or restricted only
+  user_input_as: internal                  # what people type counts as internal: kept away from public-only providers.
+                                           # Detectors still scan it
+  sample_values_allowed_for: [public]      # [] or [public]; sample values are off unless ai_policy.yml allows them
+  public_only_providers: [gemini]          # gemini is always public-only; add any other provider your contracts
+                                           # don't cover. Allowing a provider in adapters.ai_providers never lifts this
+  audience_ceilings:                       # a ceiling for one audience instead of max_sensitivity_sent; never
+                                           # restricted, and public for a public-only provider
+    mcp_agent: internal                    # any AI agent calling Countersign's MCP server
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver

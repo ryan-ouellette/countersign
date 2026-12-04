@@ -7,14 +7,12 @@
 #
 # Settings for features that aren't built yet hold their default and must keep it, so this file never
 # claims a protection Countersign doesn't give. Changes to this file are tracked in git history.
-#
-# Coming later: the sensitivity defaults and ceilings (move here from ai_policy.yml in step 8).
 
 settings_version: 1
 
 files:                                     # the other governance files, relative to the project folder
   signers: governance/signers.yml          # the people who may sign
-  ai_policy: governance/ai_policy.yml      # the AI gateway's mechanics
+  ai_policy: governance/ai_policy.yml      # the AI gateway's mechanics (sensitivity choices are below)
   rubric: governance/rubric.yml            # the rubric (versioned and hashed into every ledger entry)
 
 adapters:
@@ -31,6 +29,22 @@ signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
                                            # that ever can. Each person's role is in signers.yml. Business
                                            # Owner signing is on when Business Owner is listed here
+
+sensitivity:                               # what may reach AI, by level (R-091, R-033). Levels, lowest to highest:
+                                           # public, internal, confidential, restricted. The gateway's safety
+                                           # machinery (allow-list, detectors, block, audit log) is in ai_policy.yml
+  max_sensitivity_sent: internal           # the highest level any AI model provider may receive; never restricted
+  unclassified_as: confidential            # content with no level counts as this; never below confidential (R-004)
+  user_input_as: public                    # what people type (requests, --context). Detectors still scan it.
+                                           # public for this demo; internal for organizations
+  sample_values_allowed_for: [public]      # sample values, if ai_policy.yml ever allows them, go out only for
+                                           # these levels: [] or [public], nothing higher
+  public_only_providers: [gemini]          # providers that may only receive public content (for example free tiers
+                                           # that may train on prompts). gemini is always on this list.
+                                           # Allowing a provider in adapters.ai_providers never lifts this
+  audience_ceilings:                       # a ceiling for one audience instead of max_sensitivity_sent; never
+                                           # restricted, and public for a public-only provider
+    mcp_agent: internal                    # any AI agent calling Countersign's MCP server (Claude Desktop, Copilot...)
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

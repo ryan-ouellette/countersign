@@ -25,8 +25,9 @@ sensitive-looking content, and logs what was shared (`scripts/ai_gateway.py`).
 ## Ground rules
 
 - Public data only in this reference implementation.
-- AI sees only what `governance/ai_policy.yml` allows: definitions, descriptions, cited evidence and test
-  names, at or below each audience's sensitivity ceiling. Data values are withheld by default.
+- AI sees only what the AI policy allows (`governance/ai_policy.yml`, plus the sensitivity block in
+  `governance/organization.yml`): definitions, descriptions, cited evidence and test names, at or below each
+  audience's sensitivity ceiling. Data values are withheld by default.
 - Numbers always come from queries against the semantic layer, never from the AI.
 - A metric is usable by the AI only when the metric and every model it depends on are signed in the
   sign-off ledger and pass the rubric.
@@ -96,7 +97,8 @@ countersign/
 ├── reference/                      Documents that already define the data; cited by AI drafts
 ├── governance/
 │   ├── rubric.yml                  The rules, with the source of each
-│   └── ai_policy.yml               What may reach AI, at what sensitivity, and what blocks a request
+│   ├── organization.yml            Organization settings, including the sensitivity ceilings and defaults
+│   └── ai_policy.yml               What kinds of content may reach AI, and what blocks a request
 ├── profiles/                       Output of profile_data.py
 ├── data/                           DuckDB file and raw downloads (git-ignored)
 └── fec_semantic/                   dbt project
@@ -196,7 +198,11 @@ Gateway: releasing 112 pieces of content to gemini; withholding 18.
 ## Keeping sensitive data away from AI (the gateway)
 
 `scripts/ai_gateway.py` is the only code that can reach an AI model, and every answer Countersign's MCP
-server gives an agent goes through it too. The rules live in `governance/ai_policy.yml`:
+server gives an agent goes through it too. The gateway's machinery lives in `governance/ai_policy.yml` and the
+sensitivity choices (ceilings, what unclassified content and typed text count as, public-only providers) in the
+`sensitivity` block of `governance/organization.yml`; `scripts/countersign_core/ai_policy.py` joins them into one
+policy. No setting can loosen the floors: unclassified counts as at least confidential, no ceiling is ever
+restricted, Gemini is always public-only, and sample values only ever go out for public columns:
 
 1. **Allow-list.** Only these kinds of content may be shared: instructions, the request, definitions,
    descriptions, cited evidence, test names and Countersign's status messages. Sample data values are

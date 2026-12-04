@@ -44,7 +44,10 @@ class SettingsTest(TempProject):
         self.assertEqual(s.get("retention.backup_days"), 90)
         self.assertEqual((s.get("notices.naming_notice_every_days"), s.get("notices.admin_alert_after")), (7, 5))
         self.assertEqual(s.get("signing.allowed_roles"), ["Business Analyst", "Business Owner", "Product Owner"])
-        self.assertNotIn("sensitivity", s.data, "the sensitivity keys move in step 8, not before")
+        self.assertEqual(s.get("sensitivity"), {        # moved from ai_policy.yml in step 8, values unchanged
+            "max_sensitivity_sent": "internal", "unclassified_as": "confidential", "user_input_as": "public",
+            "sample_values_allowed_for": ["public"], "public_only_providers": ["gemini"],
+            "audience_ceilings": {"mcp_agent": "internal"}})
 
     # 2
     def test_starter_template_is_valid_and_allows_no_ai_provider(self):

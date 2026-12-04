@@ -5,7 +5,8 @@ governed definitions and draft new metrics, but it can never apply or certify an
 reviews each draft and applies it with `python scripts/draft_metric.py apply`, then signs it.
 
 Every answer passes through the AI gateway (scripts/ai_gateway.py) on its way out, under the
-"mcp_agent" ceiling in governance/ai_policy.yml, and every call is written to the audit log.
+"mcp_agent" ceiling (sensitivity.audience_ceilings in governance/organization.yml), and every call is written to
+the audit log.
 Submitted drafts are scanned on the way in, too.
 
 An agent isn't a model provider Countersign calls: adapters.ai_providers in governance/organization.yml
@@ -39,7 +40,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ai_gateway import Gateway, Item, load_env, sensitivity_of  # noqa: E402
+from ai_gateway import Gateway, Item, SettingsError, load_env, sensitivity_of  # noqa: E402
 import draft_metric as core  # noqa: E402  (evidence and prompts, which go through the gateway)
 # Checking, stamping and saving drafts come from the core, by name only. The server never imports
 # anything that applies or rejects a draft; scripts/check_ai_safety.py enforces that.
@@ -93,7 +94,11 @@ def governed_tool(name: str, description: str, read_only: bool = True):
     def wrap(fn):
         @functools.wraps(fn)
         def tool(**kwargs) -> str:
-            gateway = Gateway()
+            try:
+                gateway = Gateway()
+            except SettingsError as e:                # a bad policy: nothing is released, the owner sees why
+                print(e, file=sys.stderr)
+                return "Countersign's settings have a problem; the owner can see it in the server log."
             try:
                 with contextlib.redirect_stdout(sys.stderr):  # stdout carries the MCP protocol
                     items = fn(**kwargs)
@@ -143,7 +148,7 @@ def _metric_status(name: str, status: dict) -> str:
 
 
 def _user_level(gateway: Gateway) -> str:
-    return gateway.policy.get("user_input_as", "public")
+    return gateway.typed_text_level()
 
 
 def _draft_inputs(request: str, context: str):

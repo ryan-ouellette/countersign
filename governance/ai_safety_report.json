@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-02T23:42:32",
+  "checked_at": "2026-12-03T23:07:14",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 49,
+  "passed": 54,
   "failed": 0,
   "not_checked": 0,
-  "total": 49,
+  "total": 54,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "23 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "25 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -284,21 +284,21 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 28 commit(s), all appends; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 30 commit(s), all appends; working file matches HEAD"
     },
     {
       "group": "settings",
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "29 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "35 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
       "check": "the starter template is valid, allows no AI provider and turns on no unbuilt feature",
       "status": "passed",
       "passed": true,
-      "detail": "governance/templates/organization.yml: valid, no AI provider, all 7 toggles off"
+      "detail": "governance/templates/organization.yml: valid, no AI provider, all 7 toggles off, typed text internal, gemini public-only"
     },
     {
       "group": "policy",
@@ -306,6 +306,41 @@
       "status": "passed",
       "passed": true,
       "detail": "block on detection, unclassified as confidential, 4 detectors, ceiling internal"
+    },
+    {
+      "group": "policy",
+      "check": "settings can't loosen the gateway's safe floors",
+      "status": "passed",
+      "passed": true,
+      "detail": "16 loosening attempts refused; with every ceiling at confidential an SSN still blocks and is logged"
+    },
+    {
+      "group": "policy",
+      "check": "the combined policy is the pinned demo policy",
+      "status": "passed",
+      "passed": true,
+      "detail": "ai_policy.yml plus organization.yml's sensitivity block = 86981843dfb0b0b4, the same as before step 8"
+    },
+    {
+      "group": "policy",
+      "check": "a sensitivity key in both files stops the gateway",
+      "status": "passed",
+      "passed": true,
+      "detail": "each of the 6 sensitivity keys, written in ai_policy.yml too, stops with the reason"
+    },
+    {
+      "group": "policy",
+      "check": "nothing sent changes for the demo, and gemini receives public content only",
+      "status": "passed",
+      "passed": true,
+      "detail": "18 pieces through claude, gemini, ollama, mcp_agent: same ceilings, same sent and withheld as recorded at 228a8dc; gemini public only"
+    },
+    {
+      "group": "policy",
+      "check": "only countersign_core/ai_policy.py reads ai_policy.yml, and nothing falls back to a default",
+      "status": "passed",
+      "passed": true,
+      "detail": "only ai_policy.py reads it (the gateway hands it DEFAULT_POLICY; settings.py checks the path exists); the gateway's policy comes only from load_policy(); no policy key is read with a fallback"
     },
     {
       "group": "policy",

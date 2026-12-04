@@ -9,6 +9,7 @@ Tips:
 - One idea per paragraph. Each paragraph becomes one citable passage.
 - Say where the text comes from at the top of each file, with a link, so reviewers can check it.
 - Give every file a line `Sensitivity: <level>` within its first ten lines (public, internal,
-  confidential or restricted). The AI gateway (`governance/ai_policy.yml`) withholds a file with no
+  confidential or restricted). The AI gateway (`governance/ai_policy.yml`, with the ceilings in
+  `governance/organization.yml`) withholds a file with no
   such line, and withholds anything above the level allowed for the model or agent receiving it.
   Free hosted tiers that may train on prompts receive public files only.

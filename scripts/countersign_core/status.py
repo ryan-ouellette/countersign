@@ -139,7 +139,7 @@ class SafetySection:
 
     MCP_NOTE = ("This list covers only the AI models Countersign calls itself (draft_metric.py). It does not cover "
                 "agents that connect over MCP (Claude Desktop, Copilot, ...): they can still read definitions and "
-                "submit drafts, under the mcp_agent ceiling in ai_policy.yml. An empty list does not mean all AI is off.")
+                "submit drafts, under the mcp_agent ceiling in organization.yml. An empty list does not mean all AI is off.")
 
 
 @dataclass

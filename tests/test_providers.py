@@ -33,7 +33,7 @@ from countersign_core import settings as S
 from countersign_core.project import ROOT_VARIABLE
 
 BUILT = sorted(ai_gateway.PROVIDERS)
-DEMO_POLICY_SHA = "86981843dfb0b0b4"       # governance/ai_policy.yml as parsed; this step changes comments only
+DEMO_POLICY_SHA = "86981843dfb0b0b4"       # the combined policy (ai_policy.yml plus organization.yml's sensitivity)
 SWITCHES = (*runtime.CI_VARIABLES, runtime.OFFLINE_VARIABLE)
 KEY_LIKE = "sk-planted-0123456789abcdefABCDEF"
 

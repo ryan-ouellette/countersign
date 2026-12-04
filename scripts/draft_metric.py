@@ -27,8 +27,9 @@ Traceability: before drafting, Countersign gathers what is already defined and g
     db:...    column comments stored in the database
     ref:...   passages from documents in the reference/ folder
     ctx:...   context from the person asking (--context)
-Only pieces the AI policy allows are released (see governance/ai_policy.yml). The AI must cite released
-IDs for each part of its draft and list where sources disagree. Invented citations are rejected, and
+Only pieces the AI policy allows are released (governance/ai_policy.yml and the sensitivity block in
+governance/organization.yml). The AI must cite released IDs for each part of its draft and list where
+sources disagree. Invented citations are rejected, and
 Countersign copies the cited text into the draft itself.
 
 The checks, stamping, saving and applying live in scripts/countersign_core/drafts.py (no AI there);
@@ -54,6 +55,7 @@ from countersign_core.drafts import (FACT_MODEL, DraftError, check_evidence, che
                                      extract_metric, load_layer, metric_to_yaml, process_draft,
                                      stamp_governance)
 from countersign_core.project import Project  # noqa: E402
+from countersign_core.settings import SettingsError  # noqa: E402
 
 PROJECT = Project()
 PROJECT_ROOT = PROJECT.root
@@ -258,12 +260,15 @@ def cmd_draft(args) -> None:
     if args.response_file:
         saved = Path(args.response_file).read_text(encoding="utf-8")
         responder = lambda system, prompt, model: saved  # noqa: E731  (testing: replay a saved answer)
-    gateway = Gateway(env=env, responder=responder)
+    try:
+        gateway = Gateway(env=env, responder=responder)
+    except SettingsError as e:
+        sys.exit(f"{e}\nNothing was sent.")
     try:                      # before any evidence is gathered; send() checks again
         gateway.check_provider(provider, "draft_metric")
     except ProviderRefused as refused:
         sys.exit(refusal_message(refused, source))
-    user_level = gateway.policy.get("user_input_as", "public")
+    user_level = gateway.typed_text_level()
 
     layer = load_layer()
     db_path = Path(env.get("FEC_DUCKDB_PATH", str(DEFAULT_DB)))
@@ -310,7 +315,11 @@ def cmd_apply(args) -> None:
 
 
 def cmd_models(args) -> None:
-    for name in Gateway().list_models("gemini"):
+    try:
+        gateway = Gateway()
+    except SettingsError as e:
+        sys.exit(str(e))
+    for name in gateway.list_models("gemini"):
         print(name)
 
 

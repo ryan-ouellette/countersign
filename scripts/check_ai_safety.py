@@ -1,6 +1,7 @@
 """Prove the AI gateway works: plant sensitive content and check it never reaches a model or an agent.
 
-Each check runs the real gateway with your real governance/ai_policy.yml. Model calls are replaced by a
+Each check runs the real gateway with your real policy: the mechanics in governance/ai_policy.yml plus the
+sensitivity block in governance/organization.yml, joined by countersign_core/ai_policy.py. Model calls are replaced by a
 stand-in that records whether it was ever reached, so nothing leaves the machine and no API key is needed.
 Results go to the console and to governance/ai_safety_report.json; the script exits with an error if any
 check fails or is not checked, so run_pipeline.ps1 stops. Each check declares the access it needs (project
@@ -20,7 +21,7 @@ What is checked:
     identity   this repo commits only as a listed signer, and the commit identity guard knows only the allow-list
     settings   the organization settings file and its starter template are valid and claim nothing unbuilt
     providers  only providers allowed in organization.yml can be called, and a test-only list never reaches a model
-    policy     the policy itself keeps its safe defaults
+    policy     the policy keeps its safe defaults and floors, matches the pinned demo policy, and has one reader
 """
 
 from __future__ import annotations
@@ -46,7 +47,6 @@ from countersign_core.rules import Access  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = PROJECT_ROOT / "scripts"
-POLICY = PROJECT_ROOT / "governance" / "ai_policy.yml"
 REPORT = PROJECT_ROOT / "governance" / "ai_safety_report.json"
 
 # Planted values. None of them are real: the SSN is in a never-issued range and the card is a test number.
@@ -117,9 +117,13 @@ class Recorder:
 
 TMP = Path(tempfile.mkdtemp(prefix="countersign_safety_"))
 TEST_POLICY = TMP / "ai_policy.yml"
-REAL_POLICY = yaml.safe_load(POLICY.read_text(encoding="utf-8"))
+from countersign_core.ai_policy import load_mechanics, load_policy  # noqa: E402
+from countersign_core.project import Project as _Project  # noqa: E402
+REAL_POLICY = load_policy(_Project(PROJECT_ROOT))                    # the combined policy the gateway uses
 _policy = {**REAL_POLICY, "audit_log": str(TMP / "audit.jsonl")}   # keep test entries out of the real log
-TEST_POLICY.write_text(yaml.safe_dump(_policy), encoding="utf-8")
+# The test copy holds the mechanics only: the gateway adds organization.yml's sensitivity block itself.
+TEST_POLICY.write_text(yaml.safe_dump({**load_mechanics(_Project(PROJECT_ROOT)), "audit_log": _policy["audit_log"]}),
+                       encoding="utf-8")
 
 
 BUILT_PROVIDERS = sorted(ai_gateway.PROVIDERS)
@@ -1308,7 +1312,10 @@ def _():
           if value is not False and value != {"default": False, "per_model": {}}]
     assert not on, f"{where} turns on {', '.join(on)}, which isn't built"
     assert data["adapters"]["source_systems"] == [], f"{where} names a source system, which isn't built"
-    return f"{where}: valid, no AI provider, all {len(data['toggles'])} toggles off"
+    assert data["sensitivity"]["user_input_as"] == "internal", f"{where}: typed text must count as internal"
+    assert "gemini" in data["sensitivity"]["public_only_providers"], f"{where}: gemini must be public-only"
+    return (f"{where}: valid, no AI provider, all {len(data['toggles'])} toggles off, typed text internal, "
+            "gemini public-only")
 
 
 # ---------------------------------------------------------------- policy
@@ -1324,15 +1331,175 @@ def _():
         problems.append("no detectors configured")
     if not _policy.get("audit_log"):
         problems.append("no audit log configured")
-    allowed = ai_gateway.LEVELS
+    allowed = ai_gateway.LEVELS[:ai_gateway.LEVELS.index("confidential") + 1]      # never restricted (Q1)
     for key in ("max_sensitivity_sent", *[f"audience_ceilings.{a}" for a in (_policy.get("audience_ceilings") or {})]):
         value = _policy.get(key) if "." not in key else _policy["audience_ceilings"][key.split(".", 1)[1]]
         if value not in allowed:
-            problems.append(f"{key} has unknown level {value!r}")
+            problems.append(f"{key} must be public, internal or confidential, found {value!r}")
+    if not set(_policy.get("sample_values_allowed_for") or []) <= {"public"}:
+        problems.append("sample_values_allowed_for may only be [] or [public]")
+    if "gemini" not in (_policy.get("public_only_providers") or []):
+        problems.append("gemini must stay public-only")
     assert not problems, "; ".join(problems)
     return (f"block on detection, unclassified as {_policy['unclassified_as']}, "
             f"{len(_policy['detectors'])} detectors, ceiling {_policy.get('max_sensitivity_sent')}")
 
+
+def _sensitivity_project(**values) -> Path:
+    """A throwaway project whose organization.yml has the given sensitivity values (... removes a key), for the
+    gateway to read in place of this repository's (by patching ai_gateway.PROJECT_ROOT here only)."""
+    root = TMP / f"sensitivity_{len(list(TMP.glob('sensitivity_*')))}"
+    (root / "governance" / "templates").mkdir(parents=True)
+    data = yaml.safe_load((PROJECT_ROOT / "governance" / "organization.yml").read_text(encoding="utf-8"))
+    for key, value in values.items():
+        if value is ...:
+            data["sensitivity"].pop(key, None)
+        else:
+            data["sensitivity"][key] = value
+    (root / "governance" / "organization.yml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return root
+
+
+def _policy_problems(root: Path, mechanics: Path = TEST_POLICY) -> list[str]:
+    from countersign_core.settings import SettingsError
+    try:
+        load_policy(_Project(root), mechanics)
+    except SettingsError as e:
+        return e.problems
+    return []
+
+
+@check("policy", "settings can't loosen the gateway's safe floors")
+def _():
+    from unittest import mock
+    attempts = {
+        "unclassified_as: public": ({"unclassified_as": "public"}, "at least confidential (R-004)"),
+        "unclassified_as: internal": ({"unclassified_as": "internal"}, "at least confidential (R-004)"),
+        "max_sensitivity_sent: restricted": ({"max_sensitivity_sent": "restricted"}, "never goes to AI"),
+        "audience_ceilings.mcp_agent: restricted": ({"audience_ceilings": {"mcp_agent": "restricted"}}, "never goes to AI"),
+        "gemini removed from public_only_providers": ({"public_only_providers": []}, "gemini is always public-only"),
+        "audience_ceilings.gemini: internal": ({"audience_ceilings": {"mcp_agent": "internal", "gemini": "internal"}},
+                                               "its ceiling can only be public"),
+        "a public-only provider given a higher ceiling": ({"public_only_providers": ["gemini", "ollama"],
+                                                           "audience_ceilings": {"mcp_agent": "internal",
+                                                                                 "ollama": "internal"}},
+                                                          "its ceiling can only be public"),
+        "sample_values_allowed_for: [internal]": ({"sample_values_allowed_for": ["internal"]}, "public columns"),
+        "an unknown level": ({"max_sensitivity_sent": "internl"}, "unknown level"),
+        "an unknown audience": ({"audience_ceilings": {"mcp_agents": "internal"}}, "unknown audience"),
+        "an unknown provider": ({"public_only_providers": ["gemini", "gpt"]}, "unknown provider"),
+        "a missing key": ({"unclassified_as": ...}, "sensitivity.unclassified_as: missing"),
+        **{f"{k} under sensitivity": ({k: "off"}, f"sensitivity.{k}: unknown key")
+           for k in ("detectors", "on_detection", "audit_log", "allowed_kinds")},
+    }
+    accepted = []
+    for name, (values, fragment) in attempts.items():
+        problems = _policy_problems(_sensitivity_project(**values))
+        if not any(fragment in p for p in problems):
+            accepted.append(f"{name} ({'; '.join(problems) or 'accepted'})")
+    assert not accepted, "organization.yml loosened the gateway: " + ", ".join(accepted)
+    # Every ceiling at the highest allowed level: the detectors, block and audit log still apply.
+    loosest = _sensitivity_project(max_sensitivity_sent="confidential",
+                                   audience_ceilings={"mcp_agent": "confidential", "claude": "confidential"})
+    with mock.patch.object(ai_gateway, "PROJECT_ROOT", loosest):
+        gw, rec = gateway()
+        try:
+            gw.send("claude", "system", [Item("description", f"Call {FAKE_SSN}.", "dbt:x.y", "confidential")],
+                    "safety_check")
+            raise AssertionError("a planted SSN was sent once every ceiling was at its highest")
+        except GatewayBlocked:
+            pass
+        assert not rec.prompts and audit_entries()[-1]["decision"] == "blocked_request", "the block wasn't logged"
+    return f"{len(attempts)} loosening attempts refused; with every ceiling at confidential an SSN still blocks and is logged"
+
+
+@check("policy", "the combined policy is the pinned demo policy")
+def _():
+    from countersign_core.policy_baseline import DEMO_POLICY_SHA
+    actual = hashlib.sha256(json.dumps(REAL_POLICY, sort_keys=True).encode()).hexdigest()[:16]
+    gateway_policy = Gateway(env={}, responder=Recorder()).policy
+    assert gateway_policy == REAL_POLICY, "the gateway's policy differs from load_policy()'s"
+    assert actual == DEMO_POLICY_SHA, (
+        f"the combined policy's fingerprint is {actual}, not the pinned {DEMO_POLICY_SHA}. If you changed "
+        "ai_policy.yml or organization.yml's sensitivity block on purpose, update DEMO_POLICY_SHA in "
+        "scripts/countersign_core/policy_baseline.py in the same commit")
+    return f"ai_policy.yml plus organization.yml's sensitivity block = {DEMO_POLICY_SHA}, the same as before step 8"
+
+
+@check("policy", "a sensitivity key in both files stops the gateway")
+def _():
+    from countersign_core.policy_baseline import DEMO_SENSITIVITY
+    from countersign_core.settings import SettingsError
+    clean = TEST_POLICY.read_text(encoding="utf-8")
+    picked = []
+    for key, value in DEMO_SENSITIVITY.items():
+        doubled = TMP / f"doubled_{key}.yml"
+        doubled.write_text(clean + yaml.safe_dump({key: value}), encoding="utf-8")
+        problems = _policy_problems(PROJECT_ROOT, doubled)
+        if not any(p.startswith(f"{key}: is set here and in governance/organization.yml") for p in problems):
+            picked.append(key)
+        try:
+            Gateway(policy_path=doubled, env={}, responder=Recorder())
+            picked.append(f"{key} (the gateway started)")
+        except SettingsError:
+            pass
+    assert not picked, "a key in both files was accepted: " + ", ".join(picked)
+    return f"each of the {len(DEMO_SENSITIVITY)} sensitivity keys, written in ai_policy.yml too, stops with the reason"
+
+
+@check("policy", "nothing sent changes for the demo, and gemini receives public content only")
+def _():
+    from countersign_core.policy_baseline import BASELINE, PIECES, source
+    gw, _ = gateway()
+    changed = []
+    for audience, expected in BASELINE.items():
+        sent, withheld = gw.prepare(audience, [Item(k, "text", source(k, lvl), lvl) for k, lvl in PIECES])
+        actual = {"ceiling": gw._ceiling(audience), "sent": [i.source for i in sent],
+                  "withheld": [w["source"] for w in withheld]}
+        if actual != expected:
+            changed.append(audience)
+    assert not changed, f"what reaches {', '.join(changed)} differs from before step 8"
+    sent, _ = gw.prepare("gemini", [Item(k, "text", source(k, lvl), lvl) for k, lvl in PIECES])
+    assert all(gw._level(i.sensitivity) == "public" for i in sent), "gemini received non-public content"
+    return (f"{len(PIECES)} pieces through {', '.join(BASELINE)}: same ceilings, same sent and withheld as "
+            "recorded at 228a8dc; gemini public only")
+
+
+@check("policy", "only countersign_core/ai_policy.py reads ai_policy.yml, and nothing falls back to a default")
+def _():
+    from countersign_core.ai_policy import MECHANICS_KEYS
+    from countersign_core.settings import SENSITIVITY_KEYS
+    # Where the file's name may appear (outside docstrings), and why; none of these read it.
+    may_name = {"countersign_core/project.py": "the path itself",
+                "ai_gateway.py": "DEFAULT_POLICY, handed to load_policy"}
+    offenders = []
+    for f in sorted(SCRIPTS.rglob("*.py")):
+        rel = f.relative_to(SCRIPTS).as_posix()
+        if "__pycache__" in f.parts or rel in ("countersign_core/ai_policy.py", Path(__file__).name):
+            continue
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        docstrings = {id(n.body[0].value) for n in ast.walk(tree)
+                      if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                      and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Constant) and isinstance(node.value, str) and "ai_policy.yml" in node.value
+                    and id(node) not in docstrings and rel not in may_name):
+                offenders.append(f"{rel} names ai_policy.yml")
+            if isinstance(node, ast.Attribute) and node.attr == "ai_policy" and rel != "countersign_core/settings.py":
+                offenders.append(f"{rel} uses Project.ai_policy")
+            if isinstance(node, ast.Name) and node.id == "DEFAULT_POLICY" and rel != "ai_gateway.py":
+                offenders.append(f"{rel} uses DEFAULT_POLICY")
+            if (isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "get" and len(node.args) == 2
+                    and isinstance(node.args[0], ast.Constant) and node.args[0].value in (*SENSITIVITY_KEYS, *MECHANICS_KEYS)):
+                offenders.append(f"{rel} reads {node.args[0].value} with a fallback value")
+    gateway_tree = ast.parse(Path(ai_gateway.__file__).read_text(encoding="utf-8"))
+    assigned = [n for n in ast.walk(gateway_tree) if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Attribute) and t.attr == "policy" for t in n.targets)]
+    if len(assigned) != 1 or getattr(assigned[0].value.func, "id", "") != "load_policy":
+        offenders.append("ai_gateway.py must set self.policy once, from load_policy()")
+    assert not offenders, "; ".join(sorted(set(offenders)))
+    return ("only ai_policy.py reads it (the gateway hands it DEFAULT_POLICY; settings.py checks the path exists); "
+            "the gateway's policy comes only from load_policy(); no policy key is read with a fallback")
 
 @check("policy", "every listed signer has a git name, email and an allowed role")
 def _():
