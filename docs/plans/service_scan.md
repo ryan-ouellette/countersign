@@ -1,6 +1,6 @@
 # Plan: read-only Power BI Service scan (Connectors step C1)
 
-Status: **approved 2026-12-03, split into C1a and C1b** (answers at the end). Phase outline:
+Status: **approved 2026-12-03, split into C1a and C1b** (answers at the end). **C1a built**; C1b waits for the owner. Phase outline:
 `docs/plans/connectors.md`.
 
 Requirements: R-073 (read-only scan through the admin scanner APIs), R-072 (a rule that can't run shows "not

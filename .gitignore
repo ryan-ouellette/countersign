@@ -38,3 +38,7 @@ countersign-catch-up/
 
 # Requirements doc, build spec and decision trail: kept outside the repo (docs/plans/enterprise.md, answer 12)
 Requirements/
+
+# Power BI Service scans: a tenant's metadata (people's names and emails included), so never committed.
+# Fixture runs land here too; the fixture tenant itself is committed under fixtures/powerbi_service/.
+scans/

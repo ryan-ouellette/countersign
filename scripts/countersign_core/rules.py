@@ -34,7 +34,12 @@ class Access(Enum):
     BUILD_RESULTS = "dbt build results"                  # dbt build, newer than the files
     WAREHOUSE_METADATA = "warehouse metadata"            # later: read-only comments, never rows
     CATALOG_READ = "catalog (read)"                      # later
-    SERVICE_ADMIN_SCAN = "Power BI admin scan (read)"    # later, R-073
+    SERVICE_ADMIN_SCAN = "Power BI admin scan (read)"    # R-073: a complete Service scan (service_scan.py)
+    SERVICE_SCAN_USERS = "Service scan: users"           # who has access, role members (restricted)
+    SERVICE_SCAN_SCHEMA = "Service scan: model schema"   # tables, columns, measures, roles
+    SERVICE_SCAN_EXPRESSIONS = "Service scan: DAX and Power Query"
+    SERVICE_SCAN_LINEAGE = "Service scan: lineage"
+    SERVICE_SCAN_DATASOURCES = "Service scan: data sources"
     DEEP_MODEL_READ = "deep model checks (opt-in)"       # later, R-074
     PERSON = "a person's attestation"                    # later, R-087
 
@@ -45,8 +50,12 @@ WHAT_TO_DO = {
     Access.MANIFEST: "needs the dbt manifest: run dbt parse inside fec_semantic",
     Access.BUILD_RESULTS: "needs dbt build results: run dbt build inside fec_semantic",
 }
-NOT_BUILT_YET = frozenset({Access.WAREHOUSE_METADATA, Access.CATALOG_READ, Access.SERVICE_ADMIN_SCAN,
-                           Access.DEEP_MODEL_READ, Access.PERSON})
+# The Service scan's accesses come from service_scan.service_access(), which always says why one is missing;
+# any other report (the dbt project's, for example) doesn't have them.
+for _access in (Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_USERS, Access.SERVICE_SCAN_SCHEMA,
+                Access.SERVICE_SCAN_EXPRESSIONS, Access.SERVICE_SCAN_LINEAGE, Access.SERVICE_SCAN_DATASOURCES):
+    WHAT_TO_DO[_access] = f"needs {_access.value}: run python scripts/scan_service.py"
+NOT_BUILT_YET = frozenset({Access.WAREHOUSE_METADATA, Access.CATALOG_READ, Access.DEEP_MODEL_READ, Access.PERSON})
 
 
 class Kind(Enum):

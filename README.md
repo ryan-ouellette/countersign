@@ -92,6 +92,7 @@ countersign/
 │   ├── draft_metric.py             AI drafts a metric; Countersign checks it and keeps it uncertified
 │   ├── ai_gateway.py               The only way content reaches AI: policy filter, detectors, audit log
 │   ├── mcp_server.py               Countersign as an MCP server for Claude Desktop, Copilot and others
+│   ├── scan_service.py             Read-only Power BI Service scan (today: a made-up fixture tenant)
 │   ├── check_ai_safety.py          Leak tests: planted sensitive data must never get through
 │   └── ai_exposure_report.py       Summary of what AI has been shown, for reviewers
 ├── reference/                      Documents that already define the data; cited by AI drafts
@@ -99,6 +100,8 @@ countersign/
 │   ├── rubric.yml                  The rules, with the source of each
 │   ├── organization.yml            Organization settings, including the sensitivity ceilings and defaults
 │   └── ai_policy.yml               What kinds of content may reach AI, and what blocks a request
+├── fixtures/powerbi_service/       A made-up Power BI tenant (contoso.example) for the Service scan
+├── scans/                          Saved Service scans (git-ignored)
 ├── profiles/                       Output of profile_data.py
 ├── data/                           DuckDB file and raw downloads (git-ignored)
 └── fec_semantic/                   dbt project
@@ -293,6 +296,8 @@ supporting candidates and submit it."*
 - [ ] 4. AI drafting: metric drafts with traceability, the AI gateway with leak tests, and the MCP server built; next, dimension descriptions and MCP connectors to source systems and catalogs
 - [ ] 5. Question answering through certified metrics only, with refused questions logged as the backlog of what to certify next; then evaluation against known answers
 - [ ] 6. Second format: check a Power BI semantic model (PBIP/TMDL files) against the same rubric
+- [ ] Connectors (`docs/plans/connectors.md`): C1a, a read-only Power BI Service scan against a made-up fixture
+  tenant, is built (`python scripts/scan_service.py`); the real Microsoft client (C1b) comes next
 
 dbt 1.12 also writes `fec_semantic/target/osi_document.json`, an export in the Open Semantic
 Interchange format (now Apache Ossie), a vendor-neutral standard for semantic model definitions.

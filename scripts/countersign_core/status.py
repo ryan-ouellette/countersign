@@ -12,6 +12,8 @@ Sections, each of which carries a `problem` instead of failing when its source i
     build       when dbt last built, and which files changed since
     signers     the identity source, the allowed roles (from organization.yml), Business Owner signing on or
                 off, and each signer with their role (no email addresses)
+    service_scan  the Power BI Service scan: adapter, latest saved run, complete or not, counts (from the saved
+                file), and parts missing or partial. Counts only: never a person's name or address
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -59,6 +61,8 @@ def _without_title(markdown: str) -> str:
 
 from . import ledger
 from . import rules
+from . import scan_store
+from . import service_scan as scan
 from .dbt_state import dbt_access, stale_files
 from .governance import evaluate
 from .identity import Identity, IdentityError, acting, allowed_roles, identity_source, leftover_problems, role_allowed
@@ -143,6 +147,29 @@ class SafetySection:
 
 
 @dataclass
+class ServiceScanSection:
+    adapter: str | None = None
+    problem: str | None = None            # why the adapter or the latest scan can't be read
+    run_id: str | None = None
+    finished_at: str | None = None
+    complete: bool = False
+    stand_in: bool = False
+    counts_line: str = ""
+    people: int = 0
+    parts: list[str] = field(default_factory=list)   # "Missing parts: ..." and "Partial parts: ..."
+
+    @property
+    def headline(self) -> str:
+        if self.adapter == "none":
+            return "No Power BI Service scan is configured (adapters.service_scanner is none): every Service rule shows not checked"
+        if self.run_id is None:
+            return f"Adapter {self.adapter}: no saved scan yet. Run python scripts/scan_service.py"
+        state = "complete" if self.complete else "incomplete (later rules get no Service access from it)"
+        kind = ", stand-in: the made-up fixture tenant" if self.stand_in else ""
+        return f"Adapter {self.adapter}: latest scan {self.run_id}, {self.finished_at}, {state}{kind}"
+
+
+@dataclass
 class Status:
     who: Who
     models: list[dict]
@@ -157,6 +184,7 @@ class Status:
     identity_source_name: str | None = None   # adapters.identity, e.g. git_signers
     allowed_roles_from: str = ""         # the file allowed_roles is read from
     signing_problems: list[str] = field(default_factory=list)   # settings or leftover problems: signing is off
+    service_scan: ServiceScanSection = field(default_factory=ServiceScanSection)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -226,6 +254,30 @@ def _safety(project: Project) -> SafetySection:
     return section
 
 
+def _service_scan(project: Project) -> ServiceScanSection:
+    section = ServiceScanSection()
+    try:
+        section.adapter = load_setting(project, "adapters.service_scanner")
+    except SettingsError as e:
+        section.problem = e.problems[0] if e.problems else str(e)
+        return section
+    if section.adapter == "none":
+        return section
+    try:
+        saved = scan_store.latest(project)
+    except scan_store.ScanStoreError as e:
+        section.problem = str(e)
+        return section
+    if saved is None:
+        return section
+    section.run_id, section.finished_at = saved.get("run_id"), friendly_time(saved.get("finished_at"))
+    section.complete, section.stand_in = saved.get("complete") is True, bool(saved.get("stand_in"))
+    section.counts_line = scan.counts_line(saved["counts"])
+    section.people = int(saved["counts"].get("people", 0))
+    section.parts = scan.parts_lines(saved.get("parts") or {})
+    return section
+
+
 def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:
     project = project or Project()
     dbt = dbt_access(project)
@@ -250,7 +302,7 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
         signing_problems.insert(0, str(e))
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
-                  project.rel(project.settings), signing_problems)
+                  project.rel(project.settings), signing_problems, _service_scan(project))
 
 
 def generated_at() -> str:

@@ -172,3 +172,37 @@ class TempProject(unittest.TestCase):
             if r["unique_id"] in uids:
                 r["status"] = status
         self.project.run_results.write_text(json.dumps(results), encoding="utf-8")
+
+
+class ScanProject(unittest.TestCase):
+    """A throwaway git repository with the governance files, the fixture tenant and the real .gitignore, for
+    the Power BI Service scan (no dbt project needed)."""
+
+    def setUp(self):
+        import subprocess
+        self._tmp = tempfile.TemporaryDirectory()
+        root = Path(self._tmp.name)
+        shutil.copytree(ROOT / "governance", root / "governance",
+                        ignore=shutil.ignore_patterns("*.jsonl", "signed", "*.json", "*.md"))
+        shutil.copytree(ROOT / "fixtures", root / "fixtures")
+        shutil.copy2(ROOT / ".gitignore", root / ".gitignore")
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True, timeout=60)
+        self.project = Project(root)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    @property
+    def fixture_dir(self) -> Path:
+        return self.project.root / "fixtures" / "powerbi_service" / "contoso"
+
+    def set_tenant(self, **settings) -> None:
+        path = self.fixture_dir / "tenant_settings.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**data, **settings}), encoding="utf-8")
+
+    def set_adapter(self, line: str) -> None:
+        text = self.project.settings.read_text(encoding="utf-8")
+        old = "  service_scanner: fixture"
+        self.assertIn(old, text)
+        self.project.settings.write_text(text.replace(old, line, 1), encoding="utf-8")

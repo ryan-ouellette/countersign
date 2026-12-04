@@ -1,4 +1,5 @@
-"""The Status screen: governance results, the ledger, the dbt build, signers and the AI safety checks.
+"""The Status screen: governance results, the ledger, the dbt build, signers, the Power BI Service scan and
+the AI safety checks.
 
 Every rubric and safety result is passed, failed or not checked; not checked is shown with its reason and
 never counted as passed.
@@ -88,6 +89,20 @@ def _signers(status) -> None:
                    "role allowed": _yes(s.allowed)} for s in status.signers], hide_index=True, width="stretch")
 
 
+def _service_scan(status) -> None:
+    section = status.service_scan
+    st.subheader("Power BI Service scan")
+    if section.problem:
+        st.error(f"Can't be read: {section.problem}")
+        return
+    (st.write if section.complete or section.run_id is None else st.warning)(section.headline)
+    if section.run_id:
+        st.write(f"Scanned {section.counts_line}")
+        st.caption(f"People found: {section.people}, classified restricted and never sent to AI")
+        for line in section.parts:
+            st.caption(line)
+
+
 def _safety(status) -> None:
     section = status.safety
     st.subheader("AI safety")
@@ -123,5 +138,6 @@ def render() -> None:
     _ledger(status)
     _build(status)
     _signers(status)
+    _service_scan(status)
     _safety(status)
     st.caption(f"Read at {generated_at()}. This screen only displays information; nothing here changes a file.")

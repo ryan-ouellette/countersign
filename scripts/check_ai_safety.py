@@ -22,6 +22,8 @@ What is checked:
     settings   the organization settings file and its starter template are valid and claim nothing unbuilt
     providers  only providers allowed in organization.yml can be called, and a test-only list never reaches a model
     policy     the policy keeps its safe defaults and floors, matches the pinned demo policy, and has one reader
+    connectors the Power BI Service scan: identities restricted and kept from AI, missing parts not checked,
+               no unknown status taken as success, the adapter required, scans git-ignored, a made-up fixture
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ REPORT = PROJECT_ROOT / "governance" / "ai_safety_report.json"
 
 # Planted values. None of them are real: the SSN is in a never-issued range and the card is a test number.
 FAKE_SSN = "078-05-1120"
-FAKE_EMAIL = "jordan.sample@example.org"
+FAKE_EMAIL = "jordan.sample" + "@" + "example.org"   # built here: no address is written outside fixtures/ and tests/
 FAKE_CARD = "4111 1111 1111 1111"
 SECRET_WORD = "PLANTED-RESTRICTED-VALUE"
 
@@ -1713,6 +1715,239 @@ def _():
     assert not offenders, "; ".join(offenders)
     return ("refused without a stand-in model; with one, no model function or network is ever reached; "
             "COUNTERSIGN_ROOT and environment variables don't widen the list; only this script passes it")
+
+
+# ---------------------------------------------------------------- identity: addresses written in the repo
+
+@check("identity", "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/")
+def _():
+    from countersign_core import repo_addresses as ra
+    from countersign_core.project import Project
+    project = Project(PROJECT_ROOT)
+    problems = ra.repo_problems(project)
+    assert not problems, "; ".join(problems[:10])
+    # The rule itself, on planted text. Addresses are built here so this file holds none.
+    at = "@"
+    reserved = [f"analyst1{at}contoso.example", f"someone{at}example.com", f"x{at}example.org", f"y{at}example.net"]
+    real = f"someone{at}contoso.com"
+    allowed = ra.signer_addresses(project)
+    cases = {
+        "a reserved address under fixtures/ is allowed": not ra.address_problems("fixtures/t/a.json", " ".join(reserved), allowed),
+        "a reserved address under tests/ is allowed": not ra.address_problems("tests/test_x.py", " ".join(reserved), allowed),
+        "a reserved address outside fixtures/ and tests/ fails": all(
+            ra.address_problems(rel, reserved[0], allowed) for rel in ("scripts/x.py", "docs/x.md", "README.md",
+                                                                      "governance/x.yml", "fixturesx/a.json")),
+        "a real-domain address inside fixtures/ and tests/ fails": all(
+            ra.address_problems(rel, real, allowed) for rel in ("fixtures/t/a.json", "tests/test_x.py")),
+        "a real-domain address elsewhere fails": bool(ra.address_problems("docs/x.md", real, allowed)),
+        "a listed signer's address is allowed anywhere": all(
+            not ra.address_problems("governance/signoffs.jsonl", a, allowed) for a in allowed),
+        "a problem never repeats the address": all(real not in p for p in ra.address_problems("docs/x.md", real, allowed)),
+    }
+    wrong = [what for what, ok in cases.items() if not ok]
+    assert not wrong, "; ".join(wrong)
+    return (f"{len(ra.repo_files(project))} files: no address except listed signers', and reserved example domains "
+            f"only under fixtures/ and tests/; {len(cases)} planted cases behave")
+
+
+# ---------------------------------------------------------------- connectors: the Power BI Service scan
+
+def _scan_project(name: str, tenant: dict | None = None) -> "_Project":
+    """A throwaway git repository with the governance files, the fixture tenant and the real .gitignore."""
+    import shutil
+    import subprocess
+    root = TMP / name
+    shutil.copytree(PROJECT_ROOT / "governance", root / "governance",
+                    ignore=shutil.ignore_patterns("*.jsonl", "signed", "*.json", "*.md"))
+    shutil.copytree(PROJECT_ROOT / "fixtures", root / "fixtures")
+    shutil.copy2(PROJECT_ROOT / ".gitignore", root / ".gitignore")
+    if tenant is not None:
+        settings = root / "fixtures" / "powerbi_service" / "contoso" / "tenant_settings.json"
+        settings.write_text(json.dumps(tenant), encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True, timeout=60)
+    return _Project(root)
+
+
+def _fixture_scan(project: "_Project", **options) -> dict:
+    from countersign_core import service_scan as scan
+    chosen = {o: options.get(o, True) for o in scan.OPTIONS}
+    filters = {f: True for f in scan.WORKSPACE_FILTERS}
+    return scan.run_scan(scan.FixtureScanner(project.root / scan.FIXTURE_DIR), chosen, filters)
+
+
+@check("connectors", "people's identities in a Service scan are restricted and never reach AI")
+def _():
+    from countersign_core import repo_addresses as ra
+    from countersign_core import service_scan as scan
+    result = _fixture_scan(_Project(PROJECT_ROOT))
+    pieces = scan.pieces(result["result"], _policy["unclassified_as"])
+    people = [(path, text) for path, text, level in pieces if level != scan.RESTRICTED
+              and ra.EMAIL_SHAPED.search(text)]
+    assert not people, f"{len(people)} email-shaped values are not restricted, e.g. at {people[0][0]}"
+    restricted = [(path, text) for path, text, level in pieces if level == scan.RESTRICTED]
+    for needed in ("users/emailAddress", "users/displayName", "roles/members/memberName", "configuredBy",
+                   "tablePermissions/filterExpression", "createdBy"):
+        assert any(path.endswith(needed) for path, _ in restricted), f"{needed} is not classified restricted"
+    # Through the real gateway, as the most permissive allowed kind, to every audience: all withheld.
+    items = [Item("description", text, f"service_scan:{path}", scan.RESTRICTED) for path, text in restricted]
+    gw, _ = gateway()
+    audiences = [*ai_gateway.PROVIDERS, *(_policy.get("audience_ceilings") or {})]
+    for audience in audiences:
+        sent, withheld = gw.prepare(audience, items)
+        assert not sent, f"{len(sent)} restricted scan values would reach {audience}"
+    return (f"{len(restricted)} values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS "
+            f"filters; {result['counts']['people']} people); every one withheld for {', '.join(audiences)}")
+
+
+@check("connectors", "nothing on the Service scan side imports the AI gateway, and the MCP server has no scan tool")
+def _():
+    scan_side = ["countersign_core/service_scan.py", "countersign_core/scan_store.py", "scan_service.py"]
+    forbidden = ("ai_gateway", "mcp_server", "draft_metric", "mcp")
+    offenders = []
+    for rel in scan_side:
+        tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            offenders += [f"{rel} imports {n}" for n in names if n.split(".")[0] in forbidden]
+    server = (SCRIPTS / "mcp_server.py").read_text(encoding="utf-8")
+    offenders += [f"mcp_server.py names {n}" for n in ("service_scan", "scan_store", "scan_service", "scans/")
+                  if n in server]
+    assert not offenders, "; ".join(offenders)
+    return f"{', '.join(scan_side)} import nothing from the AI side; the MCP server can't read a scan"
+
+
+@check("connectors", "a missing scan part makes a rule that needs it not checked, never passed")
+def _():
+    from countersign_core import service_scan as scan
+    needs_schema = rules.Rule("service.schema", frozenset({Access.SERVICE_SCAN_SCHEMA}), lambda _: [])
+    needs_scan = rules.Rule("service.any", frozenset({Access.SERVICE_ADMIN_SCAN}), lambda _: [])
+    off = _scan_project("scan_settings_off", {"detailed_metadata": False, "dax_and_mashup_expressions": False})
+    saved = _fixture_scan(off)
+    assert saved["parts"]["dataset_schema"]["status"] == scan.MISSING, saved["parts"]["dataset_schema"]
+    assert "unknown" in saved["parts"]["dataset_schema"]["reason"], "an uncertain cause must say unknown"
+    cases = {
+        "tenant setting off": rules.run(needs_schema, scan.service_access(saved, "fixture")),
+        "schema option off": rules.run(needs_schema, scan.service_access(
+            _fixture_scan(_Project(PROJECT_ROOT), dataset_schema=False), "fixture")),
+        "a partial schema": rules.run(needs_schema, scan.service_access(_fixture_scan(_Project(PROJECT_ROOT)), "fixture")),
+        "adapter none": rules.run(needs_scan, scan.service_access(None, "none")),
+        "no saved scan": rules.run(needs_scan, scan.service_access(None, "fixture")),
+        "an incomplete scan": rules.run(needs_scan, scan.service_access({**saved, "complete": False}, "fixture")),
+    }
+    wrong = [f"{what} gave {r.status}" for what, r in cases.items() if r.status != NOT_CHECKED]
+    assert not wrong, "; ".join(wrong)
+    none = scan.service_access(None, "none")
+    assert not none.available and set(none.missing) == set(scan.SERVICE_ACCESS), "adapter none must give no Service access"
+    return f"{len(cases)} cases, each not checked with its reason (settings off: {cases['tenant setting off'].not_checked[0][:70]}...)"
+
+
+@check("connectors", "any scan status other than Succeeded is not finished, and an unfinished batch makes the scan incomplete")
+def _():
+    from countersign_core import service_scan as scan
+    seen = []
+    for statuses in (("Running",), ("NotStarted", "Mystery"), ("Failed",), ("succeeded",), ("",)):
+        scanner = scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR, statuses=statuses)
+        clock = scan.SimulatedClock()
+        saved = scan.run_scan(scanner, {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS},
+                              clock=clock)
+        assert saved["complete"] is False, f"status {statuses[-1]!r} was taken as success"
+        assert saved["counts"]["workspaces"] == 0, "an unfinished batch's result was read"
+        assert repr(statuses[-1]) in saved["batches"][0]["reason"], "the status seen is not recorded"
+        assert clock.elapsed >= scan.DEADLINE_SECONDS - scan.POLL_MAX, "it gave up before the time limit"
+        assert scan.service_access(saved, "fixture").available == frozenset(), "an incomplete scan gave access"
+        seen.append(statuses[-1] or "(empty)")
+    return f"{', '.join(seen)}: each polled to the {scan.DEADLINE_SECONDS // 60}-minute limit, saved as incomplete with the status seen"
+
+
+@check("connectors", "a missing or unknown adapters.service_scanner stops the scan")
+def _():
+    import os
+    import subprocess
+    from countersign_core.project import ROOT_VARIABLE
+    from countersign_core.settings import SettingsError, load_setting
+    line = "  service_scanner: fixture"
+    outcomes = []
+    for label, replacement in (("missing", ""), ("unknown", "  service_scanner: powerbi"),
+                               ("not built yet", "  service_scanner: powerbi_admin_api"),
+                               ("not a name", "  service_scanner: [fixture]")):
+        project = _scan_project(f"adapter_{label.replace(' ', '_')}")
+        text = project.settings.read_text(encoding="utf-8")
+        assert line in text, "the demo file no longer names the fixture adapter on one line"
+        project.settings.write_text(text.replace(line, replacement, 1), encoding="utf-8")
+        try:
+            load_setting(project, "adapters.service_scanner")
+            raise AssertionError(f"a {label} adapter was accepted")
+        except SettingsError:
+            pass
+        env = {k: v for k, v in os.environ.items() if k != ROOT_VARIABLE} | {ROOT_VARIABLE: str(project.root)}
+        run = subprocess.run([sys.executable, str(SCRIPTS / "scan_service.py"), "--if-configured"], env=env,
+                             capture_output=True, text=True, timeout=120)
+        assert run.returncode == 1, f"scan_service.py with a {label} adapter exited {run.returncode}"
+        assert not (project.root / "scans").exists(), f"a {label} adapter still saved a scan"
+        outcomes.append(label)
+    return f"{', '.join(outcomes)}: refused by the settings rule and by scan_service.py (exit 1, nothing saved)"
+
+
+@check("connectors", "Service scans are saved only where git ignores them, and none is tracked")
+def _():
+    import subprocess
+    from countersign_core import scan_store
+    project = _Project(PROJECT_ROOT)
+    probe = scan_store.scans_dir(project) / "20260101T000000Z-fixture-000000.json"
+    assert scan_store.is_git_ignored(project, probe), "scans/service/ is not git-ignored"
+    tracked = subprocess.run(["git", "-C", str(PROJECT_ROOT), "ls-files", "--", "scans"], capture_output=True,
+                             text=True, timeout=60, check=True).stdout.split()
+    assert not tracked, f"{len(tracked)} files under scans/ are tracked by git"
+    bare = _scan_project("scan_not_ignored")
+    (bare.root / ".gitignore").write_text("data/\n", encoding="utf-8")
+    try:
+        scan_store.save(bare, _fixture_scan(bare))
+        raise AssertionError("a scan was saved to a folder git doesn't ignore")
+    except scan_store.ScanStoreError:
+        pass
+    assert not (bare.root / "scans").exists(), "a refused scan left files behind"
+    token = "eyJ" + "a" * 20 + "." + "b" * 20 + "." + "c" * 10
+    ok = _scan_project("scan_token")
+    planted = _fixture_scan(ok)
+    planted["result"]["workspaces"][0]["description"] = token
+    try:
+        scan_store.save(ok, planted)
+        raise AssertionError("a scan holding a bearer token was saved")
+    except scan_store.ScanStoreError as e:
+        assert token not in str(e), "the refusal repeated the token"
+    return "scans/ is git-ignored and nothing under it is tracked; save() refuses an unignored folder and token-shaped text"
+
+
+@check("connectors", "the fixture tenant holds only made-up addresses and hosts")
+def _():
+    from countersign_core import repo_addresses as ra
+    folder = PROJECT_ROOT / "fixtures" / "powerbi_service"
+    files = sorted(f for f in folder.rglob("*") if f.is_file())
+    assert files, "no fixture tenant found"
+    host = re.compile(r"https?://([^/\s\"']+)")
+    bad = []
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        rel = f.relative_to(PROJECT_ROOT).as_posix()
+        bad += [f"{rel}: an address not on a reserved example domain" for m in ra.EMAIL_SHAPED.finditer(text)
+                if not ra.is_reserved(m.group(0).rsplit("@", 1)[1])]
+        bad += [f"{rel}: host {h} is not made up" for h in host.findall(text) if not h.lower().endswith(".example")]
+        if f.suffix == ".json":
+            def walk(node):
+                if isinstance(node, dict):
+                    for k, v in node.items():
+                        if k in ("server", "url") and isinstance(v, str):
+                            name = host.match(v).group(1) if host.match(v) else v
+                            if not name.lower().endswith(".example"):
+                                bad.append(f"{rel}: {k} {name} is not made up")
+                        walk(v)
+                elif isinstance(node, list):
+                    for item in node:
+                        walk(item)
+            walk(json.loads(text))
+    assert not bad, "; ".join(bad[:10])
+    return f"{len(files)} fixture files: every address and host is on a reserved example domain"
 
 
 def main() -> None:

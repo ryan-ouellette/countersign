@@ -1,7 +1,7 @@
 {
   "table": "main.fct_independent_expenditures",
   "row_count": 61416,
-  "profiled_at": "2026-11-27T23:50:21",
+  "profiled_at": "2026-12-03T23:46:37",
   "columns": [
     {
       "name": "ie_id",
@@ -12,23 +12,23 @@
       "max": "ffff96b7bbc1dfa558c340ec9455db80",
       "top_values": [
         {
-          "value": "2b6d1dfb7abfcbf4771f98f5e5099718",
+          "value": "00006840519778c33b7a96fa2ebb55e4",
           "rows": 1
         },
         {
-          "value": "57e41ec8891c2bf3dae4d135571294ba",
+          "value": "0000722820b33d2de6c5fa948d353eec",
           "rows": 1
         },
         {
-          "value": "21c960c2c25f8ccb7aca7126e59f8582",
+          "value": "0000db63b89e01cddac6aea2815b37dd",
           "rows": 1
         },
         {
-          "value": "a7a18637cd1901266714525fbbb569ca",
+          "value": "00022a489213f390783cf5a632d0f32c",
           "rows": 1
         },
         {
-          "value": "f7d1b113950dc2307beb9e5db13957a2",
+          "value": "00057cc94f1fc85f31ad85047bec189f",
           "rows": 1
         }
       ]
@@ -114,11 +114,11 @@
           "rows": 1766
         },
         {
-          "value": "SENATE CONSERVATIVES FUND",
+          "value": "Republican Accountability PAC",
           "rows": 1428
         },
         {
-          "value": "Republican Accountability PAC",
+          "value": "SENATE CONSERVATIVES FUND",
           "rows": 1428
         }
       ]
@@ -494,23 +494,23 @@
       "max": "202604299866728208",
       "top_values": [
         {
-          "value": "202403199622521732",
+          "value": "202307149582891779",
           "rows": 3
         },
         {
-          "value": "202406149649027506",
+          "value": "202307149582892322",
           "rows": 3
         },
         {
-          "value": "202410229710088168",
+          "value": "202307149582892323",
           "rows": 3
         },
         {
-          "value": "202410039684787899",
+          "value": "202307149582901590",
           "rows": 3
         },
         {
-          "value": "202410289719662424",
+          "value": "202307149582901591",
           "rows": 3
         }
       ]

@@ -35,7 +35,7 @@ METRIC = "metric:total_independent_expenditures"
 
 def entry(item: str, **extra) -> dict:
     return {"item": item, "kind": "metric", "action": "sign", "fingerprint": "sha256:aaa", "signer": "someone",
-            "git_name": "Some One", "git_email": "someone@example.invalid", "signed_on": "2026-11-25",
+            "git_name": "Some One", "git_email": "someone@example.com", "signed_on": "2026-11-25",
             "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": 1, "rubric_hash": "sha256:r",
             "schema": 3, "section": "metadata", "method": "sign", "signer_role": "Business Owner", **extra}
 

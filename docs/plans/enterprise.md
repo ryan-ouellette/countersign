@@ -443,6 +443,12 @@ values in a temporary repository), so none is ever stored. When a check fails it
 which commit or setting is wrong, but never repeats the wrong address: a CI log on a public repository is
 public. Emails are compared ignoring case, as `identity.signer_for` already does.
 
+**Exception (the owner's answer, 2026-12-03, Connectors question 1).** Made-up addresses on reserved example domains
+(example.com, example.org, example.net, or a domain ending in .example) may be written in files under
+`fixtures/` and `tests/`, and nowhere else. A real-domain address stays refused there too, and the owner's personal
+email stays refused everywhere. `countersign_core/repo_addresses.py` holds the rule; a safety check scans the
+repository and proves both refusals on planted, run-time-built addresses.
+
 **Four layers** (the pre-push hook added with the owner's answer 1):
 
 | Layer | Where it runs | What it checks | When it catches a problem |

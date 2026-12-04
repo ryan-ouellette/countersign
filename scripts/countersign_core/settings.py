@@ -12,7 +12,9 @@ Two kinds of setting:
 Read by: scripts/check_settings.py, the safety checks, from step 4 the identity core (identity.py), which
 reads adapters.identity and signing.allowed_roles, from step 5 the ledger store (ledger_store.py), which
 reads adapters.ledger_store alone (load_setting), and from step 6 the AI gateway (scripts/ai_gateway.py),
-which reads adapters.ai_providers alone on every call, and the Status screen. From step 8 the sensitivity block
+which reads adapters.ai_providers alone on every call, and the Status screen. From Connectors step C1a the
+Service scan (service_scan.py, scan_store.py, scripts/scan_service.py) reads adapters.service_scanner and the
+service_scan block. From step 8 the sensitivity block
 (sensitivity.*) is read as a whole by countersign_core/ai_policy.py, which joins it with the gateway's mechanics
 from ai_policy.yml into the one policy the gateway uses. Its safe floors (unclassified at least confidential, no
 ceiling above confidential, gemini always public-only, sample values for public columns only) are rules here,
@@ -47,12 +49,14 @@ BUILT = {
     "ledger_store": ("jsonl",),
     "semantic_model_platform": ("dbt",),
     "governance_catalog": ("none",),
+    "service_scanner": ("none", "fixture"),
 }
 LATER = {
     "identity": ("sso",),
     "ledger_store": ("postgres",),
     "semantic_model_platform": ("power_bi",),
     "governance_catalog": ("collibra",),
+    "service_scanner": ("powerbi_admin_api",),
 }
 # Must match ai_gateway.PROVIDERS (a safety check compares them; the core never imports the gateway).
 AI_PROVIDERS = ("claude", "gemini", "ollama")
@@ -413,6 +417,18 @@ def _attribute_map(key: str, value: Any, _: Project) -> list[str]:
             for field, rule in value.items() if rule not in ATTRIBUTE_RULES]
 
 
+def _flag(key: str, value: Any, _: Project) -> list[str]:
+    if isinstance(value, bool):
+        return []
+    return [f"{key}: must be true or false, found {_kind(value)}"]
+
+
+def _keep_runs(key: str, value: Any, _: Project) -> list[str]:
+    if _is_int(value) and 1 <= value <= 1000:
+        return []
+    return [f"{key}: must be a whole number from 1 to 1000, found {_kind(value)}"]
+
+
 def _days(key: str, value: Any, _: Project) -> list[str]:
     if _is_int(value) and value >= 1:
         return []
@@ -444,6 +460,7 @@ SHAPE: dict = {
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
         "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
+        "service_scanner": Leaf(_adapter("service_scanner"), "built: none or fixture; read by scan_service.py"),
     },
     "signing": {
         "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
@@ -455,6 +472,16 @@ SHAPE: dict = {
         "sample_values_allowed_for": Leaf(_sample_levels, "built; read by the AI gateway: [] or [public] only"),
         "public_only_providers": Leaf(_public_only, "built; read by the AI gateway: always includes gemini"),
         "audience_ceilings": Leaf(_audience_ceilings, "built; read by the AI gateway: ceiling per audience"),
+    },
+    "service_scan": {
+        "lineage": Leaf(_flag, "built; asked of the Service scan"),
+        "datasource_details": Leaf(_flag, "built; asked of the Service scan (confidential)"),
+        "dataset_schema": Leaf(_flag, "built; asked of the Service scan"),
+        "dataset_expressions": Leaf(_flag, "built; asked of the Service scan (confidential, RLS filters restricted)"),
+        "artifact_users": Leaf(_flag, "built; asked of the Service scan (restricted: never sent to AI)"),
+        "exclude_personal_workspaces": Leaf(_flag, "built; which workspaces the Service scan lists"),
+        "exclude_inactive_workspaces": Leaf(_flag, "built; which workspaces the Service scan lists"),
+        "keep_runs": Leaf(_keep_runs, "built; saved Service scans kept in scans/service/"),
     },
     "toggles": {
         "separation_of_duties": _per_model_toggle("separation of duties"),

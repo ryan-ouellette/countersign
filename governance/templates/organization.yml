@@ -27,6 +27,9 @@ adapters:
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
   governance_catalog: none                 # only none is built. Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
+  service_scanner: none                    # the Power BI Service scan (read only). none: no scan, so every
+                                           # Service rule shows "not checked". fixture is a made-up tenant
+                                           # for demos and tests only. Later: powerbi_admin_api
 
 signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
@@ -46,6 +49,18 @@ sensitivity:                               # what may reach AI, by level. Levels
   audience_ceilings:                       # a ceiling for one audience instead of max_sensitivity_sent; never
                                            # restricted, and public for a public-only provider
     mcp_agent: internal                    # any AI agent calling Countersign's MCP server
+
+service_scan:                              # what the Power BI Service scan asks for (adapters.service_scanner).
+                                           # A run can turn an option off (scan_service.py --no-users), never on
+  lineage: true                            # upstream dataflows and models, data source IDs (R-051)
+  datasource_details: true                 # connection type, server, database: confidential
+  dataset_schema: true                     # tables, columns, measures, roles
+  dataset_expressions: true                # DAX and Power Query text: confidential; RLS filter text: restricted
+  artifact_users: true                     # people and groups with access, role members: restricted, never
+                                           # sent to AI (R-037)
+  exclude_personal_workspaces: true        # leave out people's own "My workspace"
+  exclude_inactive_workspaces: true        # leave out deleted and orphaned workspaces
+  keep_runs: 30                            # saved scans kept in scans/service/ (git-ignored); 1 to 1000
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver

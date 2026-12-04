@@ -1,0 +1,5 @@
+{
+  "about": "A made-up tenant for Countersign's demo and tests (contoso.example). Which admin API tenant settings this tenant has on; the fixture scanner leaves out what Power BI would leave out when one is off. This is Countersign's reading of Microsoft's docs, not a recording.",
+  "detailed_metadata": true,
+  "dax_and_mashup_expressions": true
+}

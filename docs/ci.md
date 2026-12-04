@@ -13,6 +13,7 @@ gateway is offline, and it never downloads FEC data. Older runs on the same bran
 | Manifest | `dbt parse` (in `fec_semantic`) | Needs the project files only. `FEC_DUCKDB_PATH` points at a path in the runner's temp folder that doesn't exist yet |
 | Semantic layer | `mf validate-configs --skip-dw` | Skips the checks that query the database |
 | Settings | `python scripts/check_settings.py` | Reads `governance/organization.yml` and its starter template only |
+| Service scan | `python scripts/scan_service.py --if-configured` | The demo's adapter is `fixture`: a made-up tenant in `fixtures/powerbi_service/`, no network. The scan is saved in the git-ignored `scans/service/` on the runner and thrown away with it. CI never reaches Power BI or Microsoft sign-in: no real scanner exists yet (step C1b adds one, which will refuse in CI like the gateway) |
 | Rubric | `python scripts/check_governance.py` | Reads the manifest and the ledger |
 | Ledger | `python scripts/sign.py verify --strict-ledger` | Fingerprints come from the files |
 | Ledger append-only | `python scripts/sign.py check-append --rev <head>` | Reads git history only: every commit that changed `governance/signoffs.jsonl` must only add lines to its parent's version, so an edit to the newest line is caught once it is committed. A shallow clone fails rather than passing on part of the history. Locally, `run_pipeline.ps1` runs it without `--rev`, which also compares the working file with `HEAD` |

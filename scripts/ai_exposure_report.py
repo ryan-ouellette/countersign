@@ -40,13 +40,44 @@ def table(headers: list[str], rows: list[list]) -> str:
     return "\n".join(lines)
 
 
+SCAN_SOURCES = ("powerbi", "service_scan")   # source types a Service scan's pieces would carry
+
+
+def service_scan_section(entries: list[dict]) -> list[str]:
+    """The Power BI Service scan: which adapter, the latest saved scan, and how much of any scan reached AI.
+    Every number comes from the saved scan file or the audit log, by code."""
+    from countersign_core import scan_store
+    from countersign_core.project import Project
+    from countersign_core.settings import SettingsError, load_setting
+    project = Project()
+    out = ["", "## Power BI Service scan", ""]
+    try:
+        adapter = load_setting(project, "adapters.service_scanner")
+    except SettingsError as e:
+        return out + [f"The adapter can't be read ({e.problems[0] if e.problems else e}), so no scan runs."]
+    out.append(f"Adapter (`organization.yml`, `adapters.service_scanner`): {adapter}.")
+    latest = scan_store.latest(project) if adapter != "none" else None
+    if latest:
+        state = "complete" if latest.get("complete") is True else "incomplete"
+        kind = ", a stand-in (the made-up fixture tenant)" if latest.get("stand_in") else ""
+        out.append(f"Latest saved scan: {latest['run_id']} ({state}{kind}): {latest['counts']['workspaces']} "
+                   f"workspaces, {latest['counts']['people']} people classified restricted, never sent to AI.")
+    elif adapter != "none":
+        out.append("No saved scan yet.")
+    sent = sum(n for e in entries if e.get("direction") != "inbound"
+               for source, n in (e.get("sent_by_source_type") or {}).items() if str(source).startswith(SCAN_SOURCES))
+    out.append(f"Pieces from a Service scan delivered to AI: **{sent}** (counted from the audit log). "
+               "Nothing in Countersign sends scan content to AI yet.")
+    return out
+
+
 def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | None) -> str:
     out = ["# AI exposure report", ""]
     out.append(f"Generated {dt.datetime.now().isoformat(timespec='seconds')} from "
                f"`{log_path.relative_to(PROJECT_ROOT).as_posix() if log_path.is_relative_to(PROJECT_ROOT) else log_path}`"
                + (f", entries since {since}." if since else "."))
     if not entries:
-        out += ["", "No AI activity has been logged yet."]
+        out += ["", "No AI activity has been logged yet."] + service_scan_section(entries)
         return "\n".join(out) + "\n"
     out.append(f"Period covered: {entries[0]['at']} to {entries[-1]['at']} ({len(entries)} log entries).")
     if SAFETY_REPORT.exists():
@@ -140,6 +171,8 @@ def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | No
         accepted = sum(e["decision"] == "accepted" for e in inbound)
         out += ["", "## Content agents sent in", "",
                 f"{len(inbound)} submissions scanned: {accepted} accepted, {len(inbound) - accepted} rejected."]
+
+    out += service_scan_section(entries)
 
     policies = Counter(e.get("policy_sha256") for e in outbound if e.get("policy_sha256"))
     out += ["", "## Policy versions in effect", "",

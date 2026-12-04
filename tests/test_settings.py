@@ -213,6 +213,56 @@ class SettingsTest(TempProject):
         rows = {key: note for key, _, note in S.describe(load_settings(self.project))}
         self.assertEqual(rows["signing.allowed_roles"], "built; read by signing from step 4")
 
+    # 18 (Connectors C1a)
+    def test_demo_scans_the_fixture_with_every_option_and_keeps_30_runs(self):
+        s = load_settings(self.project)
+        self.assertEqual(s.get("adapters.service_scanner"), "fixture")
+        self.assertEqual(s.get("service_scan"), {
+            "lineage": True, "datasource_details": True, "dataset_schema": True, "dataset_expressions": True,
+            "artifact_users": True, "exclude_personal_workspaces": True, "exclude_inactive_workspaces": True,
+            "keep_runs": 30})
+
+    # 19
+    def test_template_scans_nothing_until_an_admin_picks_an_adapter(self):
+        self.path(DEMO).write_text(self.path(TEMPLATE).read_text(encoding="utf-8"), encoding="utf-8")
+        s = load_settings(self.project)
+        self.assertEqual(s.get("adapters.service_scanner"), "none")
+        self.assertEqual(s.get("service_scan.keep_runs"), 30)
+
+    # 20
+    def test_service_scanner_missing_unknown_or_unbuilt_is_refused(self):
+        for line, expected in (
+                ("", "adapters.service_scanner: missing"),
+                ("  service_scanner: powerbi", 'adapters.service_scanner: unknown adapter "powerbi"; built: none, fixture'),
+                ("  service_scanner: powerbi_admin_api",
+                 "adapters.service_scanner: powerbi_admin_api isn't built yet; must be none or fixture")):
+            with self.subTest(line=line):
+                self.edit(DEMO, "  service_scanner: fixture", line)
+                self.assertIn(expected, self.problems())
+                with self.assertRaises(SettingsError):
+                    S.load_setting(self.project, "adapters.service_scanner")
+                self.edit(DEMO, line, "  service_scanner: fixture") if line else self.edit(
+                    DEMO, "  semantic_model_platform: dbt", "  service_scanner: fixture\n  semantic_model_platform: dbt")
+
+    # 21
+    def test_keep_runs_must_be_a_whole_number_from_1_to_1000(self):
+        for bad in ("0", "1001", "2.5", "true", "thirty"):
+            with self.subTest(bad=bad):
+                self.edit(DEMO, "keep_runs: 30", f"keep_runs: {bad}")
+                self.assertTrue(any(p.startswith("service_scan.keep_runs: must be a whole number from 1 to 1000")
+                                    for p in self.problems()))
+                self.edit(DEMO, f"keep_runs: {bad}", "keep_runs: 30")
+        self.edit(DEMO, "keep_runs: 30", "")
+        self.assertIn("service_scan.keep_runs: missing", self.problems())
+
+    # 22
+    def test_scan_options_must_be_true_or_false(self):
+        self.edit(DEMO, "artifact_users: true", "artifact_users: yes please")
+        self.edit(DEMO, "dataset_schema: true", "dataset_schema: 1")
+        problems = self.problems()
+        self.assertIn('service_scan.artifact_users: must be true or false, found text "yes please"', problems)
+        self.assertIn("service_scan.dataset_schema: must be true or false, found a number (1)", problems)
+
 
 if __name__ == "__main__":
     unittest.main()

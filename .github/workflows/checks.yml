@@ -63,6 +63,9 @@ jobs:
       - name: Organization settings (every key present and valid)
         run: python scripts/check_settings.py
 
+      - name: Power BI Service scan (the fixture tenant; no network)
+        run: python scripts/scan_service.py --if-configured
+
       - name: Governance check (rubric as code)
         run: python scripts/check_governance.py
 

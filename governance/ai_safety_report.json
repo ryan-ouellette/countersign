@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-03T23:07:14",
+  "checked_at": "2026-12-03T23:53:44",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 54,
+  "passed": 62,
   "failed": 0,
   "not_checked": 0,
-  "total": 54,
+  "total": 62,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "25 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "28 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -284,14 +284,14 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 30 commit(s), all appends; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 33 commit(s), all appends; working file matches HEAD"
     },
     {
       "group": "settings",
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "35 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "44 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -383,6 +383,62 @@
       "status": "passed",
       "passed": true,
       "detail": "refused without a stand-in model; with one, no model function or network is ever reached; COUNTERSIGN_ROOT and environment variables don't widen the list; only this script passes it"
+    },
+    {
+      "group": "identity",
+      "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
+      "status": "passed",
+      "passed": true,
+      "detail": "200 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+    },
+    {
+      "group": "connectors",
+      "check": "people's identities in a Service scan are restricted and never reach AI",
+      "status": "passed",
+      "passed": true,
+      "detail": "71 values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters; 5 people); every one withheld for gemini, ollama, claude, mcp_agent"
+    },
+    {
+      "group": "connectors",
+      "check": "nothing on the Service scan side imports the AI gateway, and the MCP server has no scan tool",
+      "status": "passed",
+      "passed": true,
+      "detail": "countersign_core/service_scan.py, countersign_core/scan_store.py, scan_service.py import nothing from the AI side; the MCP server can't read a scan"
+    },
+    {
+      "group": "connectors",
+      "check": "a missing scan part makes a rule that needs it not checked, never passed",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 cases, each not checked with its reason (settings off: the Service scan's dataset_schema part is missing: requested, but none...)"
+    },
+    {
+      "group": "connectors",
+      "check": "any scan status other than Succeeded is not finished, and an unfinished batch makes the scan incomplete",
+      "status": "passed",
+      "passed": true,
+      "detail": "Running, Mystery, Failed, succeeded, (empty): each polled to the 15-minute limit, saved as incomplete with the status seen"
+    },
+    {
+      "group": "connectors",
+      "check": "a missing or unknown adapters.service_scanner stops the scan",
+      "status": "passed",
+      "passed": true,
+      "detail": "missing, unknown, not built yet, not a name: refused by the settings rule and by scan_service.py (exit 1, nothing saved)"
+    },
+    {
+      "group": "connectors",
+      "check": "Service scans are saved only where git ignores them, and none is tracked",
+      "status": "passed",
+      "passed": true,
+      "detail": "scans/ is git-ignored and nothing under it is tracked; save() refuses an unignored folder and token-shaped text"
+    },
+    {
+      "group": "connectors",
+      "check": "the fixture tenant holds only made-up addresses and hosts",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 fixture files: every address and host is on a reserved example domain"
     }
   ]
 }

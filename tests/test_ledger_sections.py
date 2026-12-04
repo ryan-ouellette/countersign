@@ -22,7 +22,7 @@ METRIC = "metric:total_independent_expenditures"
 def v1(item: str, **extra) -> dict:
     """A schema 1 entry, like the 55 in the real ledger."""
     return {"item": item, "kind": "metric", "action": "sign", "method": "imported", "fingerprint": "sha256:aaa",
-            "signer": "someone", "git_name": "Some One", "git_email": "someone@example.invalid",
+            "signer": "someone", "git_name": "Some One", "git_email": "someone@example.com",
             "signed_on": "2026-11-25", "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": 1,
             "rubric_hash": "sha256:r", **extra}
 

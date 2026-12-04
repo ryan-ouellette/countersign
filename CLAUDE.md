@@ -46,7 +46,8 @@ only signed metadata counts. This repo is the reference implementation on public
   (`COUNTERSIGN_OFFLINE=1`; `CI` or `TF_BUILD` also turn it on) and never reads `.env`. Stand-in dbt build
   results exist only in CI tests, in temporary projects; `sign.py`, the rubric and the review app refuse them
   everywhere else. Safety checks enforce all of this (`docs/ci.md`).
-- **Never commit** `.env`, `data/*.duckdb`, `drafts/` or `governance/ai_gateway_log.jsonl`.
+- **Never commit** `.env`, `data/*.duckdb`, `drafts/`, `governance/ai_gateway_log.jsonl` or `scans/` (Power BI
+  Service scans: a tenant's metadata, people's names and emails included).
 - **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
   status` lists what is signed). Do not edit a signed item (models, dimensions, entities and metrics in
   `fec_semantic/models/marts/*.yml`, their SQL and upstream SQL, the seeds they depend on, and reviews in
@@ -71,7 +72,17 @@ only signed metadata counts. This repo is the reference implementation on public
   `setup.ps1` sets the repo identity and turns on the tracked pre-push hook (`.githooks/pre-push`);
   `check_commit_identity.py --history` checks every commit in `run_pipeline.ps1`, in the hook and in CI.
   Never write any other email address or handle into the repo, not even as a blocked example, and never
-  print a wrong address in a message (step 2b of `docs/plans/enterprise.md`).
+  print a wrong address in a message (step 2b of `docs/plans/enterprise.md`). One narrow exception (the owner's
+  answer, 2026-12-03): made-up addresses on reserved example domains (example.com, example.org, example.net, or a
+  domain ending in .example) in files under `fixtures/` and `tests/` only. A real-domain address is refused
+  there too, and every other address is refused everywhere (`countersign_core/repo_addresses.py`, safety
+  check in the identity group).
+- **The Power BI Service scan only reads.** `scripts/scan_service.py` reads metadata through the adapter in
+  `adapters.service_scanner` (built: `none`, `fixture`); it never writes to Power BI, never reads data rows,
+  and nothing from a scan goes to AI. People's names, emails, role members and RLS filter text are classified
+  restricted. Scans are saved only in the git-ignored `scans/service/`, never in the ledger. The real
+  Microsoft client (`scripts/powerbi_admin_api.py`, step C1b) is not built yet; when it is, it is the second
+  network exception, limited to `api.powerbi.com` and `login.microsoftonline.com`.
 
 ## Environment
 
@@ -117,10 +128,21 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
 | `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
+| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a): the scanner interface and the fixture scanner, batches of 100, polling (only `Succeeded` is done), the parts record (present, partial or missing, with why), counts, classification of identities, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`) |
+| `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses |
+| `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: step 2, the review app
+## Current work: Connectors phase, step C1 (Power BI Service scan)
+
+The enterprise foundations (`docs/plans/enterprise.md`) are done. The Connectors phase is outlined in
+`docs/plans/connectors.md` (C1 to C8). Step C1 is `docs/plans/service_scan.md`, split in two: **C1a is built**
+(fixture tenant, scan core, scan store, `scan_service.py`, the profile fix); **C1b** (the real Microsoft client,
+limits and retries, `.env` secrets, the tenant setup checklist) starts only when the owner asks. No rules run on the
+scan yet (C3).
+
+## Earlier: step 2, the review app
 
 Goal: The owner never signs by hand-editing YAML again.
 

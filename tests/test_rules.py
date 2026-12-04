@@ -61,12 +61,16 @@ class Engine(unittest.TestCase):
         self.assertEqual(result.status, rules.FAILED)
         self.assertIn("ZeroDivisionError", result.problems[0])
 
-    def test_reserved_service_access_is_not_checked_until_built(self):
-        for access in (Access.SERVICE_ADMIN_SCAN, Access.CATALOG_READ, Access.WAREHOUSE_METADATA,
-                       Access.DEEP_MODEL_READ, Access.PERSON):
-            result = rules.run(Rule("service.rule", frozenset({access}), lambda _: []), MANIFEST_ONLY)
+    def test_reserved_access_is_not_checked_until_built(self):
+        for access in (Access.CATALOG_READ, Access.WAREHOUSE_METADATA, Access.DEEP_MODEL_READ, Access.PERSON):
+            result = rules.run(Rule("later.rule", frozenset({access}), lambda _: []), MANIFEST_ONLY)
             self.assertEqual(result.status, rules.NOT_CHECKED, access)
             self.assertIn("can't read yet", result.not_checked[0])
+        # The Service scan is built (C1a), but a report without it (here the dbt project's) still can't pass a
+        # Service rule: it is not checked and says how to get a scan.
+        result = rules.run(Rule("service.rule", frozenset({Access.SERVICE_ADMIN_SCAN}), lambda _: []), MANIFEST_ONLY)
+        self.assertEqual(result.status, rules.NOT_CHECKED)
+        self.assertIn("scan_service.py", result.not_checked[0])
 
     def test_an_unknown_rubric_check_type_is_not_checked(self):
         rule = rubric_rule("metrics", "label", {"required": True, "must_rhyme": True})
