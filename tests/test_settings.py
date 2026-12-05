@@ -220,7 +220,7 @@ class SettingsTest(TempProject):
         self.assertEqual(s.get("service_scan"), {
             "lineage": True, "datasource_details": True, "dataset_schema": True, "dataset_expressions": True,
             "artifact_users": True, "exclude_personal_workspaces": True, "exclude_inactive_workspaces": True,
-            "keep_runs": 30})
+            "keep_runs": 30, "poll_seconds": 30, "batch_minutes": 30, "scans_in_flight": 16})
 
     # 19
     def test_template_scans_nothing_until_an_admin_picks_an_adapter(self):
@@ -233,9 +233,9 @@ class SettingsTest(TempProject):
     def test_service_scanner_missing_unknown_or_unbuilt_is_refused(self):
         for line, expected in (
                 ("", "adapters.service_scanner: missing"),
-                ("  service_scanner: powerbi", 'adapters.service_scanner: unknown adapter "powerbi"; built: none, fixture'),
-                ("  service_scanner: powerbi_admin_api",
-                 "adapters.service_scanner: powerbi_admin_api isn't built yet; must be none or fixture")):
+                ("  service_scanner: powerbi",
+                 'adapters.service_scanner: unknown adapter "powerbi"; built: none, fixture, powerbi_admin_api'),
+                ("  service_scanner: [fixture]", "adapters.service_scanner: must be one adapter name, found a list")):
             with self.subTest(line=line):
                 self.edit(DEMO, "  service_scanner: fixture", line)
                 self.assertIn(expected, self.problems())
@@ -262,6 +262,34 @@ class SettingsTest(TempProject):
         problems = self.problems()
         self.assertIn('service_scan.artifact_users: must be true or false, found text "yes please"', problems)
         self.assertIn("service_scan.dataset_schema: must be true or false, found a number (1)", problems)
+
+    # 23 (Connectors C1b)
+    def test_the_real_scanner_is_a_built_adapter(self):
+        self.edit(DEMO, "  service_scanner: fixture", "  service_scanner: powerbi_admin_api")
+        self.assertEqual(S.load_setting(self.project, "adapters.service_scanner"), "powerbi_admin_api")
+        self.assertEqual(load_settings(self.project).get("adapters.service_scanner"), "powerbi_admin_api")
+
+    def _range(self, key: str, good: str, low: int, high: int, bad: tuple[str, ...]) -> None:
+        for value in bad:
+            with self.subTest(key=key, value=value):
+                self.edit(DEMO, f"{key}: {good}", f"{key}: {value}")
+                self.assertTrue(any(p.startswith(f"service_scan.{key}: must be a whole number from {low} to {high}")
+                                    for p in self.problems()), self.problems())
+                self.edit(DEMO, f"{key}: {value}", f"{key}: {good}")
+        self.edit(DEMO, f"{key}: {good}", "")
+        self.assertIn(f"service_scan.{key}: missing", self.problems())
+
+    # 24
+    def test_poll_seconds_is_30_to_60(self):
+        self._range("poll_seconds", "30", 30, 60, ("29", "61", "45.5", "true"))
+
+    # 25
+    def test_batch_minutes_is_5_to_120(self):
+        self._range("batch_minutes", "30", 5, 120, ("4", "121", "thirty"))
+
+    # 26
+    def test_scans_in_flight_is_1_to_16(self):
+        self._range("scans_in_flight", "16", 1, 16, ("0", "17", "8.0"))
 
 
 if __name__ == "__main__":

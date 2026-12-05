@@ -23,6 +23,7 @@ What is checked:
     providers  only providers allowed in organization.yml can be called, and a test-only list never reaches a model
     policy     the policy keeps its safe defaults and floors, matches the pinned demo policy, and has one reader
     connectors the Power BI Service scan: identities restricted and kept from AI, missing parts not checked,
+               the real client limited to its allow-list, offline in CI, no secret in any output, limits kept,
                no unknown status taken as success, the adapter required, scans git-ignored, a made-up fixture
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
@@ -513,8 +514,14 @@ MODEL_ENDPOINTS = re.compile(r"generativelanguage\.googleapis|api\.anthropic\.co
                              r"openai\.azure\.com|/api/generate|11434|bedrock|vertexai", re.IGNORECASE)
 NETWORK_IMPORTS = {"urllib.request", "requests", "httpx", "http.client", "aiohttp", "socket",
                    "anthropic", "openai", "google.generativeai", "google.genai"}
-# Scripts allowed to use the network for something other than AI, and the only host each may name.
-NON_AI_NETWORK = {"load_fec.py": "www.fec.gov"}   # downloads the public FEC bulk files
+# Scripts allowed to use the network for something other than AI, and the only hosts each may name.
+NON_AI_NETWORK = {
+    "load_fec.py": {"www.fec.gov"},                                          # the public FEC bulk files
+    "powerbi_admin_api.py": {"login.microsoftonline.com", "api.powerbi.com"},  # the Power BI scan (C1b, read only)
+}
+# Named but never connected to: the token's scope identifier, sent as a form value to login.microsoftonline.com.
+# powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent.
+NAMED_NOT_CONTACTED = {"powerbi_admin_api.py": {"analysis.windows.net"}}
 
 
 @check("structure", "only ai_gateway.py can reach a model")
@@ -529,16 +536,20 @@ def _():
             offenders.append(f"{rel}: names a model endpoint")
         if rel in NON_AI_NETWORK:
             hosts = set(re.findall(r"https?://([^/\s\"']+)", text))
-            offenders += [f"{rel}: names host {h}" for h in hosts if h != NON_AI_NETWORK[rel]]
+            allowed = NON_AI_NETWORK[rel] | NAMED_NOT_CONTACTED.get(rel, set())
+            offenders += [f"{rel}: names host {h}" for h in hosts if h not in allowed]
             continue
         for node in ast.walk(ast.parse(text)):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                     [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             offenders += [f"{rel}: imports {n}" for n in names if n in NETWORK_IMPORTS
                           or any(n.startswith(m + ".") for m in NETWORK_IMPORTS)]
+    import powerbi_admin_api
+    if set(powerbi_admin_api.ALLOWED_HOSTS) != NON_AI_NETWORK["powerbi_admin_api.py"]:
+        offenders.append("powerbi_admin_api.ALLOWED_HOSTS differs from the hosts this check allows")
     assert not offenders, "; ".join(offenders)
     return ("no model endpoints or network libraries outside the gateway; "
-            + ", ".join(f"{k} may reach {v} only" for k, v in NON_AI_NETWORK.items()))
+            + ", ".join(f"{k} may reach {' and '.join(sorted(v))} only" for k, v in NON_AI_NETWORK.items()))
 
 
 @check("structure", "the gateway sends nothing except through send()")
@@ -1806,7 +1817,8 @@ def _():
 
 @check("connectors", "nothing on the Service scan side imports the AI gateway, and the MCP server has no scan tool")
 def _():
-    scan_side = ["countersign_core/service_scan.py", "countersign_core/scan_store.py", "scan_service.py"]
+    scan_side = ["countersign_core/service_scan.py", "countersign_core/scan_store.py", "scan_service.py",
+                 "powerbi_admin_api.py"]
     forbidden = ("ai_gateway", "mcp_server", "draft_metric", "mcp")
     offenders = []
     for rel in scan_side:
@@ -1847,11 +1859,18 @@ def _():
     return f"{len(cases)} cases, each not checked with its reason (settings off: {cases['tenant setting off'].not_checked[0][:70]}...)"
 
 
-@check("connectors", "any scan status other than Succeeded is not finished, and an unfinished batch makes the scan incomplete")
+@check("connectors", "only Succeeded is success: an exact Failed fails its batch at once, any other status polls to "
+                     "the limit, and either makes the scan incomplete")
 def _():
     from countersign_core import service_scan as scan
+    failed = scan.run_scan(scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR, statuses=("NotStarted", scan.FAILED)),
+                           {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS},
+                           clock=(failed_clock := scan.SimulatedClock()))
+    assert failed["complete"] is False and failed["batches"][0]["kind"] == "failed_status", "Failed wasn't a failure"
+    assert failed["missing_workspaces"] == failed["batches"][0]["workspaces"], "Failed's workspaces aren't missing"
+    assert failed_clock.elapsed < scan.DEADLINE_SECONDS / 2, "an exact Failed polled to the time limit"
     seen = []
-    for statuses in (("Running",), ("NotStarted", "Mystery"), ("Failed",), ("succeeded",), ("",)):
+    for statuses in (("Running",), ("NotStarted", "Mystery"), ("failed",), ("succeeded",), ("",)):
         scanner = scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR, statuses=statuses)
         clock = scan.SimulatedClock()
         saved = scan.run_scan(scanner, {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS},
@@ -1859,10 +1878,11 @@ def _():
         assert saved["complete"] is False, f"status {statuses[-1]!r} was taken as success"
         assert saved["counts"]["workspaces"] == 0, "an unfinished batch's result was read"
         assert repr(statuses[-1]) in saved["batches"][0]["reason"], "the status seen is not recorded"
-        assert clock.elapsed >= scan.DEADLINE_SECONDS - scan.POLL_MAX, "it gave up before the time limit"
+        assert clock.elapsed >= scan.DEADLINE_SECONDS - scan.POLL_SECONDS, "it gave up before the time limit"
         assert scan.service_access(saved, "fixture").available == frozenset(), "an incomplete scan gave access"
         seen.append(statuses[-1] or "(empty)")
-    return f"{', '.join(seen)}: each polled to the {scan.DEADLINE_SECONDS // 60}-minute limit, saved as incomplete with the status seen"
+    return (f"Failed: that batch failed at once with its workspaces missing; {', '.join(seen)}: each polled to the "
+            f"{scan.DEADLINE_SECONDS // 60}-minute limit, saved as incomplete with the status seen")
 
 
 @check("connectors", "a missing or unknown adapters.service_scanner stops the scan")
@@ -1874,7 +1894,7 @@ def _():
     line = "  service_scanner: fixture"
     outcomes = []
     for label, replacement in (("missing", ""), ("unknown", "  service_scanner: powerbi"),
-                               ("not built yet", "  service_scanner: powerbi_admin_api"),
+                               ("misspelled", "  service_scanner: powerbi_admin"),
                                ("not a name", "  service_scanner: [fixture]")):
         project = _scan_project(f"adapter_{label.replace(' ', '_')}")
         text = project.settings.read_text(encoding="utf-8")
@@ -1953,6 +1973,306 @@ def _():
             walk(json.loads(text))
     assert not bad, "; ".join(bad[:10])
     return f"{len(files)} fixture files: every address and host is on a reserved example domain"
+
+
+# ---------------------------------------------------------------- connectors: the real Power BI client (C1b)
+
+def _fake_powerbi():
+    """The test fake (tests/fake_powerbi.py): recorded responses, fake keys, and the network block."""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from tests import fake_powerbi
+    return fake_powerbi
+
+
+def urllib_host(url: str) -> str:
+    from urllib.parse import urlsplit
+    return urlsplit(url).hostname or ""
+
+
+def _real_scan(fake, **kwargs) -> dict:
+    """A scan through the real client over the fake transport, with the network blocked."""
+    from countersign_core import service_scan as scan
+    fp = _fake_powerbi()
+    clock = scan.SimulatedClock()
+    with fp.network_blocked():
+        client = fp.connect(fake, clock=clock)
+        return scan.run_scan(client, {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS},
+                             clock=clock, **kwargs)
+
+
+@check("connectors", "the real client sends only calls in ALLOWED_CALLS, to its two hosts, refused before the transport")
+def _():
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    base = "https://api.powerbi.com/v1.0/myorg/admin/workspaces"
+    refused = {
+        "another path": ("modified", "GET", "https://api.powerbi.com/v1.0/myorg/admin/groups", None),
+        "another host": ("modified", "GET", "https://api.powerbi.example/v1.0/myorg/admin/workspaces/modified", None),
+        "http": ("modified", "GET", "http://api.powerbi.com/v1.0/myorg/admin/workspaces/modified", None),
+        "modifiedSince": ("modified", "GET", base + "/modified?modifiedSince=2026-12-01T00:00:00Z", None),
+        "an extra option": ("getInfo", "POST", base + "/getInfo?top=1", b'{"workspaces": []}'),
+        "a path in the scan ID": ("scanStatus", "GET", base + "/scanStatus/../../groups", None),
+        "101 workspaces": ("getInfo", "POST", base + "/getInfo",
+                           json.dumps({"workspaces": [fp._workspace_id(i) for i in range(101)]}).encode()),
+        "a call not on the list": ("groups", "GET", "https://api.powerbi.com/v1.0/myorg/groups", None),
+    }
+    for label, (name, method, url, body) in refused.items():
+        try:
+            api.check_request(name, method, url, body)
+            raise AssertionError(f"{label} was allowed")
+        except api.NotAllowedCall:
+            pass
+    fake = fp.FakeTransport()
+    with fp.network_blocked():
+        client = fp.connect(fake)
+        try:
+            client._send("groups")
+            raise AssertionError("a call not on the list reached the transport")
+        except api.NotAllowedCall:
+            pass
+    assert not fake.requests, "a refused call reached the transport"
+    _real_scan(fake)
+    hosts = {urllib_host(r.url) for r in fake.requests}
+    assert hosts <= set(api.ALLOWED_HOSTS), f"a request went to {hosts - set(api.ALLOWED_HOSTS)}"
+    assert set(fake.names()) <= set(api.ALLOWED_CALLS), "a request outside ALLOWED_CALLS was sent"
+    return (f"{len(refused)} requests outside the list refused before the transport; a full scan used only "
+            f"{', '.join(sorted(set(fake.names())))} on {', '.join(sorted(hosts))}")
+
+
+@check("connectors", "the real client has no write call: GET plus two POSTs, one sending function, no redirects")
+def _():
+    import powerbi_admin_api as api
+    methods = sorted((c.method, n) for n, c in api.ALLOWED_CALLS.items())
+    assert [m for m, _ in methods] == ["GET", "GET", "GET", "POST", "POST"], f"methods are {methods}"
+    assert {n for m, n in methods if m == "POST"} == {"token", "getInfo"}, "a POST other than sign-in and getInfo"
+    source = (SCRIPTS / "powerbi_admin_api.py").read_text(encoding="utf-8")
+    for word in ('"PUT"', '"PATCH"', '"DELETE"', "'PUT'", "'PATCH'", "'DELETE'"):
+        assert word not in source, f"powerbi_admin_api.py names {word}"
+    tree = ast.parse(source)
+    senders = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
+               for node in ast.walk(fn) if isinstance(node, ast.Attribute) and node.attr == "send"
+               and isinstance(node.value, ast.Attribute) and node.value.attr == "_transport"}
+    assert senders == {"_send"}, f"the transport is called from {sorted(senders)}, not only _send"
+    opens = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
+             for node in ast.walk(fn) if isinstance(node, ast.Attribute) and node.attr in ("open", "urlopen")
+             and "opener" in ast.unparse(node.value)}
+    assert opens == {"send"}, f"the opener is used outside UrllibTransport.send: {sorted(opens)}"
+    assert "urlopen(" not in source, "urllib.request.urlopen (which follows redirects) is used"
+    assert api._NoRedirects().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/") is None
+    return "token and getInfo are the only POSTs; no PUT, PATCH or DELETE; one sending function; redirects refused"
+
+
+@check("connectors", "offline mode and CI refuse the real client before .env is read or a connection is opened")
+def _():
+    import os
+    from unittest import mock
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    cases = []
+    for label, env in (("CI=true", {"CI": "true"}), ("TF_BUILD=True", {"TF_BUILD": "True"}),
+                       ("COUNTERSIGN_OFFLINE=1", {"COUNTERSIGN_OFFLINE": "1"})):
+        with mock.patch.dict(os.environ, env), fp.network_blocked(), \
+                mock.patch.object(api, "read_env_file", return_value=dict(fp.FAKE_ENV)) as reader:
+            try:
+                api.connect(_Project(PROJECT_ROOT))
+                raise AssertionError(f"with {label} the real client was built")
+            except api.Offline as e:
+                assert ".env was not read" in str(e), "the refusal doesn't say .env wasn't read"
+            reader.assert_not_called()
+            try:
+                api.UrllibTransport().send(api.Request("GET", api.build_url("modified"), {}, None, 5))
+                raise AssertionError(f"with {label} the real transport sent a request")
+            except api.Offline:
+                pass
+        cases.append(label)
+    return f"{', '.join(cases)}: refused before .env was opened, and the real transport refuses too"
+
+
+@check("connectors", "a missing or empty sign-in key stops before any call, naming the key and never a value")
+def _():
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    for key in api.ENV_KEYS:
+        for value in (None, "", "   "):
+            env = {k: v for k, v in fp.FAKE_ENV.items() if k != key}
+            if value is not None:
+                env[key] = value
+            fake = fp.FakeTransport()
+            try:
+                api.connect(None, transport=fake, env=env)
+                raise AssertionError(f"{key} {'missing' if value is None else 'empty'} was accepted")
+            except api.MissingKeys as e:
+                message = str(e)
+                assert key in message and "before any call" in message, f"the message for {key} is unclear"
+                assert not any(v in message for v in fp.FAKE_ENV.values()), "the message shows a value"
+            assert not fake.requests, f"a call was made with {key} missing"
+    return f"{', '.join(api.ENV_KEYS)}: missing, empty or blank each stop before any call; no value is ever shown"
+
+
+@check("connectors", "no secret or token appears in output, errors or the saved scan file")
+def _():
+    import io
+    import os
+    import contextlib
+    from unittest import mock
+    from countersign_core import scan_store
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_service
+    fp = _fake_powerbi()
+    project = _scan_project("real_no_secret")
+    text = project.settings.read_text(encoding="utf-8")
+    project.settings.write_text(text.replace("  service_scanner: fixture", "  service_scanner: powerbi_admin_api", 1),
+                                encoding="utf-8")
+    runs = {
+        "a scan with a 429, a 503 and a 401": fp.FakeTransport(script={"getInfo": ["error_429_retry_after", "error_503"],
+                                                                       "scanStatus": ["error_401"]}),
+        "a refused secret": fp.FakeTransport(script={"token": ["token_error_invalid_secret"]}),
+        "a 403": fp.FakeTransport(script={"getInfo": ["error_403"]}),
+    }
+    for label, fake in runs.items():
+        out, err = io.StringIO(), io.StringIO()
+        with fp.network_blocked(), mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            scan_service.main(["--live"], transport=fake, env=fp.FAKE_ENV, clock=__import__(
+                "countersign_core.service_scan", fromlist=["SimulatedClock"]).SimulatedClock())
+        for where, value in (("stdout", out.getvalue()), ("stderr", err.getvalue())):
+            assert fp.FAKE_SECRET not in value and fp.FAKE_TOKEN not in value, f"{label}: the {where} shows a secret"
+    files = [f for f in project.root.rglob("*") if f.is_file() and ".git" not in f.parts
+             and "fixtures" not in f.relative_to(project.root).parts]     # the recorded responses are input
+    leaked = [f.name for f in files if fp.FAKE_SECRET in f.read_text(encoding="utf-8", errors="replace")
+              or fp.FAKE_TOKEN in f.read_text(encoding="utf-8", errors="replace")]
+    assert not leaked, f"a secret or token was written to {leaked}"
+    saved = scan_store.runs(project)
+    assert len(saved) == 1, f"expected one saved scan (the 403 and the refused secret save nothing), found {len(saved)}"
+    return (f"{len(runs)} runs ({', '.join(runs)}) with a planted secret and token: neither in stdout, stderr or any "
+            f"of {len(files)} files written")
+
+
+@check("connectors", "the call budget keeps every call kind under Microsoft's hourly caps, with at most 16 scans at once")
+def _():
+    import powerbi_admin_api as api
+    from countersign_core import service_scan as scan
+    fp = _fake_powerbi()
+    assert api.HOURLY_CAPS == {"modified": 30, "getInfo": 500, "scanStatus": 10_000, "scanResult": 500}, \
+        "Microsoft's caps in powerbi_admin_api.py changed"
+    assert all(api.BUDGET[k] < cap for k, cap in api.HOURLY_CAPS.items()), "a budget isn't under Microsoft's cap"
+    fake = fp.FakeTransport(generated=2500, statuses=("scanStatus_running",) * 3 + ("scanStatus_succeeded",))
+    clock = scan.SimulatedClock()
+    with fp.network_blocked():
+        client = fp.connect(fake, clock=clock)
+        saved = scan.run_scan(client, {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS},
+                              clock=clock, in_flight=64)
+    assert saved["complete"] and saved["counts"]["workspaces"] == 2500, "the 2,500-workspace scan didn't finish"
+    peaks = {k: client.budget.most_in_any_hour(k) for k in api.HOURLY_CAPS}
+    over = [k for k, n in peaks.items() if n > api.BUDGET[k]]
+    assert not over, f"over budget: {over}"
+    assert fake.most_open <= scan.MAX_IN_FLIGHT, f"{fake.most_open} scans in flight (asked for 64)"
+    full = api.CallBudget(scan.SimulatedClock(), {k: [-10.0] * api.BUDGET[k] for k in api.HOURLY_CAPS})
+    assert all(full.wait_for(k) > 0 for k in api.HOURLY_CAPS), "a used-up budget still allowed a call"
+    return (f"2,500 workspaces: most in any hour " + ", ".join(f"{k} {n}" for k, n in peaks.items())
+            + f"; {fake.most_open} scans at once at most, even when 64 were asked for")
+
+
+@check("connectors", "any failed batch (throttled, server errors, timeout, expired result, Failed) makes the scan "
+                     "incomplete with its workspaces missing")
+def _():
+    from countersign_core import rules as r
+    from countersign_core import service_scan as scan
+    fp = _fake_powerbi()
+    cases = {
+        "throttled": fp.FakeTransport(script={"getInfo": ["error_429_retry_after"] * 5}),
+        "server_error": fp.FakeTransport(script={"getInfo": ["error_503"] * 4}),
+        "timeout": fp.FakeTransport(script={"scanStatus": ["timeout"] * 4}),
+        "result_expired": fp.FakeTransport(script={"scanResult": ["error_404_result"]}),
+        "failed_status": fp.FakeTransport(statuses=("scanStatus_failed",)),
+    }
+    rule = r.Rule("service.needs_scan", frozenset({Access.SERVICE_ADMIN_SCAN}), lambda _: [])
+    for kind, fake in cases.items():
+        saved = _real_scan(fake)
+        batch = saved["batches"][0]
+        assert saved["complete"] is False, f"{kind}: the scan counted as complete"
+        assert batch["kind"] == kind, f"{kind}: recorded as {batch.get('kind')}"
+        assert batch["workspace_ids"] and saved["missing_workspaces"] == len(batch["workspace_ids"]), \
+            f"{kind}: the missing workspaces aren't listed"
+        assert r.run(rule, scan.service_access(saved, "powerbi_admin_api")).status == NOT_CHECKED, \
+            f"{kind}: a rule on the incomplete scan wasn't 'not checked'"
+    mixed = _real_scan(fp.FakeTransport(generated=250, status_for_batch={2: ("scanStatus_failed",)}))
+    assert [b["status"] for b in mixed["batches"]] == [scan.SUCCEEDED, "failed", scan.SUCCEEDED], \
+        "the other batches didn't carry on"
+    return f"{', '.join(cases)}: each incomplete with its workspaces listed and rules not checked; other batches carry on"
+
+
+@check("connectors", "a 403, a second 401 or a refused sign-in stops the whole scan and saves nothing")
+def _():
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    cases = {"403 on modified": ({"modified": ["error_403"]}, api.AccessRefused, "Likely causes"),
+             "403 on getInfo": ({"getInfo": ["error_403"]}, api.AccessRefused, "Likely causes"),
+             "401 twice": ({"scanStatus": ["error_401", "error_401"]}, api.AccessRefused, "401 twice"),
+             "refused secret": ({"token": ["token_error_invalid_secret"]}, api.SignInFailed, "sign-in failed")}
+    for label, (script, kind, words) in cases.items():
+        fake = fp.FakeTransport(script=script)
+        try:
+            _real_scan(fake)
+            raise AssertionError(f"{label}: the scan went on")
+        except kind as e:
+            assert words in str(e), f"{label}: the message doesn't say {words!r}"
+            if kind is api.SignInFailed:
+                assert "Likely causes" not in str(e) and "modified" not in fake.names(), \
+                    "a refused sign-in reached Power BI or used the 403 message"
+    return f"{', '.join(cases)}: each stopped the scan (ScanStopped: nothing is saved) with its own message"
+
+
+@check("connectors", "a real tenant is reached only with every switch: the adapter, offline off, the keys and --live")
+def _():
+    import io
+    import os
+    import contextlib
+    from unittest import mock
+    from countersign_core import service_scan as scan
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_service
+    fp = _fake_powerbi()
+    project = _scan_project("real_switches")
+    text = project.settings.read_text(encoding="utf-8")
+    project.settings.write_text(text.replace("  service_scanner: fixture", "  service_scanner: powerbi_admin_api", 1),
+                                encoding="utf-8")
+    pipeline = (PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")
+    assert "scan_service.py --if-configured" in pipeline and "--live" not in pipeline, "the pipeline may scan a tenant"
+    outcomes = []
+    for args in ([], ["--dry-run"], ["--if-configured"]):
+        fake = fp.FakeTransport()
+        out = io.StringIO()
+        with fp.network_blocked(), mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = scan_service.main(args, transport=fake, env=fp.FAKE_ENV, clock=scan.SimulatedClock())
+        assert code == 0 and not fake.requests, f"{args or 'no flag'}: a call was made without --live"
+        outcomes.append(" ".join(args) or "no flag")
+    with fp.network_blocked(), mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}), \
+            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err := io.StringIO()):
+        code = scan_service.main(["--live"])            # the real transport: offline mode refuses
+    assert code == 1 and "Offline mode is on" in err.getvalue(), "--live in offline mode wasn't refused"
+    return (f"{', '.join(outcomes)}: no call; --live with offline mode on: refused; run_pipeline.ps1 never passes "
+            "--live")
+
+
+@check("ci", "CI never reaches Power BI or Microsoft sign-in")
+def _():
+    _, workflow = _workflow()
+    text = (PROJECT_ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
+    assert "POWERBI_" not in text, "the workflow names a POWERBI_ variable"
+    assert "secrets." not in text, "the workflow uses a secret"
+    steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
+    scans = [str(s.get("run", "")) for s in steps if "scan_service.py" in str(s.get("run", ""))]
+    assert scans and all("--if-configured" in s and "--live" not in s for s in scans), \
+        "the workflow's scan step must use --if-configured and never --live"
+    source = (SCRIPTS / "powerbi_admin_api.py").read_text(encoding="utf-8")
+    assert "os.environ" not in source and "getenv" not in source, "the client reads keys from the environment"
+    from countersign_core import runtime
+    assert runtime.CI_VARIABLES == ("CI", "TF_BUILD"), "what 'in CI' means changed"
+    return ("no POWERBI_ variable or secret in the workflow; its scan step uses --if-configured; the client reads its "
+            "keys from .env only and refuses in CI before reading it")
 
 
 # ---------------------------------------------------------------- generated reports

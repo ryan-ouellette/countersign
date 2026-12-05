@@ -1,19 +1,21 @@
-"""The Power BI Service scan (Connectors step C1a, R-073): read a tenant's metadata and work out what it holds.
+"""The Power BI Service scan (Connectors steps C1a and C1b, R-073): read a tenant's metadata and work out what it holds.
 
 Read only, and metadata only: workspaces, semantic models (tables, columns, measures, roles), reports,
 dashboards, dataflows, data sources and lineage. Never data rows, never a write, never capacity.
 
     Scanner              what an adapter provides: modified_workspaces, request_scan, scan_status, scan_result
     FixtureScanner       the made-up tenant in fixtures/powerbi_service/ (no network at all)
-    scanner_for(project) the scanner adapters.service_scanner names; None for "none"
-    run_scan(...)        list workspaces, scan them in batches of 100, wait for each, merge: one scan record
+    scanner_for(project) the fixture scanner, or None for "none" (scan_service.py builds the real client)
+    run_scan(...)        list workspaces, then keep up to scans_in_flight batches of 100 scanning, poll each
+                         every poll_seconds, read each result the moment it is Succeeded: one scan record
     work_out_parts(...)  which parts the scan has (present, partial or missing) and why (R-072)
     count(result)        every count shown anywhere, computed here by code (never by AI)
     classify(path)       restricted (people, RLS filters) or the organization's unclassified level (R-037)
     service_access(...)  the scan as a rules.AccessReport, so a rule that needs a missing part is not checked
 
-The real Microsoft client (powerbi_admin_api, step C1b) plugs in as another Scanner. Nothing here imports a
-network library, the AI gateway or the MCP server, and nothing from a scan is sent to AI in this step.
+The real Microsoft client is scripts/powerbi_admin_api.py (step C1b), another Scanner; it is the only module that
+reaches the network. Nothing here imports a network library, the AI gateway or the MCP server, and nothing from a
+scan is sent to AI.
 """
 
 from __future__ import annotations
@@ -30,13 +32,19 @@ from .project import Project
 from .rules import Access, AccessReport
 from .settings import load_setting
 
-ADAPTERS = ("none", "fixture")           # built in C1a; powerbi_admin_api comes in C1b
+ADAPTERS = ("none", "fixture", "powerbi_admin_api")
 FIXTURE_DIR = Path("fixtures") / "powerbi_service" / "contoso"
 
 BATCH_SIZE = 100                         # Microsoft: 1 to 100 workspace IDs per getInfo call
-DEADLINE_SECONDS = 15 * 60               # how long one batch may take before it counts as failed
-POLL_FIRST, POLL_MAX = 5.0, 30.0         # seconds between scan status calls: 5, 10, 20, 30, 30, ...
-SUCCEEDED = "Succeeded"                  # the only status that means done; anything else is not finished
+# Defaults; scan_service.py passes the organization's service_scan.poll_seconds, batch_minutes, scans_in_flight.
+DEADLINE_SECONDS = 30 * 60               # how long one batch may take before it counts as failed
+POLL_SECONDS = 30.0                      # seconds between scan status calls (Microsoft: 30 to 60)
+MAX_IN_FLIGHT = 16                       # Microsoft: at most 16 scans at once
+SUCCEEDED = "Succeeded"                  # the only status that means done
+FAILED = "Failed"                        # Microsoft says the scan failed: that batch fails at once (owner, C1b).
+                                         # Any other status is not finished: polled to the time limit
+POSSIBLE_CAUSES = ("Microsoft lists: never refreshed or republished, DirectQuery not used yet, over 1 GB in a "
+                   "shared workspace")
 
 # The organization's options (service_scan in organization.yml) and the query option each becomes.
 OPTIONS = ("lineage", "datasource_details", "dataset_schema", "dataset_expressions", "artifact_users")
@@ -71,7 +79,12 @@ ITEM_LISTS = ("datasets", "reports", "dashboards", "dataflows", "datamarts")
 
 
 class ScanError(Exception):
-    """One batch could not be scanned. The run goes on and is saved as incomplete."""
+    """One batch could not be scanned. The run goes on and is saved as incomplete. kind says what happened
+    (throttled, server_error, timeout, result_expired, budget, refused, failed_status), tries how often it was tried."""
+
+    def __init__(self, message: str, kind: str = "refused", tries: int = 1):
+        super().__init__(message)
+        self.kind, self.tries = kind, tries
 
 
 class ScanStopped(Exception):
@@ -109,6 +122,13 @@ class FixtureScanner:
         self.statuses = list(statuses)
         self.jobs: dict[str, dict] = {}
         self.calls: list[tuple[str, Any]] = []
+
+    def call_record(self) -> dict:
+        """How many calls of each kind this run made (the fixture answers them itself; no network)."""
+        counts: dict[str, int] = {}
+        for name, _ in self.calls:
+            counts[name] = counts.get(name, 0) + 1
+        return {"counts": counts}
 
     def _workspace(self, workspace_id: str) -> dict | None:
         return next((w for w in self.tenant["workspaces"] if w["id"] == workspace_id), None)
@@ -190,7 +210,9 @@ def scanner_for(project: Project, adapter: str | None = None) -> FixtureScanner 
         return None
     if adapter == "fixture":
         return FixtureScanner(project.root / FIXTURE_DIR)
-    raise ValueError(f"adapters.service_scanner: {adapter} isn't built yet")    # settings already refuse it
+    # The real client lives outside the core (it is the one module allowed on the network): scan_service.py builds
+    # it with powerbi_admin_api.connect(), only with --live.
+    raise ValueError(f"adapters.service_scanner: {adapter} is built by scan_service.py (powerbi_admin_api.connect)")
 
 
 # ---------------------------------------------------------------- running a scan
@@ -212,7 +234,7 @@ class Clock:
 
 class SimulatedClock(Clock):
     """Time that moves only when someone waits: the fixture's polling takes no real time, and tests use it to
-    run a 15-minute deadline in an instant."""
+    run a 30-minute deadline in an instant."""
 
     def __init__(self) -> None:
         self.elapsed = 0.0
@@ -228,20 +250,6 @@ def batches(ids: list[str], size: int = BATCH_SIZE) -> list[list[str]]:
     return [ids[i:i + size] for i in range(0, len(ids), size)]
 
 
-def _wait(scanner, scan_id: str, clock: Clock, deadline_seconds: float) -> str | None:
-    """Poll until Succeeded. Any other status is not finished. Returns None when done, else the last status seen
-    when the time ran out."""
-    started, interval, status = clock.now(), POLL_FIRST, None
-    while True:
-        status = scanner.scan_status(scan_id)
-        if status == SUCCEEDED:
-            return None
-        if clock.now() - started + interval > deadline_seconds:
-            return status
-        clock.sleep(interval)
-        interval = min(interval * 2, POLL_MAX)
-
-
 def _merge(into: dict, result: dict) -> None:
     into["workspaces"].extend(result.get("workspaces") or [])
     for key in ("datasourceInstances", "misconfiguredDatasourceInstances"):
@@ -253,33 +261,81 @@ def _merge(into: dict, result: dict) -> None:
 
 
 def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clock: Clock | None = None,
-             deadline_seconds: float = DEADLINE_SECONDS, unclassified_as: str = "confidential",
-             started: dt.datetime | None = None) -> dict:
-    """One full scan: every workspace (after the filters), in batches. A failed or unfinished batch is recorded
-    and makes the scan incomplete; it never looks like success. ScanStopped (sign-in refused) propagates."""
+             deadline_seconds: float = DEADLINE_SECONDS, poll_seconds: float = POLL_SECONDS,
+             in_flight: int = MAX_IN_FLIGHT, unclassified_as: str = "confidential",
+             started: dt.datetime | None = None, notify: Callable[[str], None] | None = None) -> dict:
+    """One full scan: every workspace (after the filters), in batches of up to 100.
+
+    One thread keeps up to `in_flight` batches scanning (Microsoft: 16 at most; wait for a scan to finish before
+    starting another), polls each every `poll_seconds`, and reads each result the moment its status is Succeeded
+    (results are kept for 24 hours only). An exact Failed fails that batch at once; any other status that isn't
+    Succeeded is polled until `deadline_seconds`, then the batch fails. A failed batch is recorded with its
+    workspaces and makes the scan incomplete; the other batches carry on, and nothing unfinished ever looks like
+    success. ScanStopped (sign-in refused, 403) propagates: nothing is saved."""
     clock = clock or (SimulatedClock() if scanner.stand_in else Clock())   # a stand-in never really waits
+    say = notify or (lambda _message: None)
     started = started or utc_now()
+    in_flight = max(1, min(int(in_flight), MAX_IN_FLIGHT))
     ids = scanner.modified_workspaces(filters["exclude_personal_workspaces"], filters["exclude_inactive_workspaces"])
-    merged: dict = {"workspaces": []}
-    records = []
-    for batch in batches(ids):
-        record: dict = {"workspaces": len(batch), "status": "failed"}
+    groups = batches(ids)
+    records: list[dict] = [{"batch": i + 1, "workspaces": len(g), "status": "failed"} for i, g in enumerate(groups)]
+    results: dict[int, dict] = {}
+    pending = list(range(len(groups)))
+    running: dict[int, list] = {}            # batch index -> [scan_id, started (clock), next poll (clock)]
+    if groups:
+        say(f"Listed {len(ids)} workspaces. {len(groups)} batch{'' if len(groups) == 1 else 'es'}, "
+            f"up to {in_flight} at a time.")
+
+    def fail(i: int, reason: str, kind: str, tries: int = 1) -> None:
+        records[i].update({"status": "failed", "kind": kind, "reason": reason, "workspace_ids": list(groups[i])})
+        if tries > 1:
+            records[i]["tries"] = tries
+        running.pop(i, None)
+        say(f"Batch {i + 1} of {len(groups)} failed: {reason}")
+
+    while pending or running:
+        while pending and len(running) < in_flight:
+            i = pending.pop(0)
+            try:
+                scan_id = scanner.request_scan(groups[i], options)
+            except ScanError as e:
+                fail(i, str(e), e.kind, e.tries)
+                continue
+            now = clock.now()
+            running[i] = [scan_id, now, now + poll_seconds]
+        if not running:
+            continue
+        i = min(running, key=lambda k: (running[k][2], k))
+        scan_id, begun, due = running[i]
+        if due > clock.now():
+            clock.sleep(due - clock.now())
         try:
-            scan_id = scanner.request_scan(batch, options)
-            unfinished = _wait(scanner, scan_id, clock, deadline_seconds)
-            if unfinished is not None:
-                record["reason"] = (f"scan status was still {unfinished!r} after {int(deadline_seconds)} seconds; "
-                                    f"only {SUCCEEDED} counts as finished")
+            status = scanner.scan_status(scan_id)
+            if status == SUCCEEDED:
+                results[i] = scanner.scan_result(scan_id)          # straight away: results expire after 24 hours
+                records[i]["status"] = SUCCEEDED
+                running.pop(i)
+            elif status == FAILED:
+                code = getattr(scanner, "scan_error", lambda _id: None)(scan_id)
+                fail(i, f"Power BI reported the scan {FAILED}" + (f" (error code {code})" if code else ""),
+                     "failed_status")
+            elif clock.now() - begun + poll_seconds > deadline_seconds:
+                fail(i, f"scan status was still {status!r} after {int(deadline_seconds)} seconds; only {SUCCEEDED} "
+                        "counts as finished", "not_finished")
             else:
-                _merge(merged, scanner.scan_result(scan_id))
-                record["status"] = SUCCEEDED
+                running[i][2] = clock.now() + poll_seconds
         except ScanError as e:
-            record["reason"] = str(e)
-        if record["status"] != SUCCEEDED:
-            record["workspace_ids"] = list(batch)
-        records.append(record)
+            fail(i, str(e), e.kind, e.tries)
+
+    merged: dict = {"workspaces": []}
+    for i in sorted(results):                 # batch order, so the same tenant always gives the same record
+        _merge(merged, results[i])
+    for r in records:
+        if r["status"] == SUCCEEDED:
+            r.pop("kind", None)
     complete = all(r["status"] == SUCCEEDED for r in records)
     parts = work_out_parts(merged, options, records)
+    record_calls = getattr(scanner, "call_record", None)
     return {
         "scan_format": 1,
         "adapter": scanner.name,
@@ -288,6 +344,8 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
         "finished_at": iso(utc_now()),
         "options": {**{k: bool(options[k]) for k in OPTIONS}, **{k: bool(filters[k]) for k in WORKSPACE_FILTERS}},
         "complete": complete,
+        "missing_workspaces": sum(r["workspaces"] for r in records if r["status"] != SUCCEEDED),
+        "calls": record_calls() if record_calls else {},
         "batches": records,
         "parts": parts,
         "counts": count(merged),
@@ -308,6 +366,22 @@ def _names(items: list[dict], limit: int = 5) -> str:
     names = [str(i.get("name") or i.get("id") or "?") for i in items]
     more = f" and {len(names) - limit} more" if len(names) > limit else ""
     return ", ".join(names[:limit]) + more
+
+
+MAX_LISTED_MODELS = 50
+
+
+def _schema_causes(errors: list[dict], silent: list[dict]) -> list[dict]:
+    """Why each semantic model came back without tables: Microsoft's own words where it gives a
+    schemaRetrievalError, otherwise "unknown" with the causes Microsoft documents. Capped at 50 models."""
+    out = [{"id": d.get("id"), "name": d.get("name"),
+            "cause": f"Microsoft says: schemaRetrievalError {str(d.get('schemaRetrievalError'))[:300]!r}"}
+           for d in errors]
+    out += [{"id": d.get("id"), "name": d.get("name"), "cause": f"{UNKNOWN_CAUSE}. {POSSIBLE_CAUSES}"} for d in silent]
+    if len(out) > MAX_LISTED_MODELS:
+        more = len(out) - MAX_LISTED_MODELS
+        out = out[:MAX_LISTED_MODELS] + [{"id": None, "name": None, "cause": f"and {more} more"}]
+    return out
 
 
 def _not_requested(option: str) -> dict:
@@ -350,10 +424,12 @@ def work_out_parts(result: dict, options: dict[str, bool], records: list[dict]) 
         stale = [d for d in with_tables if d.get("schemaMayNotBeUpToDate")]
         silent = [d for d in datasets if "tables" not in d and not d.get("schemaRetrievalError")]
         schema_ok = [d for d in with_tables if not d.get("schemaMayNotBeUpToDate")]
+        causes = _schema_causes(errors, silent)
         if datasets and not with_tables:
             why = f"requested, but none of {len(datasets)} semantic models came back with tables"
             parts["dataset_schema"] = {"status": MISSING, "reason": f"{why}; {UNKNOWN_CAUSE}" if silent else
-                                       f"{why}: each reported a schema retrieval error ({_names(errors)})"}
+                                       f"{why}: each reported a schema retrieval error ({_names(errors)})",
+                                       "models": causes}
         elif errors or stale or silent:
             reasons = []
             if errors:
@@ -364,6 +440,8 @@ def work_out_parts(result: dict, options: dict[str, bool], records: list[dict]) 
                 reasons.append(f"no tables, {UNKNOWN_CAUSE}: {_names(silent)}")
             parts["dataset_schema"] = {"status": PARTIAL, "reason": f"{len(datasets) - len(schema_ok)} of "
                                        f"{len(datasets)} semantic models: " + "; ".join(reasons)}
+            if causes:
+                parts["dataset_schema"]["models"] = causes
         else:
             parts["dataset_schema"] = {"status": PRESENT}
 

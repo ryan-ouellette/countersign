@@ -10,6 +10,7 @@ of a real tenant. The first live scan (Connectors step C2) checks it against rea
 | `modified.json` | `GET admin/workspaces/modified`: every workspace ID, including a personal and a deleted one |
 | `scan_result.json` | the whole tenant as `GET admin/workspaces/scanResult` would return it with every option on |
 | `tenant_settings.json` | which admin API tenant settings this tenant has on |
+| `api/responses.json` | recorded responses for the real client's tests (Connectors C1b): sign-in, getInfo, each scan status, and the errors (401, 403, 429 with and without Retry-After, 503, an expired result, a refused secret). Fake tokens, made-up request IDs; used only by `tests/fake_powerbi.py` with the network blocked |
 
 It carries things later rules must catch: an individual (not a group) as an RLS role member, a role with no
 members or filter, a hard-coded address in an RLS filter, an ID column summarized as Sum, a semantic model whose

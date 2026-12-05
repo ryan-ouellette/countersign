@@ -1,0 +1,121 @@
+# Set up a Power BI trial tenant for the Service scan
+
+A checklist for connecting Countersign's read-only Power BI Service scan (`adapters.service_scanner:
+powerbi_admin_api`) to a trial tenant. Follow it on the day the trial starts. Names here are examples; use your own.
+Microsoft's pages were checked on 2026-12-04; if a screen looks different, the linked page is the authority.
+
+Countersign only reads metadata through Microsoft's admin scanner APIs. It never reads data rows, never writes to
+Power BI, needs no capacity and no workspace role, and sends nothing from a scan to AI.
+
+## 1. Before you start
+
+- A trial tenant that isn't tied to any employer, and a Fabric administrator role in it (the trial's first user
+  has it).
+- Metadata scanning "requires no special license". Creating shared workspaces and publishing test models needs
+  Power BI Pro (or a Pro trial).
+
+## 2. Register an app
+
+Entra ID → App registrations → New registration: single tenant, no redirect URI, for example `countersign-scanner`.
+Note the **Directory (tenant) ID** and the **Application (client) ID**.
+[Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+
+## 3. Add a client secret with a short expiry
+
+The app → Certificates & secrets → New client secret. **Expiry: 30 days**, created the day the trial starts. Copy the
+secret **value** (not its ID) once, straight into `.env` (step 6). Never paste it anywhere else.
+
+## 4. Confirm the app has no Power BI permissions
+
+Entra ID → Enterprise applications → the app → Permissions must list **no admin-consent-required permissions**, and
+API permissions must not include `Tenant.Read.All` or `Tenant.ReadWrite.All`. With a service principal those make the
+scanner calls fail. Don't add any Power BI permission.
+
+## 5. Create a security group and add the app
+
+Entra ID → Groups → New group: type **Security**, for example `countersign-scanners`. Add the app as its only member.
+
+## 6. Put the three values in `.env`
+
+On the machine that runs the scan, in the project's `.env` (git-ignored, never committed):
+
+```
+POWERBI_TENANT_ID=<Directory (tenant) ID>
+POWERBI_CLIENT_ID=<Application (client) ID>
+POWERBI_CLIENT_SECRET=<the secret value>
+```
+
+Countersign reads these three keys from `.env` only, never from environment variables, and never prints them. If
+one is missing or empty, the scan stops before any call and names the key.
+
+## 7. Turn on the tenant settings
+
+Fabric admin portal → Govern → Configurations → Tenant settings → **Admin API settings** (needs a Fabric
+administrator):
+
+- **Service principals can access read-only admin APIs**: Enabled → Specific security groups → `countersign-scanners`
+  → Apply.
+- **Enhance admin APIs responses with detailed metadata**: Enabled (tables, columns, measures).
+- **Enhance admin APIs responses with DAX and mashup expressions**: Enabled (needs the previous one).
+- Leave **Service principals can access admin APIs used for updates** off. Countersign never writes.
+
+Settings can take a while to apply. Microsoft doesn't give a time.
+
+- [Enable service principal authentication for admin APIs](https://learn.microsoft.com/en-us/fabric/admin/enable-service-principal-admin-apis)
+- [Set up metadata scanning](https://learn.microsoft.com/en-us/fabric/admin/metadata-scanning-setup)
+
+## 8. Give the models something to return
+
+Refresh or republish each test semantic model once, and open a report on any DirectQuery model. Otherwise they come
+back without tables. Real-time datasets, models with object-level security, Analysis Services live connections and
+Excel full-fidelity datasets aren't supported and come back with a `schemaRetrievalError`; Countersign records
+Microsoft's reason. [Run metadata scanning](https://learn.microsoft.com/en-us/fabric/governance/metadata-scanning-run)
+
+## 9. Turn it on and run it
+
+1. In `governance/organization.yml` set `adapters.service_scanner: powerbi_admin_api`.
+2. Make sure offline mode is off in your shell (`COUNTERSIGN_OFFLINE` unset). CI always stays offline.
+3. Dry run: shows every call it would make, and which keys are set, without calling anything:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --dry-run
+   ```
+
+4. First real run. `--live` is needed on every real run:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --live
+   ```
+
+What you might see:
+
+- **"sign-in failed"** with an `AADSTS` code: the tenant ID, client ID or secret in `.env` is wrong, or the secret
+  expired (steps 2, 3 and 6).
+- **403** with "Likely causes": the tenant setting is off or not applied yet, the app isn't in the group, or the app
+  has admin-consent permissions (steps 4, 5 and 7). Wait for the settings to apply and run again. If it persists
+  after all three are checked, the embedding setting "Allow service principals to use Power BI APIs" is the last
+  thing to try; the scanner pages don't ask for it.
+- **INCOMPLETE**: some batches didn't finish (throttling, Power BI errors, a scan that never succeeded). The missing
+  workspaces are listed, and every Service rule on that scan shows "not checked". Run again later.
+
+The pipeline (`run_pipeline.ps1`) never scans a real tenant: with this adapter it says scans run only by hand.
+
+## 10. When the trial ends
+
+Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter
+back to `fixture` or `none`, and delete the saved scans in `scans/service/`.
+
+## Later: stronger than a secret
+
+Microsoft recommends a **federated credential** for the service principal; a **certificate** is the other option.
+Neither puts a reusable secret in a file. They need a signed sign-in request, which comes with MSAL as its own
+approved change. The enterprise edition keeps credentials in Key Vault (N-005).
+
+## Microsoft's API pages
+
+- [GetModifiedWorkspaces](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/workspace-info-get-modified-workspaces)
+- [PostWorkspaceInfo](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/workspace-info-post-workspace-info)
+- [GetScanStatus](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/workspace-info-get-scan-status)
+- [GetScanResult](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/workspace-info-get-scan-result)
+- [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)
+- [Power BI REST API overview](https://learn.microsoft.com/en-us/rest/api/power-bi/) (throttling: 429 with Retry-After)

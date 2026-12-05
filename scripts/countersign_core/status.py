@@ -157,6 +157,7 @@ class ServiceScanSection:
     counts_line: str = ""
     people: int = 0
     parts: list[str] = field(default_factory=list)   # "Missing parts: ..." and "Partial parts: ..."
+    missing_workspaces: int = 0           # workspaces an incomplete scan didn't cover
 
     @property
     def headline(self) -> str:
@@ -164,8 +165,10 @@ class ServiceScanSection:
             return "No Power BI Service scan is configured (adapters.service_scanner is none): every Service rule shows not checked"
         if self.run_id is None:
             return f"Adapter {self.adapter}: no saved scan yet. Run python scripts/scan_service.py"
-        state = "complete" if self.complete else "incomplete (later rules get no Service access from it)"
-        kind = ", stand-in: the made-up fixture tenant" if self.stand_in else ""
+        state = "complete" if self.complete else (
+            f"incomplete ({self.missing_workspaces} workspaces missing; later rules get no Service access from it)")
+        kind = (", stand-in: the made-up fixture tenant" if self.stand_in
+                else ", real tenant (read only)" if self.adapter == "powerbi_admin_api" else "")
         return f"Adapter {self.adapter}: latest scan {self.run_id}, {self.finished_at}, {state}{kind}"
 
 
@@ -275,6 +278,7 @@ def _service_scan(project: Project) -> ServiceScanSection:
     section.counts_line = scan.counts_line(saved["counts"])
     section.people = int(saved["counts"].get("people", 0))
     section.parts = scan.parts_lines(saved.get("parts") or {})
+    section.missing_workspaces = int(saved.get("missing_workspaces") or 0)
     return section
 
 

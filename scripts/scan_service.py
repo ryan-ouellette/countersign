@@ -1,30 +1,38 @@
-"""Scan the Power BI Service, read only (Connectors step C1a, R-073), and save the result in scans/service/.
+"""Scan the Power BI Service, read only (Connectors steps C1a and C1b, R-073), and save the result in scans/service/.
 
 The adapter comes only from governance/organization.yml (adapters.service_scanner); no option or environment
-variable changes it. Built today: none (no scan) and fixture (a made-up tenant in fixtures/powerbi_service/,
-no network). Microsoft's admin scanner APIs (powerbi_admin_api) come in step C1b.
+variable changes it. Built: none (no scan), fixture (a made-up tenant in fixtures/powerbi_service/, no network) and
+powerbi_admin_api (Microsoft's admin scanner APIs, through scripts/powerbi_admin_api.py).
+
+A real tenant is reached only when all of these are true: the adapter is powerbi_admin_api, offline mode is off
+(never in CI), the three POWERBI_ keys are in .env, and you run this yourself with --live. Without --live the real
+adapter only does a dry run. The pipeline (--if-configured) never scans a real tenant.
 
 The scan never reads data rows and never writes to Power BI. People's names and emails in it are classified
 restricted, and nothing from it is sent to AI. Every count printed comes from the saved scan.
 
 Usage (from the project root):
     python scripts/scan_service.py                   scan with the adapter in organization.yml
-    python scripts/scan_service.py --dry-run         say what it would ask for; read and save nothing
+    python scripts/scan_service.py --live            the real adapter: scan the tenant (needed on every real run)
+    python scripts/scan_service.py --dry-run         say what it would call; call, read and save nothing
     python scripts/scan_service.py --no-users        turn an option off for this run (also --no-lineage,
                                                      --no-datasource-details, --no-schema, --no-expressions)
     python scripts/scan_service.py --list            saved runs, newest first
     python scripts/scan_service.py --show RUN_ID     one saved run's summary
-    python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0
+    python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
+                                                     the real adapter, say it runs only by hand and exit 0
 
-Exit code 1 when the settings are invalid, no scan is configured (without --if-configured), or the scan is
-incomplete.
+Exit code 1 when the settings are invalid, no scan is configured (without --if-configured), the scan stopped, or
+the scan is incomplete.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import sys
 from pathlib import Path
+from typing import Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from countersign_core import scan_store  # noqa: E402
@@ -34,7 +42,9 @@ from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 
 TURN_OFF = {"no_lineage": "lineage", "no_datasource_details": "datasource_details", "no_schema": "dataset_schema",
             "no_expressions": "dataset_expressions", "no_users": "artifact_users"}
-ADAPTER_LABEL = {"fixture": "fixture (a made-up tenant, no network)"}
+ADAPTER_LABEL = {"fixture": "fixture (a made-up tenant, no network)",
+                 "powerbi_admin_api": "powerbi_admin_api (real tenant, read only)"}
+REAL = "powerbi_admin_api"
 
 
 def summary(saved: dict, project: Project) -> list[str]:
@@ -44,25 +54,50 @@ def summary(saved: dict, project: Project) -> list[str]:
              f" ({saved['started_at']} to {saved['finished_at']})"]
     if saved.get("stand_in"):
         lines.append("Stand-in: the made-up fixture tenant, not a real Power BI tenant")
+    missing = int(saved.get("missing_workspaces") or 0)
+    if missing:
+        lines.append(f"Missing: {missing} workspace{'' if missing == 1 else 's'} weren't scanned, so every Service "
+                     "rule on this scan shows \"not checked\"")
     lines.append(f"Scanned {scan.counts_line(saved['counts'])}")
     lines.append(f"People found: {saved['counts']['people']}, classified restricted (never sent to AI)")
     lines += scan.parts_lines(saved.get("parts") or {})
     for b in batches:
         if b.get("status") != scan.SUCCEEDED:
-            lines.append(f"Failed batch of {b['workspaces']} workspaces: {b.get('reason', 'no reason recorded')}")
+            label = f"batch {b['batch']}" if b.get("batch") else "batch"
+            lines.append(f"Failed {label} of {b['workspaces']} workspaces: {b.get('reason', 'no reason recorded')}")
+    counts = (saved.get("calls") or {}).get("counts") or {}
+    if counts and saved.get("adapter") == REAL:
+        lines.append("Calls this run: " + ", ".join(f"{k} {v}" for k, v in counts.items())
+                     + " (all inside Microsoft's hourly limits)")
     return lines
 
 
-def main() -> int:
+def _recent_saved(project: Project) -> list[dict]:
+    """Saved real-tenant scans, newest first, for the call budget (only their call times are read)."""
+    found = []
+    for run_id in scan_store.runs(project)[:20]:
+        if f"-{REAL}-" in run_id:
+            try:
+                found.append(scan_store.load(project, run_id))
+            except scan_store.ScanStoreError:
+                continue
+    return found
+
+
+def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str] | None = None,
+         clock: scan.Clock | None = None) -> int:
+    """transport, env and clock exist for tests only (a fake transport, fake keys, a simulated clock); the
+    command line can't set them."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dry-run", action="store_true", help="say what would be asked for; read and save nothing")
+    parser.add_argument("--dry-run", action="store_true", help="say what would be called; call, read and save nothing")
+    parser.add_argument("--live", action="store_true", help="with powerbi_admin_api: really scan the tenant")
     for flag, option in TURN_OFF.items():
         parser.add_argument(f"--{flag.replace('_', '-')}", action="store_true", help=f"don't ask for {option} this run")
     parser.add_argument("--list", action="store_true", help="list saved runs, newest first")
     parser.add_argument("--show", metavar="RUN_ID", help="show one saved run")
     parser.add_argument("--if-configured", action="store_true",
-                        help="with adapters.service_scanner none, say so and exit 0 (for run_pipeline.ps1)")
-    args = parser.parse_args()
+                        help="for run_pipeline.ps1: never scans a real tenant; with none, exit 0")
+    args = parser.parse_args(argv)
     project = Project()
 
     if args.list or args.show:
@@ -103,7 +138,22 @@ def main() -> int:
         if getattr(args, flag):
             options[option] = False                  # a run can turn an option off, never on
     filters = {f: bool(block[f]) for f in scan.WORKSPACE_FILTERS}
+    timing = {"poll_seconds": int(block["poll_seconds"]), "batch_minutes": int(block["batch_minutes"]),
+              "in_flight": int(block["scans_in_flight"])}
     label = ADAPTER_LABEL.get(adapter, adapter)
+
+    if adapter == REAL and args.if_configured:
+        print(f"Adapter {label}: real tenant scans run only by hand: python scripts/scan_service.py --live. "
+              "The pipeline never reaches a tenant.")
+        return 0
+
+    if adapter == REAL and (args.dry_run or not args.live):
+        import powerbi_admin_api as api            # imported only for the real adapter; no call in a dry run
+        for line in api.dry_run_lines(project, options, filters, **timing):
+            print(line)
+        if not args.dry_run:
+            print("Nothing was scanned: a real tenant is scanned only with --live.")
+        return 0
 
     if args.dry_run:
         on = [scan.API_OPTIONS[o] for o in scan.OPTIONS if options[o]]
@@ -112,29 +162,50 @@ def main() -> int:
         print("It would ask, in order (the fixture answers these itself; no network):")
         print(f"  list workspaces          excludePersonalWorkspaces={str(filters['exclude_personal_workspaces']).lower()}, "
               f"excludeInActiveWorkspaces={str(filters['exclude_inactive_workspaces']).lower()}")
-        print(f"  start a scan             once per {scan.BATCH_SIZE} workspaces; on: {', '.join(on) or 'none'}; "
-              f"off: {', '.join(off) or 'none'}")
-        print(f"  scan status              until {scan.SUCCEEDED}, at most {scan.DEADLINE_SECONDS // 60} minutes per batch")
-        print("  scan result              once per batch")
+        print(f"  start a scan             once per {scan.BATCH_SIZE} workspaces, up to {timing['in_flight']} at a time; "
+              f"on: {', '.join(on) or 'none'}; off: {', '.join(off) or 'none'}")
+        print(f"  scan status              every {timing['poll_seconds']} seconds until {scan.SUCCEEDED}, at most "
+              f"{timing['batch_minutes']} minutes per batch")
+        print("  scan result              once per batch, right after Succeeded")
         print(f"It would save to {project.rel(scan_store.scans_dir(project))}/ (git-ignored) and keep the newest "
               f"{block['keep_runs']} runs. Nothing is sent to AI.")
         return 0
 
-    scanner = scan.scanner_for(project, adapter)
+    secrets: list[str] = []
     print(f"Power BI Service scan, adapter {label}")
+    if adapter == REAL:
+        import powerbi_admin_api as api
+        real_clock = clock or scan.Clock()
+        prior = api.prior_calls_from(_recent_saved(project), dt.datetime.now(dt.timezone.utc), real_clock.now())
+        try:
+            scanner = api.connect(project, transport=transport, env=env, clock=real_clock, notify=print,
+                                  prior_calls=prior, max_budget_wait=timing["batch_minutes"] * 60)
+        except scan.ScanStopped as e:
+            print(f"Power BI Service scan stopped: {api.scrub(str(e))}", file=sys.stderr)
+            return 1
+        secrets_of = scanner.secrets
+        scrub = api.scrub
+    else:
+        scanner = scan.scanner_for(project, adapter)
+        real_clock = clock
+        secrets_of = lambda: []  # noqa: E731
+        scrub = lambda text, _secrets=(): text  # noqa: E731
     try:
-        result = scan.run_scan(scanner, options, filters, unclassified_as=unclassified_as)
+        result = scan.run_scan(scanner, options, filters, unclassified_as=unclassified_as, clock=real_clock,
+                               deadline_seconds=timing["batch_minutes"] * 60, poll_seconds=timing["poll_seconds"],
+                               in_flight=timing["in_flight"], notify=lambda m: print(scrub(m, secrets_of())))
     except scan.ScanStopped as e:
-        print(f"Power BI Service scan stopped: {e}\nNothing was saved.", file=sys.stderr)
+        print(f"Power BI Service scan stopped: {scrub(str(e), secrets_of())}\nNothing was saved.", file=sys.stderr)
         return 1
+    secrets = secrets_of()
     try:
-        path = scan_store.save(project, result)
+        path = scan_store.save(project, result, secrets=secrets)
     except scan_store.ScanStoreError as e:
         print(f"Power BI Service scan finished but was not saved: {e}", file=sys.stderr)
         return 1
     saved = scan_store.load(project, result["run_id"])           # every count printed comes from the saved file
     for line in summary(saved, project):
-        print(line)
+        print(scrub(line, secrets))
     removed = scan_store.prune(project, block["keep_runs"])
     print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI."
           + (f" Removed {len(removed)} older run{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."

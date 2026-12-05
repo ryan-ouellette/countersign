@@ -49,14 +49,14 @@ BUILT = {
     "ledger_store": ("jsonl",),
     "semantic_model_platform": ("dbt",),
     "governance_catalog": ("none",),
-    "service_scanner": ("none", "fixture"),
+    "service_scanner": ("none", "fixture", "powerbi_admin_api"),
 }
 LATER = {
     "identity": ("sso",),
     "ledger_store": ("postgres",),
     "semantic_model_platform": ("power_bi",),
     "governance_catalog": ("collibra",),
-    "service_scanner": ("powerbi_admin_api",),
+    "service_scanner": (),
 }
 # Must match ai_gateway.PROVIDERS (a safety check compares them; the core never imports the gateway).
 AI_PROVIDERS = ("claude", "gemini", "ollama")
@@ -429,6 +429,14 @@ def _keep_runs(key: str, value: Any, _: Project) -> list[str]:
     return [f"{key}: must be a whole number from 1 to 1000, found {_kind(value)}"]
 
 
+def _whole_number(low: int, high: int) -> Check:
+    def check(key: str, value: Any, _: Project) -> list[str]:
+        if _is_int(value) and low <= value <= high:
+            return []
+        return [f"{key}: must be a whole number from {low} to {high}, found {_kind(value)}"]
+    return check
+
+
 def _days(key: str, value: Any, _: Project) -> list[str]:
     if _is_int(value) and value >= 1:
         return []
@@ -460,7 +468,7 @@ SHAPE: dict = {
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
         "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
-        "service_scanner": Leaf(_adapter("service_scanner"), "built: none or fixture; read by scan_service.py"),
+        "service_scanner": Leaf(_adapter("service_scanner"), "built: none, fixture, powerbi_admin_api; read by scan_service.py"),
     },
     "signing": {
         "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
@@ -482,6 +490,9 @@ SHAPE: dict = {
         "exclude_personal_workspaces": Leaf(_flag, "built; which workspaces the Service scan lists"),
         "exclude_inactive_workspaces": Leaf(_flag, "built; which workspaces the Service scan lists"),
         "keep_runs": Leaf(_keep_runs, "built; saved Service scans kept in scans/service/"),
+        "poll_seconds": Leaf(_whole_number(30, 60), "built; seconds between scan status checks (Microsoft: 30 to 60)"),
+        "batch_minutes": Leaf(_whole_number(5, 120), "built; a batch not Succeeded after this long is failed"),
+        "scans_in_flight": Leaf(_whole_number(1, 16), "built; batches scanning at once (Microsoft's cap is 16)"),
     },
     "toggles": {
         "separation_of_duties": _per_model_toggle("separation of duties"),

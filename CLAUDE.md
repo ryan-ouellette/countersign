@@ -15,8 +15,9 @@ only signed metadata counts. This repo is the reference implementation on public
   no employer data, systems, names, documents or code, ever.
 - **Numbers always come from queries, never from AI.**
 - **Every exchange with AI goes through `scripts/ai_gateway.py`.** No other script may name a model
-  endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exception
-  is `scripts/load_fec.py`, which may reach www.fec.gov.
+  endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exceptions
+  are `scripts/load_fec.py`, which may reach www.fec.gov, and `scripts/powerbi_admin_api.py` (the Power BI
+  scan), which may reach `api.powerbi.com` and `login.microsoftonline.com` only.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
   `blocked_provider`. An empty list means Countersign calls no model (agents over MCP aren't covered by the
@@ -78,11 +79,14 @@ only signed metadata counts. This repo is the reference implementation on public
   there too, and every other address is refused everywhere (`countersign_core/repo_addresses.py`, safety
   check in the identity group).
 - **The Power BI Service scan only reads.** `scripts/scan_service.py` reads metadata through the adapter in
-  `adapters.service_scanner` (built: `none`, `fixture`); it never writes to Power BI, never reads data rows,
-  and nothing from a scan goes to AI. People's names, emails, role members and RLS filter text are classified
-  restricted. Scans are saved only in the git-ignored `scans/service/`, never in the ledger. The real
-  Microsoft client (`scripts/powerbi_admin_api.py`, step C1b) is not built yet; when it is, it is the second
-  network exception, limited to `api.powerbi.com` and `login.microsoftonline.com`.
+  `adapters.service_scanner` (built: `none`, `fixture`, `powerbi_admin_api`); it never writes to Power BI, never
+  reads data rows, and nothing from a scan goes to AI. People's names, emails, role members and RLS filter text are
+  classified restricted. Scans are saved only in the git-ignored `scans/service/`, never in the ledger. The real
+  Microsoft client (`scripts/powerbi_admin_api.py`, step C1b) makes only the calls in its `ALLOWED_CALLS` (sign-in
+  plus the four scanner calls; no write call), refuses offline and in CI before reading `.env`, reads its three
+  `POWERBI_` keys from `.env` only, never prints a secret or token, and runs only when the owner runs
+  `scan_service.py --live` by hand; the pipeline never reaches a tenant. Never make a real Power BI or Microsoft
+  call while building or testing: use the fixture and the fake transport (`tests/fake_powerbi.py`).
 
 ## Environment
 
@@ -129,8 +133,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `scripts/countersign_core/quiet_write.py` | Writes `report.json`, `ai_safety_report.json` and `ai_exposure_report.md` only when their content changes (timestamps left out of the comparison), as LF bytes, so a second pipeline run leaves git clean. A safety check proves it |
-| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a): the scanner interface and the fixture scanner, batches of 100, polling (only `Succeeded` is done), the parts record (present, partial or missing, with why), counts, classification of identities, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`) |
-| `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses |
+| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a, C1b): the scanner interface and the fixture scanner, batches of 100, up to `scans_in_flight` at once, polling every `poll_seconds` (only `Succeeded` is done; an exact `Failed` fails the batch at once), the parts record (present, partial or missing, with why), counts, classification of identities, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`) |
+| `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run. Tested only through `tests/fake_powerbi.py` with the network blocked |
+| `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
+| `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
@@ -139,9 +145,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 
 The enterprise foundations (`docs/plans/enterprise.md`) are done. The Connectors phase is outlined in
 `docs/plans/connectors.md` (C1 to C8). Step C1 is `docs/plans/service_scan.md`, split in two: **C1a is built**
-(fixture tenant, scan core, scan store, `scan_service.py`, the profile fix); **C1b** (the real Microsoft client,
-limits and retries, `.env` secrets, the tenant setup checklist) starts only when the owner asks. No rules run on the
-scan yet (C3).
+(fixture tenant, scan core, scan store, `scan_service.py`, the profile fix) and **C1b is built**
+(`docs/plans/service_scan_client.md`: the real Microsoft client, limits and retries, `.env` secrets, the tenant setup
+checklist, quieter reports). It stays off: the demo uses `fixture`. Next: the owner starts the 30-day trial tenant
+and runs the first live scan by hand, then C2. No rules run on the scan yet (C3).
 
 ## Earlier: step 2, the review app
 

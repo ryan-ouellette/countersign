@@ -1,6 +1,7 @@
 # Plan: the real Power BI scanner client (Connectors step C1b)
 
 Status: **approved 2026-12-04, built in two commits** (quieter reports first, then the client). Answers at the end.
+**Built.** The client stays off (the demo uses `fixture`) until the owner starts the trial tenant.
 Parent plan: `docs/plans/service_scan.md` (C1, split into C1a and C1b; C1a is built). Phase outline: `docs/plans/connectors.md`.
 
 Requirements: R-073 (read-only Service scan through the admin scanning APIs), R-072 (a rule that can't run shows

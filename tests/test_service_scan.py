@@ -32,18 +32,23 @@ class Many:
     def __init__(self, count: int):
         self.ids = [f"00000000-0000-4000-8000-{i:012d}" for i in range(count)]
         self.batches: list[int] = []
+        self.open: set[str] = set()
+        self.most_in_flight = 0
 
     def modified_workspaces(self, exclude_personal, exclude_inactive):
         return list(self.ids)
 
     def request_scan(self, ids, options):
         self.batches.append(len(ids))
+        self.open.add(str(len(self.batches)))
+        self.most_in_flight = max(self.most_in_flight, len(self.open))
         return str(len(self.batches))
 
     def scan_status(self, scan_id):
         return scan.SUCCEEDED
 
     def scan_result(self, scan_id):
+        self.open.discard(scan_id)
         size = self.batches[int(scan_id) - 1]
         return {"workspaces": [{"id": str(i), "name": f"W{i}", "users": [], "datasets": []} for i in range(size)]}
 
@@ -132,10 +137,60 @@ class FixtureScan(ScanProject):
         saved = self.do_scan(scanner=self.scanner(statuses=("Running", "Paused")), clock=clock)
         self.assertFalse(saved["complete"])
         self.assertIn("'Paused'", saved["batches"][0]["reason"])
-        self.assertGreaterEqual(clock.elapsed, scan.DEADLINE_SECONDS - scan.POLL_MAX)
+        self.assertGreaterEqual(clock.elapsed, scan.DEADLINE_SECONDS - scan.POLL_SECONDS)
         self.assertLessEqual(clock.elapsed, scan.DEADLINE_SECONDS)
-        self.assertEqual(clock.waits[:4], [5.0, 10.0, 20.0, 30.0])
+        self.assertEqual(set(clock.waits), {scan.POLL_SECONDS})          # every 30 seconds (Microsoft: 30 to 60)
         self.assertEqual(saved["counts"]["workspaces"], 0)
+        self.assertEqual(saved["missing_workspaces"], 3)
+
+    # ---- C1b: the scheduler, an exact Failed, and why models have no tables
+    def test_an_exact_failed_status_fails_that_batch_at_once(self):
+        clock = scan.SimulatedClock()
+        saved = self.do_scan(scanner=self.scanner(statuses=("NotStarted", scan.FAILED)), clock=clock)
+        self.assertFalse(saved["complete"])
+        batch = saved["batches"][0]
+        self.assertEqual((batch["status"], batch["kind"]), ("failed", "failed_status"))
+        self.assertEqual(len(batch["workspace_ids"]), 3)
+        self.assertLess(clock.elapsed, scan.DEADLINE_SECONDS / 2)          # didn't poll to the limit
+
+    def test_failed_and_unknown_statuses_in_one_run_other_batches_carry_on(self):
+        class Mixed(Many):
+            def scan_status(self, scan_id):
+                return {"1": scan.FAILED, "2": scan.SUCCEEDED}.get(scan_id, "Mystery")
+        many = Mixed(250)
+        saved = scan.run_scan(many, ALL_ON, FILTERS_ON, clock=scan.SimulatedClock(), deadline_seconds=300)
+        self.assertEqual([b["status"] for b in saved["batches"]], ["failed", scan.SUCCEEDED, "failed"])
+        self.assertEqual([b.get("kind") for b in saved["batches"]], ["failed_status", None, "not_finished"])
+        self.assertEqual(saved["missing_workspaces"], 150)
+
+    def test_poll_seconds_and_in_flight_follow_the_settings(self):
+        many = Many(250)
+        clock = scan.SimulatedClock()
+        scan.run_scan(many, ALL_ON, FILTERS_ON, clock=clock, poll_seconds=60, in_flight=2)
+        self.assertEqual(set(clock.waits), {60.0})
+        self.assertLessEqual(many.most_in_flight, 2)
+        self.assertEqual(many.batches, [100, 100, 50])
+
+    def test_a_schema_retrieval_error_is_recorded_in_microsofts_words(self):
+        part = self.do_scan()["parts"]["dataset_schema"]
+        marketing = next(m for m in part["models"] if m["name"] == "Marketing Model")
+        self.assertIn("Microsoft says: schemaRetrievalError", marketing["cause"])
+        self.assertIn("could not be read", marketing["cause"])
+
+    def test_a_model_without_tables_and_no_error_keeps_unknown_with_microsofts_causes(self):
+        data = json.loads((self.fixture_dir / "scan_result.json").read_text(encoding="utf-8"))
+        model = next(d for w in data["workspaces"] for d in w.get("datasets", []) if d.get("tables"))
+        del model["tables"]
+        (self.fixture_dir / "scan_result.json").write_text(json.dumps(data), encoding="utf-8")
+        part = self.do_scan()["parts"]["dataset_schema"]
+        silent = next(m for m in part["models"] if m["name"] == model["name"])
+        self.assertIn(scan.UNKNOWN_CAUSE, silent["cause"])
+        self.assertIn("never refreshed or republished", silent["cause"])
+
+    def test_the_fixture_records_its_calls(self):
+        saved = self.do_scan()
+        self.assertEqual(saved["calls"]["counts"]["getInfo"], 1)
+        self.assertEqual(saved["calls"]["counts"]["scanResult"], 1)
 
     def test_not_started_then_succeeded_reads_the_result(self):
         scanner = self.scanner(statuses=("NotStarted", "NotStarted", scan.SUCCEEDED))

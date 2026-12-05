@@ -58,6 +58,9 @@ def service_scan_section(entries: list[dict]) -> list[str]:
     except SettingsError as e:
         return out + [f"The adapter can't be read ({e.problems[0] if e.problems else e}), so no scan runs."]
     out.append(f"Adapter (`organization.yml`, `adapters.service_scanner`): {adapter}.")
+    out.append("Real tenant client (`scripts/powerbi_admin_api.py`): built; "
+               + ("this adapter uses it, only when someone runs `scan_service.py --live` by hand"
+                  if adapter == "powerbi_admin_api" else "not in use") + ". It never runs in CI or the pipeline.")
     latest = scan_store.latest(project) if adapter != "none" else None
     if latest:
         state = "complete" if latest.get("complete") is True else "incomplete"

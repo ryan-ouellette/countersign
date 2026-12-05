@@ -1,0 +1,705 @@
+"""The real Power BI scanner client (Connectors step C1b, R-073): Microsoft's read-only admin scanner APIs.
+
+The second and last module besides load_fec.py that may reach the network, and only these two hosts:
+login.microsoftonline.com (sign-in) and api.powerbi.com (the four scanner calls). Every request goes through one
+function, _send(), which checks it against ALLOWED_CALLS before anything is sent; there is no write call.
+
+    connect(project, ...)   the client, or a stop before any call: offline mode and CI refuse before .env is read;
+                            then the allow-list self-check; then the three .env keys (a missing or empty one stops,
+                            naming the key and never its value)
+    AdminApiScanner         a service_scan.Scanner: modified_workspaces, request_scan, scan_status, scan_result
+    dry_run_lines(...)      every call a real run would make, without making any
+    scrub(text, secrets)    the last guard on every message: a secret or token-shaped text becomes [hidden]
+
+Sign-in is OAuth client credentials (Microsoft identity platform), scope
+https://analysis.windows.net/powerbi/api/.default. The token lives in memory only, is never printed, logged or
+saved, and is renewed 5 minutes before it expires. The secret goes only in the token request's form body.
+
+Limits (Microsoft, checked 2026-12-04; a per-run budget 10% under each): modified 30 per hour, getInfo 500 per
+hour and 16 scans at once, scanStatus 10,000 per hour, scanResult 500 per hour (results kept 24 hours).
+429: wait for Retry-After (capped), otherwise a capped back-off; 5xx or a timeout: a few retries, then that batch
+fails; 401: one fresh sign-in, then stop; 403: stop. People's identities in the results are restricted
+(service_scan.classify) and nothing from a scan is sent to AI. Standard library only.
+
+Setup: docs/setup/powerbi-trial-tenant.md. Runs only by hand: python scripts/scan_service.py --live.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import ssl
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Iterable, Mapping, Protocol
+
+from countersign_core import runtime
+from countersign_core.scan_store import TOKEN_SHAPED
+from countersign_core.service_scan import API_OPTIONS, BATCH_SIZE, OPTIONS, Clock, ScanError, ScanStopped
+
+SETUP_DOC = "docs/setup/powerbi-trial-tenant.md"
+ENV_KEYS = ("POWERBI_TENANT_ID", "POWERBI_CLIENT_ID", "POWERBI_CLIENT_SECRET")
+TOKEN_SCOPE = "https://analysis.windows.net/powerbi/api/.default"
+
+# ---------------------------------------------------------------- the allow-lists (the only place a URL is made)
+
+ALLOWED_HOSTS = ("login.microsoftonline.com", "api.powerbi.com")
+GUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+GUID_ONLY = re.compile(GUID + r"\Z")
+ADMIN = "/v1.0/myorg/admin/workspaces"
+
+
+@dataclass(frozen=True)
+class Call:
+    method: str
+    host: str
+    path: str                       # {id} stands for one GUID
+    query: tuple[str, ...] = ()     # the only query keys allowed; each value is "true" or "false"
+    body: str = "none"              # none, form (sign-in) or workspaces ({"workspaces": [1 to 100 GUIDs]})
+
+    def path_pattern(self) -> re.Pattern:
+        return re.compile(re.escape(self.path).replace(re.escape("{id}"), GUID) + r"\Z")
+
+
+ALLOWED_CALLS: dict[str, Call] = {
+    "token": Call("POST", "login.microsoftonline.com", "/{id}/oauth2/v2.0/token", body="form"),
+    "modified": Call("GET", "api.powerbi.com", ADMIN + "/modified",
+                     ("excludePersonalWorkspaces", "excludeInActiveWorkspaces")),   # modifiedSince comes in C2
+    "getInfo": Call("POST", "api.powerbi.com", ADMIN + "/getInfo", tuple(API_OPTIONS[o] for o in OPTIONS),
+                    body="workspaces"),
+    "scanStatus": Call("GET", "api.powerbi.com", ADMIN + "/scanStatus/{id}"),
+    "scanResult": Call("GET", "api.powerbi.com", ADMIN + "/scanResult/{id}"),
+}
+
+TIMEOUT_SECONDS = 60
+MAX_BODY_BYTES = 256 * 1024 * 1024
+HOURLY_CAPS = {"modified": 30, "getInfo": 500, "scanStatus": 10_000, "scanResult": 500}   # Microsoft's
+BUDGET = {**{name: cap * 9 // 10 for name, cap in HOURLY_CAPS.items()}, "token": 60}      # ours: 10% under
+RETRY_AFTER_CAP = 600                 # seconds: never wait longer than this for one 429
+THROTTLE_TRIES = 5                    # a call answered 429 this many times fails its batch
+THROTTLE_BACKOFF = (30, 60, 120, 240)  # seconds, when a 429 carries no Retry-After (capped at 300)
+BACKOFF_CAP = 300
+SERVER_RETRIES = (10, 30, 60)          # seconds before each retry after a 5xx, a timeout or a network error
+TOKEN_MARGIN = 300                     # sign in again when fewer than 5 minutes are left on the token
+WINDOW = 3600                          # the budget's rolling hour, in seconds
+SAFE_CODE = re.compile(r"[A-Za-z0-9_.\-]{1,80}\Z")
+REQUEST_ID_HEADERS = ("requestid", "x-ms-request-id", "request-id")
+SIGN_IN_HINTS = {
+    "7000215": "the client secret is wrong",
+    "7000222": "the client secret has expired",
+    "700016": "no app with this client ID in the tenant",
+    "90002": "the tenant wasn't found",
+    "900023": "the tenant ID isn't valid",
+}
+
+
+class NotAllowedCall(Exception):
+    """A request outside ALLOWED_CALLS. Nothing was sent."""
+
+
+class Offline(ScanStopped):
+    """Offline mode or CI: Countersign won't reach Power BI or Microsoft sign-in, and .env wasn't read."""
+
+
+class MissingKeys(ScanStopped):
+    """A sign-in key is missing, empty or malformed in .env. No call was made."""
+
+
+class SignInFailed(ScanStopped):
+    """Microsoft sign-in refused the token request. No Power BI call was made."""
+
+
+class AccessRefused(ScanStopped):
+    """Power BI refused the service principal (403, or 401 twice). The scan stopped; nothing was saved."""
+
+
+# ---------------------------------------------------------------- the transport (the one place bytes leave)
+
+@dataclass
+class Request:
+    method: str
+    url: str
+    headers: dict
+    body: bytes | None
+    timeout: float
+
+    def __repr__(self) -> str:                       # never shows headers or the body (token, secret)
+        return f"Request({self.method} {self.url.split('?')[0]})"
+
+
+@dataclass
+class Response:
+    status: int
+    headers: dict
+    body: bytes
+
+    def header(self, name: str) -> str | None:
+        for key, value in self.headers.items():
+            if key.lower() == name.lower():
+                return value
+        return None
+
+
+class TransportTimeout(Exception):
+    """The call timed out or the connection failed. Retried, then the batch fails."""
+
+
+class Transport(Protocol):
+    def send(self, request: Request) -> Response: ...
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Every redirect is refused: a 3xx comes back as a failed call, never a request to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+class UrllibTransport:
+    """HTTPS with certificate checks, no redirects, no proxies from the environment, a timeout on every call."""
+
+    def __init__(self) -> None:
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirects(),
+            urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+    def send(self, request: Request) -> Response:
+        if runtime.offline():                        # a second guard: connect() already refused
+            raise Offline(f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach Power BI or "
+                          "Microsoft sign-in.")
+        if not request.url.startswith("https://"):
+            raise NotAllowedCall("only https is allowed. Nothing was sent.")
+        req = urllib.request.Request(request.url, data=request.body, method=request.method, headers=request.headers)
+        try:
+            with self._opener.open(req, timeout=request.timeout) as answer:
+                body = answer.read(MAX_BODY_BYTES + 1)
+                if len(body) > MAX_BODY_BYTES:
+                    raise TransportTimeout(f"the answer was larger than {MAX_BODY_BYTES // (1024 * 1024)} MB")
+                return Response(answer.status, dict(answer.headers.items()), body)
+        except urllib.error.HTTPError as e:
+            return Response(e.code, dict(e.headers.items()) if e.headers else {}, e.read(64 * 1024) if e.fp else b"")
+        except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, ssl.SSLError) as e:
+            reason = getattr(e, "reason", e)
+            raise TransportTimeout(f"no answer ({reason.__class__.__name__})") from None
+
+
+# ---------------------------------------------------------------- requests, checked before sending
+
+def _query_text(query: Mapping[str, bool]) -> str:
+    return urllib.parse.urlencode({k: "true" if v else "false" for k, v in query.items()})
+
+
+def build_url(name: str, ident: str | None = None, query: Mapping[str, bool] | None = None) -> str:
+    call = ALLOWED_CALLS.get(name)
+    if call is None:
+        raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
+    path = call.path.replace("{id}", ident or "")
+    url = "https://" + call.host + path            # always an allowed host; check_request() confirms it again
+    return url + (f"?{_query_text(query)}" if query else "")
+
+
+def check_request(name: str, method: str, url: str, body: bytes | None) -> None:
+    """Raise NotAllowedCall unless this exact request is one ALLOWED_CALLS allows. Messages name the method, host
+    and path only, never a query value, header or body."""
+    call = ALLOWED_CALLS.get(name)
+    parts = urllib.parse.urlsplit(url)
+    where = f"{method} {parts.hostname or '?'}{parts.path}"
+    if call is None:
+        raise NotAllowedCall(f"{where} ({name!r}) is not in ALLOWED_CALLS. Nothing was sent.")
+    if method != call.method:
+        raise NotAllowedCall(f"{where}: {name} must be {call.method}. Nothing was sent.")
+    if parts.scheme != "https":
+        raise NotAllowedCall(f"{where}: only https is allowed. Nothing was sent.")
+    if parts.hostname not in ALLOWED_HOSTS or parts.hostname != call.host or parts.port not in (None, 443) \
+            or parts.username or parts.password:
+        raise NotAllowedCall(f"{where}: host not allowed for {name}; allowed: {', '.join(ALLOWED_HOSTS)}. "
+                             "Nothing was sent.")
+    if not call.path_pattern().match(parts.path):
+        raise NotAllowedCall(f"{where} is not in ALLOWED_CALLS. Nothing was sent.")
+    if parts.fragment:
+        raise NotAllowedCall(f"{where}: no fragment allowed. Nothing was sent.")
+    pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    for key, value in pairs:
+        if key not in call.query or value not in ("true", "false"):
+            raise NotAllowedCall(f"{where}: query option {key!r} is not allowed for {name}. Nothing was sent.")
+    if len({k for k, _ in pairs}) != len(pairs):
+        raise NotAllowedCall(f"{where}: a query option is repeated. Nothing was sent.")
+    if call.body == "none" and body:
+        raise NotAllowedCall(f"{where}: {name} takes no body. Nothing was sent.")
+    if call.body == "form":
+        fields = dict(urllib.parse.parse_qsl((body or b"").decode("ascii", "replace")))
+        if set(fields) != {"client_id", "client_secret", "grant_type", "scope"} \
+                or fields.get("grant_type") != "client_credentials" or fields.get("scope") != TOKEN_SCOPE:
+            raise NotAllowedCall(f"{where}: the sign-in form must be client credentials for Power BI. Nothing was sent.")
+    if call.body == "workspaces":
+        try:
+            data = json.loads(body or b"")
+        except ValueError:
+            data = None
+        ids = data.get("workspaces") if isinstance(data, dict) and set(data) == {"workspaces"} else None
+        if not (isinstance(ids, list) and 1 <= len(ids) <= BATCH_SIZE
+                and all(isinstance(i, str) and GUID_ONLY.match(i) for i in ids)):
+            raise NotAllowedCall(f"{where}: the body must be 1 to {BATCH_SIZE} workspace IDs. Nothing was sent.")
+
+
+def self_check() -> None:
+    """The allow-list itself: GET plus exactly two POSTs, the two hosts, https only. Run before .env is read."""
+    methods = sorted(c.method for c in ALLOWED_CALLS.values())
+    if methods != ["GET", "GET", "GET", "POST", "POST"] or {c.host for c in ALLOWED_CALLS.values()} != set(ALLOWED_HOSTS):
+        raise ScanStopped("the Power BI call allow-list is not the one this version was reviewed with")
+
+
+# ---------------------------------------------------------------- secrets and messages
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """The three POWERBI_ keys from .env, and nothing else from it. Never the process environment, so a CI
+    runner or a shell variable can't supply a secret. Never prints anything."""
+    found: dict[str, str] = {}
+    if not path.is_file():
+        return found
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().removeprefix("export ").strip()
+        if key in ENV_KEYS:
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            found[key] = value
+    return found
+
+
+def scrub(text: str, secrets: Iterable[str] = ()) -> str:
+    """Any sign-in secret or token, and anything shaped like a bearer token, becomes [hidden]."""
+    for secret in secrets:
+        if secret and len(secret) >= 8:
+            text = text.replace(secret, "[hidden]")
+    return TOKEN_SHAPED.sub("[hidden]", text)
+
+
+def _error_code(response: Response) -> tuple[str | None, str | None]:
+    """Microsoft's error code (Power BI's error.code; sign-in's error plus its AADSTS number), and the AADSTS
+    number alone. Only short code-shaped text is kept; descriptions and bodies are never shown."""
+    try:
+        data = json.loads(response.body.decode("utf-8", "replace"))
+    except ValueError:
+        return None, None
+    if not isinstance(data, dict):
+        return None, None
+    error = data.get("error")
+    if isinstance(error, dict):
+        code = error.get("code")
+        return (code if isinstance(code, str) and SAFE_CODE.match(code) else None), None
+    aadsts = None
+    numbers = data.get("error_codes")
+    if isinstance(numbers, list) and numbers and isinstance(numbers[0], int):
+        aadsts = str(numbers[0])
+    code = error if isinstance(error, str) and SAFE_CODE.match(error) else None
+    return code, aadsts
+
+
+def _request_id(response: Response) -> str | None:
+    for name in REQUEST_ID_HEADERS:
+        value = response.header(name)
+        if value and SAFE_CODE.match(value):
+            return value
+    return None
+
+
+def describe(name: str, response: Response) -> str:
+    """'403 on getInfo, error code PowerBINotAuthorizedException, request ID 7c1e…': status, call, code, ID only."""
+    code, aadsts = _error_code(response)
+    bits = [f"{response.status} on {name}"]
+    if code:
+        bits.append(f"error code {code}" + (f", AADSTS{aadsts}" if aadsts else ""))
+    elif aadsts:
+        bits.append(f"AADSTS{aadsts}")
+    request_id = _request_id(response)
+    if request_id:
+        bits.append(f"request ID {request_id}")
+    return ", ".join(bits)
+
+
+def sign_in_failed_message(response: Response) -> str:
+    _, aadsts = _error_code(response)
+    hint = SIGN_IN_HINTS.get(aadsts or "")
+    return (f"sign-in failed: Microsoft sign-in refused the token request ({describe('token', response)}"
+            + (f": {hint}" if hint else "") + "). No Power BI call was made.\n"
+            "Check POWERBI_TENANT_ID, POWERBI_CLIENT_ID and POWERBI_CLIENT_SECRET in .env, and that the secret "
+            f"hasn't expired (see {SETUP_DOC}, steps 2, 3 and 6).")
+
+
+def access_refused_message(name: str, response: Response, twice: bool = False) -> str:
+    what = "401 twice, even with a fresh sign-in" if twice else "403"
+    return (f"Power BI refused the service principal ({what}: {describe(name, response)}).\n"
+            "Likely causes:\n"
+            "  1. The tenant setting \"Service principals can access read-only admin APIs\" is off, or isn't applied\n"
+            "     to your security group. Settings can take a while to apply: wait and run again.\n"
+            "  2. The app isn't a member of that security group.\n"
+            "  3. The app has admin-consent-required Power BI permissions. Entra ID > Enterprise applications >\n"
+            "     the app > Permissions must list none.\n"
+            f"See {SETUP_DOC}, steps 4, 5 and 7.")
+
+
+# ---------------------------------------------------------------- the call budget
+
+class CallBudget:
+    """Counts every call by name in a rolling hour and never lets one go over BUDGET. `prior` holds the clock times
+    (negative: before this run) of calls that scans saved in the last hour made, so back-to-back runs count
+    together."""
+
+    def __init__(self, clock: Clock, prior: Mapping[str, list[float]] | None = None,
+                 limits: Mapping[str, int] | None = None):
+        self.clock = clock
+        self.limits = dict(limits or BUDGET)
+        self.times: dict[str, list[float]] = {name: sorted(prior.get(name, [])) if prior else [] for name in self.limits}
+
+    def wait_for(self, name: str) -> float:
+        """Seconds until a call of this kind is allowed (0 when it is allowed now)."""
+        now = self.clock.now()
+        recent = [t for t in self.times[name] if t > now - WINDOW]
+        self.times[name] = recent
+        if len(recent) < self.limits[name]:
+            return 0.0
+        return recent[len(recent) - self.limits[name]] + WINDOW - now
+
+    def record(self, name: str) -> None:
+        self.times[name].append(self.clock.now())
+
+    def most_in_any_hour(self, name: str) -> int:
+        times = sorted(self.times[name])
+        best, start = 0, 0
+        for end, t in enumerate(times):
+            while times[start] <= t - WINDOW:
+                start += 1
+            best = max(best, end - start + 1)
+        return best
+
+
+# ---------------------------------------------------------------- the client
+
+class _Token:
+    __slots__ = ("_value", "expires_at")
+
+    def __init__(self, value: str, expires_at: float):
+        self._value, self.expires_at = value, expires_at
+
+    def __repr__(self) -> str:
+        return "_Token(hidden)"
+
+
+class AdminApiScanner:
+    """Microsoft's admin scanner APIs as a service_scan.Scanner. Build it with connect(), never directly in
+    production code; tests pass a fake transport."""
+
+    name = "powerbi_admin_api"
+    stand_in = False
+
+    def __init__(self, tenant_id: str, client_id: str, client_secret: str, transport: Transport, *,
+                 clock: Clock | None = None, notify: Callable[[str], None] | None = None,
+                 prior_calls: Mapping[str, list[float]] | None = None, max_budget_wait: float = 1800,
+                 started: dt.datetime | None = None):
+        self._tenant, self._client, self._secret = tenant_id, client_id, client_secret
+        self._transport = transport
+        self.clock = clock or Clock()
+        self._notify = notify or (lambda _m: None)
+        self._token: _Token | None = None
+        self.budget = CallBudget(self.clock, prior_calls)
+        self.max_budget_wait = max_budget_wait
+        self._clock_start = self.clock.now()
+        self._wall_start = started or dt.datetime.now(dt.timezone.utc)
+        self.counts: dict[str, int] = {}
+        self.call_times: dict[str, list[str]] = {}
+        self.errors: dict[str, str] = {}
+        self.sign_ins = 0
+
+    def __repr__(self) -> str:
+        return f"AdminApiScanner(tenant set, client set, secret hidden, token {'hidden' if self._token else 'none'})"
+
+    def secrets(self) -> list[str]:
+        """What must never appear in any output or file: the secret and the current token."""
+        return [s for s in (self._secret, self._token._value if self._token else None) if s]
+
+    def _say(self, message: str) -> None:
+        self._notify(scrub(message, self.secrets()))
+
+    def _wall(self) -> str:
+        moment = self._wall_start + dt.timedelta(seconds=self.clock.now() - self._clock_start)
+        return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # ---- the one sending function
+    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool] | None = None,
+              body: bytes | None = None, content_type: str | None = None) -> Response:
+        call = ALLOWED_CALLS.get(name)
+        if call is None:
+            raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
+        url = build_url(name, ident, query)
+        check_request(name, call.method, url, body)
+        wait = self.budget.wait_for(name)
+        if wait > self.max_budget_wait:
+            raise ScanError(f"the hourly call budget for {name} is used up for another {int(wait)} seconds", "budget")
+        if wait > 0:
+            self._say(f"Waiting {int(wait)} seconds: the hourly budget for {name} ({BUDGET[name]}) is used up.")
+            self.clock.sleep(wait)
+        headers = {"Accept": "application/json", "User-Agent": "countersign-scanner"}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if name != "token":
+            headers["Authorization"] = "Bearer " + self._bearer()
+        self.budget.record(name)
+        self.counts[name] = self.counts.get(name, 0) + 1
+        self.call_times.setdefault(name, []).append(self._wall())
+        return self._transport.send(Request(call.method, url, headers, body, TIMEOUT_SECONDS))
+
+    # ---- sign-in
+    def _bearer(self) -> str:
+        if self._token is None or self._token.expires_at - self.clock.now() < TOKEN_MARGIN:
+            self._sign_in()
+        return self._token._value
+
+    def _sign_in(self) -> None:
+        form = urllib.parse.urlencode({"client_id": self._client, "client_secret": self._secret,
+                                       "grant_type": "client_credentials", "scope": TOKEN_SCOPE}).encode("ascii")
+        tries = 0
+        while True:
+            try:
+                response = self._send("token", self._tenant, body=form, content_type="application/x-www-form-urlencoded")
+            except TransportTimeout as e:
+                tries += 1
+                if tries > len(SERVER_RETRIES):
+                    raise SignInFailed(f"sign-in failed: Microsoft sign-in didn't answer ({e}). No Power BI call was "
+                                       f"made. See {SETUP_DOC}.") from None
+                self.clock.sleep(SERVER_RETRIES[tries - 1])
+                continue
+            if response.status >= 500 and tries < len(SERVER_RETRIES):
+                tries += 1
+                self.clock.sleep(SERVER_RETRIES[tries - 1])
+                continue
+            break
+        if response.status != 200:
+            raise SignInFailed(scrub(sign_in_failed_message(response), self.secrets()))
+        try:
+            data = json.loads(response.body.decode("utf-8"))
+            value, lifetime = data["access_token"], float(data.get("expires_in", 3599))
+            assert isinstance(value, str) and value and str(data.get("token_type", "Bearer")).lower() == "bearer"
+        except (ValueError, KeyError, TypeError, AssertionError):
+            raise SignInFailed("sign-in failed: Microsoft sign-in answered 200 without a usable bearer token. "
+                               f"No Power BI call was made. See {SETUP_DOC}.") from None
+        self._token = _Token(value, self.clock.now() + lifetime)
+        self.sign_ins += 1
+
+    # ---- one call, with retries
+    def _call(self, name: str, ident: str | None = None, query: Mapping[str, bool] | None = None,
+              body: bytes | None = None) -> object:
+        throttled = server = 0
+        renewed = False
+        while True:
+            try:
+                response = self._send(name, ident, query, body, "application/json" if body else None)
+            except TransportTimeout as e:
+                server += 1
+                if server > len(SERVER_RETRIES):
+                    raise ScanError(f"{name} got no answer {server} times ({e}); gave up after "
+                                    f"{len(SERVER_RETRIES)} retries", "timeout", server) from None
+                self._say(f"No answer on {name} ({e}). Trying again in {SERVER_RETRIES[server - 1]} seconds "
+                          f"(retry {server} of {len(SERVER_RETRIES)}).")
+                self.clock.sleep(SERVER_RETRIES[server - 1])
+                continue
+            status = response.status
+            if 200 <= status < 300:
+                try:
+                    return json.loads(response.body.decode("utf-8")) if response.body else {}
+                except ValueError:
+                    raise ScanError(f"{name} answered {status} with something that isn't JSON", "refused") from None
+            if status == 429:
+                throttled += 1
+                if throttled >= THROTTLE_TRIES:
+                    raise ScanError(f"{name} was throttled (429) {throttled} times; gave up", "throttled", throttled)
+                retry_after = _retry_after(response)
+                if retry_after is not None and retry_after > RETRY_AFTER_CAP:
+                    raise ScanError(f"{name} was throttled (429) and Power BI asked us to wait {retry_after} seconds, "
+                                    f"longer than the {RETRY_AFTER_CAP}-second limit", "throttled", throttled)
+                wait = retry_after if retry_after is not None else min(
+                    THROTTLE_BACKOFF[min(throttled - 1, len(THROTTLE_BACKOFF) - 1)], BACKOFF_CAP)
+                because = "as its Retry-After says" if retry_after is not None else "no Retry-After, so backing off"
+                self._say(f"Power BI asked us to slow down (429 on {name}). Waiting {wait} seconds, {because} "
+                          f"(try {throttled + 1} of {THROTTLE_TRIES}).")
+                self.clock.sleep(wait)
+                continue
+            if status >= 500:
+                server += 1
+                if server > len(SERVER_RETRIES):
+                    raise ScanError(f"{name} answered {describe(name, response)} {server} times; gave up after "
+                                    f"{len(SERVER_RETRIES)} retries", "server_error", server)
+                self._say(f"Power BI had a problem ({describe(name, response)}). Trying again in "
+                          f"{SERVER_RETRIES[server - 1]} seconds (retry {server} of {len(SERVER_RETRIES)}).")
+                self.clock.sleep(SERVER_RETRIES[server - 1])
+                continue
+            if status == 401 and not renewed:
+                renewed = True
+                self._token = None                     # one fresh sign-in, then one retry of this call
+                continue
+            if status in (401, 403):
+                raise AccessRefused(scrub(access_refused_message(name, response, twice=status == 401), self.secrets()))
+            if name == "scanResult" and status in (404, 410):
+                raise ScanError(f"the scan result is no longer available ({describe(name, response)}); Microsoft "
+                                "keeps results for 24 hours", "result_expired")
+            raise ScanError(f"{name} was refused ({describe(name, response)})", "refused")
+
+    # ---- the Scanner interface
+    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool) -> list[str]:
+        try:
+            data = self._call("modified", query={"excludePersonalWorkspaces": exclude_personal,
+                                                 "excludeInActiveWorkspaces": exclude_inactive})
+        except ScanError as e:
+            raise ScanStopped(f"couldn't list the workspaces: {e}. Nothing was scanned.") from None
+        if not isinstance(data, list):
+            raise ScanStopped("couldn't list the workspaces: the answer wasn't a list. Nothing was scanned.")
+        ids = [w.get("id") for w in data if isinstance(w, dict)]
+        bad = [i for i in ids if not (isinstance(i, str) and GUID_ONLY.match(i))]
+        if bad:
+            raise ScanStopped(f"couldn't list the workspaces: {len(bad)} IDs aren't GUIDs. Nothing was scanned.")
+        return list(dict.fromkeys(ids))
+
+    def request_scan(self, workspace_ids: list[str], options: dict[str, bool]) -> str:
+        body = json.dumps({"workspaces": list(workspace_ids)}).encode("utf-8")
+        data = self._call("getInfo", query={API_OPTIONS[o]: bool(options[o]) for o in OPTIONS}, body=body)
+        scan_id = data.get("id") if isinstance(data, dict) else None
+        if not (isinstance(scan_id, str) and GUID_ONLY.match(scan_id)):
+            raise ScanError("getInfo answered without a scan ID", "refused")
+        return scan_id
+
+    def scan_status(self, scan_id: str) -> str:
+        data = self._call("scanStatus", scan_id)
+        if not isinstance(data, dict):
+            return ""
+        error = data.get("error")
+        if isinstance(error, dict) and isinstance(error.get("code"), str) and SAFE_CODE.match(error["code"]):
+            self.errors[scan_id] = error["code"]
+        return str(data.get("status", ""))
+
+    def scan_error(self, scan_id: str) -> str | None:
+        return self.errors.get(scan_id)
+
+    def scan_result(self, scan_id: str) -> dict:
+        data = self._call("scanResult", scan_id)
+        if not isinstance(data, dict):
+            raise ScanError("scanResult answered something that isn't a scan result", "refused")
+        return data
+
+    def call_record(self) -> dict:
+        """Calls this run made, by kind, with their times (UTC, to the second): saved in the scan, so the next run's
+        budget counts them."""
+        return {"counts": dict(sorted(self.counts.items())), "at": {k: list(v) for k, v in sorted(self.call_times.items())}}
+
+
+def _retry_after(response: Response) -> int | None:
+    value = response.header("Retry-After")
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return int(value)
+    try:                                              # an HTTP date
+        from email.utils import parsedate_to_datetime
+        moment = parsedate_to_datetime(value)
+        return max(0, int((moment - dt.datetime.now(dt.timezone.utc)).total_seconds()))
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------- building the client
+
+def _offline_message() -> str:
+    return (f"Offline mode is on ({runtime.offline_reason()}): Countersign won't reach Power BI or Microsoft "
+            "sign-in, and .env was not read.")
+
+
+def check_keys(values: Mapping[str, str]) -> list[str]:
+    """Problems with the three keys, naming keys only, never a value."""
+    problems = [f"{k} is missing or empty in .env" for k in ENV_KEYS if not str(values.get(k, "")).strip()]
+    for key in ("POWERBI_TENANT_ID", "POWERBI_CLIENT_ID"):
+        value = str(values.get(key, "")).strip()
+        if value and not GUID_ONLY.match(value):
+            problems.append(f"{key} in .env is not a GUID (the ID shown in Entra ID)")
+    return problems
+
+
+def connect(project, *, transport: Transport | None = None, env: Mapping[str, str] | None = None,
+            clock: Clock | None = None, notify: Callable[[str], None] | None = None,
+            prior_calls: Mapping[str, list[float]] | None = None,
+            max_budget_wait: float = 1800) -> AdminApiScanner:
+    """The real client, or a stop before any call. Order: offline mode (CI always) refuses before .env is read;
+    then the allow-list self-check; then the three keys. Tests pass a fake transport and fake values; with the real
+    transport, offline mode always refuses."""
+    if transport is None and runtime.offline():
+        raise Offline(_offline_message())
+    self_check()
+    values = dict(env) if env is not None else read_env_file(project.root / ".env")
+    problems = check_keys(values)
+    if problems:
+        raise MissingKeys("Power BI Service scan stopped before any call: " + "; ".join(problems) + ".\n"
+                          f"Add the values (see {SETUP_DOC}, step 6). Nothing was scanned and no scan file was written.")
+    return AdminApiScanner(values["POWERBI_TENANT_ID"].strip(), values["POWERBI_CLIENT_ID"].strip(),
+                           values["POWERBI_CLIENT_SECRET"].strip(), transport or UrllibTransport(),
+                           clock=clock, notify=notify, prior_calls=prior_calls, max_budget_wait=max_budget_wait)
+
+
+def key_status(project) -> str:
+    """For the dry run: which keys are set, never a value. In offline mode .env isn't opened at all."""
+    if runtime.offline():
+        return f".env not read: offline mode is on ({runtime.offline_reason()})"
+    values = read_env_file(project.root / ".env")
+    return ".env: " + ", ".join(f"{k} {'set' if str(values.get(k, '')).strip() else 'MISSING'}" for k in ENV_KEYS)
+
+
+def dry_run_lines(project, options: Mapping[str, bool], filters: Mapping[str, bool], *, poll_seconds: int,
+                  batch_minutes: int, in_flight: int) -> list[str]:
+    flag = {True: "true", False: "false"}
+    on = ", ".join(f"{API_OPTIONS[o]}={flag[bool(options[o])]}" for o in OPTIONS)
+    calls = ALLOWED_CALLS
+    return [
+        "Dry run, adapter powerbi_admin_api (real tenant, read only): nothing will be called.",
+        key_status(project),
+        "Would call, in order:",
+        f"  {calls['token'].method:<4} {calls['token'].host}/<tenant>/oauth2/v2.0/token       sign in (client "
+        "credentials); again before the token expires",
+        f"  {calls['modified'].method:<4} {calls['modified'].host}{calls['modified'].path}      "
+        f"excludePersonalWorkspaces={flag[bool(filters['exclude_personal_workspaces'])]}, "
+        f"excludeInActiveWorkspaces={flag[bool(filters['exclude_inactive_workspaces'])]}",
+        f"  {calls['getInfo'].method:<4} {calls['getInfo'].host}{calls['getInfo'].path}       once per {BATCH_SIZE} "
+        f"workspaces, up to {in_flight} at a time; {on}",
+        f"  {calls['scanStatus'].method:<4} {calls['scanStatus'].host}{ADMIN}/scanStatus/<id> every {poll_seconds} "
+        f"seconds until Succeeded, at most {batch_minutes} minutes per batch",
+        f"  {calls['scanResult'].method:<4} {calls['scanResult'].host}{ADMIN}/scanResult/<id> once per batch, right "
+        "after Succeeded",
+        "Budget per hour: " + ", ".join(f"{k} {BUDGET[k]:,}" for k in HOURLY_CAPS) + " (Microsoft's limits less 10%).",
+        "No other call can be made (ALLOWED_CALLS in scripts/powerbi_admin_api.py). Run again with --live to scan.",
+    ]
+
+
+def prior_calls_from(saved_scans: Iterable[dict], now: dt.datetime, clock_now: float) -> dict[str, list[float]]:
+    """Clock times (before clock_now) of calls that real scans saved in the last hour made, for the budget."""
+    prior: dict[str, list[float]] = {}
+    for saved in saved_scans:
+        if saved.get("adapter") != AdminApiScanner.name:
+            continue
+        for name, stamps in ((saved.get("calls") or {}).get("at") or {}).items():
+            if name not in BUDGET or not isinstance(stamps, list):
+                continue
+            for stamp in stamps:
+                try:
+                    moment = dt.datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+                except ValueError:
+                    continue
+                ago = (now - moment).total_seconds()
+                if 0 <= ago < WINDOW:
+                    prior.setdefault(name, []).append(clock_now - ago)
+    return prior

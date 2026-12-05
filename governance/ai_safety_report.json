@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-04T23:52:51",
+  "checked_at": "2026-12-05T00:30:36",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 64,
+  "passed": 74,
   "failed": 0,
   "not_checked": 0,
-  "total": 64,
+  "total": 74,
   "results": [
     {
       "group": "leaks",
@@ -165,7 +165,7 @@
       "check": "only ai_gateway.py can reach a model",
       "status": "passed",
       "passed": true,
-      "detail": "no model endpoints or network libraries outside the gateway; load_fec.py may reach www.fec.gov only"
+      "detail": "no model endpoints or network libraries outside the gateway; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.powerbi.com and login.microsoftonline.com only"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "44 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "47 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "203 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "208 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -403,7 +403,7 @@
       "check": "nothing on the Service scan side imports the AI gateway, and the MCP server has no scan tool",
       "status": "passed",
       "passed": true,
-      "detail": "countersign_core/service_scan.py, countersign_core/scan_store.py, scan_service.py import nothing from the AI side; the MCP server can't read a scan"
+      "detail": "countersign_core/service_scan.py, countersign_core/scan_store.py, scan_service.py, powerbi_admin_api.py import nothing from the AI side; the MCP server can't read a scan"
     },
     {
       "group": "connectors",
@@ -414,17 +414,17 @@
     },
     {
       "group": "connectors",
-      "check": "any scan status other than Succeeded is not finished, and an unfinished batch makes the scan incomplete",
+      "check": "only Succeeded is success: an exact Failed fails its batch at once, any other status polls to the limit, and either makes the scan incomplete",
       "status": "passed",
       "passed": true,
-      "detail": "Running, Mystery, Failed, succeeded, (empty): each polled to the 15-minute limit, saved as incomplete with the status seen"
+      "detail": "Failed: that batch failed at once with its workspaces missing; Running, Mystery, failed, succeeded, (empty): each polled to the 30-minute limit, saved as incomplete with the status seen"
     },
     {
       "group": "connectors",
       "check": "a missing or unknown adapters.service_scanner stops the scan",
       "status": "passed",
       "passed": true,
-      "detail": "missing, unknown, not built yet, not a name: refused by the settings rule and by scan_service.py (exit 1, nothing saved)"
+      "detail": "missing, unknown, misspelled, not a name: refused by the settings rule and by scan_service.py (exit 1, nothing saved)"
     },
     {
       "group": "connectors",
@@ -438,7 +438,77 @@
       "check": "the fixture tenant holds only made-up addresses and hosts",
       "status": "passed",
       "passed": true,
-      "detail": "4 fixture files: every address and host is on a reserved example domain"
+      "detail": "5 fixture files: every address and host is on a reserved example domain"
+    },
+    {
+      "group": "connectors",
+      "check": "the real client sends only calls in ALLOWED_CALLS, to its two hosts, refused before the transport",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 requests outside the list refused before the transport; a full scan used only getInfo, modified, scanResult, scanStatus, token on api.powerbi.com, login.microsoftonline.com"
+    },
+    {
+      "group": "connectors",
+      "check": "the real client has no write call: GET plus two POSTs, one sending function, no redirects",
+      "status": "passed",
+      "passed": true,
+      "detail": "token and getInfo are the only POSTs; no PUT, PATCH or DELETE; one sending function; redirects refused"
+    },
+    {
+      "group": "connectors",
+      "check": "offline mode and CI refuse the real client before .env is read or a connection is opened",
+      "status": "passed",
+      "passed": true,
+      "detail": "CI=true, TF_BUILD=True, COUNTERSIGN_OFFLINE=1: refused before .env was opened, and the real transport refuses too"
+    },
+    {
+      "group": "connectors",
+      "check": "a missing or empty sign-in key stops before any call, naming the key and never a value",
+      "status": "passed",
+      "passed": true,
+      "detail": "POWERBI_TENANT_ID, POWERBI_CLIENT_ID, POWERBI_CLIENT_SECRET: missing, empty or blank each stop before any call; no value is ever shown"
+    },
+    {
+      "group": "connectors",
+      "check": "no secret or token appears in output, errors or the saved scan file",
+      "status": "passed",
+      "passed": true,
+      "detail": "3 runs (a scan with a 429, a 503 and a 401, a refused secret, a 403) with a planted secret and token: neither in stdout, stderr or any of 7 files written"
+    },
+    {
+      "group": "connectors",
+      "check": "the call budget keeps every call kind under Microsoft's hourly caps, with at most 16 scans at once",
+      "status": "passed",
+      "passed": true,
+      "detail": "2,500 workspaces: most in any hour modified 1, getInfo 25, scanStatus 100, scanResult 25; 16 scans at once at most, even when 64 were asked for"
+    },
+    {
+      "group": "connectors",
+      "check": "any failed batch (throttled, server errors, timeout, expired result, Failed) makes the scan incomplete with its workspaces missing",
+      "status": "passed",
+      "passed": true,
+      "detail": "throttled, server_error, timeout, result_expired, failed_status: each incomplete with its workspaces listed and rules not checked; other batches carry on"
+    },
+    {
+      "group": "connectors",
+      "check": "a 403, a second 401 or a refused sign-in stops the whole scan and saves nothing",
+      "status": "passed",
+      "passed": true,
+      "detail": "403 on modified, 403 on getInfo, 401 twice, refused secret: each stopped the scan (ScanStopped: nothing is saved) with its own message"
+    },
+    {
+      "group": "connectors",
+      "check": "a real tenant is reached only with every switch: the adapter, offline off, the keys and --live",
+      "status": "passed",
+      "passed": true,
+      "detail": "no flag, --dry-run, --if-configured: no call; --live with offline mode on: refused; run_pipeline.ps1 never passes --live"
+    },
+    {
+      "group": "ci",
+      "check": "CI never reaches Power BI or Microsoft sign-in",
+      "status": "passed",
+      "passed": true,
+      "detail": "no POWERBI_ variable or secret in the workflow; its scan step uses --if-configured; the client reads its keys from .env only and refuses in CI before reading it"
     },
     {
       "group": "reports",

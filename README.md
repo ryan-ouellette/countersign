@@ -101,6 +101,7 @@ countersign/
 │   ├── organization.yml            Organization settings, including the sensitivity ceilings and defaults
 │   └── ai_policy.yml               What kinds of content may reach AI, and what blocks a request
 ├── fixtures/powerbi_service/       A made-up Power BI tenant (contoso.example) for the Service scan
+│   ├── powerbi_admin_api.py        The real Power BI scanner client (read only; off until set up, never in CI)
 ├── scans/                          Saved Service scans (git-ignored)
 ├── profiles/                       Output of profile_data.py
 ├── data/                           DuckDB file and raw downloads (git-ignored)
@@ -297,7 +298,8 @@ supporting candidates and submit it."*
 - [ ] 5. Question answering through certified metrics only, with refused questions logged as the backlog of what to certify next; then evaluation against known answers
 - [ ] 6. Second format: check a Power BI semantic model (PBIP/TMDL files) against the same rubric
 - [ ] Connectors (`docs/plans/connectors.md`): C1a, a read-only Power BI Service scan against a made-up fixture
-  tenant, is built (`python scripts/scan_service.py`); the real Microsoft client (C1b) comes next
+  tenant, is built (`python scripts/scan_service.py`); C1b, the real Microsoft client, is built and stays off until a
+  tenant is set up (`docs/setup/powerbi-trial-tenant.md`)
 
 dbt 1.12 also writes `fec_semantic/target/osi_document.json`, an export in the Open Semantic
 Interchange format (now Apache Ossie), a vendor-neutral standard for semantic model definitions.

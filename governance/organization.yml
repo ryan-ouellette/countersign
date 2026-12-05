@@ -25,8 +25,9 @@ adapters:
   governance_catalog: none                 # only none is built. Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
   service_scanner: fixture                 # the Power BI Service scan (read only). Built: none, fixture (the
-                                           # made-up tenant in fixtures/powerbi_service/, no network).
-                                           # Later: powerbi_admin_api (Microsoft's admin scanner APIs)
+                                           # made-up tenant in fixtures/powerbi_service/, no network) and
+                                           # powerbi_admin_api (Microsoft's admin scanner APIs: sign-in values in
+                                           # .env, runs only by hand with scan_service.py --live, never in CI)
 
 signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
@@ -60,6 +61,9 @@ service_scan:                              # what the Power BI Service scan asks
   exclude_personal_workspaces: true        # leave out people's own "My workspace"
   exclude_inactive_workspaces: true        # leave out deleted and orphaned workspaces
   keep_runs: 30                            # saved scans kept in scans/service/ (git-ignored); 1 to 1000
+  poll_seconds: 30                         # seconds between scan status checks: 30 to 60 (Microsoft's advice)
+  batch_minutes: 30                        # a batch not Succeeded after this long is marked failed: 5 to 120
+  scans_in_flight: 16                      # batches scanning at the same time: 1 to 16 (Microsoft's cap)
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver
