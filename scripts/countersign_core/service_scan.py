@@ -517,6 +517,20 @@ def service_access(scan: dict | None, adapter: str) -> AccessReport:
 
 
 
+# ---------------------------------------------------------------- content fingerprint
+
+# What a scan found, without when it ran or how: run ID, times, call counts and batch details are left out, so two
+# scans of an unchanged tenant have the same fingerprint (the exposure report shows it instead of the run ID).
+FINGERPRINT_KEYS = ("scan_format", "adapter", "stand_in", "complete", "missing_workspaces", "options", "parts",
+                    "counts", "result")
+
+
+def content_fingerprint(scan: dict) -> str:
+    import hashlib
+    content = {k: scan.get(k) for k in FINGERPRINT_KEYS}
+    return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+
+
 # ---------------------------------------------------------------- one-line summaries (command and Status screen)
 
 def _plural(n: int, word: str) -> str:

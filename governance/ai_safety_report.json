@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-03T23:53:44",
+  "checked_at": "2026-12-04T23:52:51",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 62,
+  "passed": 64,
   "failed": 0,
   "not_checked": 0,
-  "total": 62,
+  "total": 64,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "28 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "29 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -284,7 +284,7 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; 2 change(s) in 33 commit(s), all appends; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 55 ledger entries checked; working file matches HEAD"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "200 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "203 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -439,6 +439,20 @@
       "status": "passed",
       "passed": true,
       "detail": "4 fixture files: every address and host is on a reserved example domain"
+    },
+    {
+      "group": "reports",
+      "check": "generated reports aren't rewritten when only their time would change, and a real change is written",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 writers guarded; time-only changes leave JSON and Markdown byte-identical; real changes are written; no run ID or commit count in a saved report"
+    },
+    {
+      "group": "reports",
+      "check": "running the pipeline's file-writing steps twice in a row leaves git status clean",
+      "status": "passed",
+      "passed": true,
+      "detail": "scan, governance check, exposure report and safety report run twice in a temporary copy: the second run changed nothing git tracks"
     }
   ]
 }

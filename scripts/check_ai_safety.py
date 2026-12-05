@@ -24,6 +24,7 @@ What is checked:
     policy     the policy keeps its safe defaults and floors, matches the pinned demo policy, and has one reader
     connectors the Power BI Service scan: identities restricted and kept from AI, missing parts not checked,
                no unknown status taken as success, the adapter required, scans git-ignored, a made-up fixture
+    reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
 from __future__ import annotations
@@ -1279,8 +1280,12 @@ def _():
         "the workflow's checkout must set fetch-depth: 0 so check-append sees every version of the ledger"
     result = append_only_problems(Project())
     assert result.ok, "; ".join(result.problems)
-    return (f"run_pipeline.ps1 and the workflow run check-append; {result.changes} change(s) in {result.commits} "
-            f"commit(s), all appends" + (f"; working file {result.working_file}" if result.working_file else ""))
+    ledger = PROJECT_ROOT / "governance" / "signoffs.jsonl"
+    entries = sum(1 for line in ledger.read_bytes().splitlines() if line.strip()) if ledger.exists() else 0
+    # No commit count here: it grows with every commit, and this detail is saved in ai_safety_report.json, which
+    # should change only when the ledger does (sign.py check-append prints the count).
+    return (f"run_pipeline.ps1 and the workflow run check-append; every committed version is an append; "
+            f"{entries} ledger entries checked" + (f"; working file {result.working_file}" if result.working_file else ""))
 
 
 # ---------------------------------------------------------------- organization settings
@@ -1950,6 +1955,105 @@ def _():
     return f"{len(files)} fixture files: every address and host is on a reserved example domain"
 
 
+# ---------------------------------------------------------------- generated reports
+
+QUIET_REPORTS = {   # writer -> (file it writes, the call that must guard it)
+    "check_governance.py": ("governance/report.json", 'write_json_if_changed(report_path, report, ignore_keys=("checked_at",))'),
+    "check_ai_safety.py": ("governance/ai_safety_report.json", 'ignore_keys=("checked_at",)'),
+    "ai_exposure_report.py": ("governance/ai_exposure_report.md", "write_text_if_changed(Path(args.out), report, ignore_prefixes=(GENERATED,))"),
+    "profile_data.py": ("profiles/main.fct_independent_expenditures.json", "write_if_changed(out, profile)"),
+}
+
+
+@check("reports", "generated reports aren't rewritten when only their time would change, and a real change is written")
+def _():
+    from countersign_core.quiet_write import write_json_if_changed, write_text_if_changed
+    for script, (_, call) in QUIET_REPORTS.items():
+        text = (SCRIPTS / script).read_text(encoding="utf-8")
+        assert call in text, f"{script} must write through its quiet writer ({call})"
+        direct = ("REPORT" + ".write_text(", "report_path" + ".write_text(", "args.out" + ").write_text(")
+        assert not any(d in text for d in direct), f"{script} writes its report directly"
+    folder = TMP / "quiet_reports"
+    folder.mkdir()
+    report, exposure = folder / "report.json", folder / "exposure.md"
+    assert write_json_if_changed(report, {"checked_at": "2026-12-04T10:00:00", "passed": 3}, ["checked_at"])
+    first = report.read_bytes()
+    assert not write_json_if_changed(report, {"checked_at": "2026-12-04T11:00:00", "passed": 3}, ["checked_at"]), \
+        "a JSON report was rewritten when only checked_at changed"
+    assert report.read_bytes() == first and b"\r\n" not in first, "the JSON report's bytes changed"
+    assert write_json_if_changed(report, {"checked_at": "2026-12-04T12:00:00", "passed": 2}, ["checked_at"]), \
+        "a real change to a JSON report was not written"
+    assert json.loads(report.read_text(encoding="utf-8"))["checked_at"] == "2026-12-04T12:00:00"
+    assert write_text_if_changed(exposure, "# R\nGenerated 1\nbody\n", ["Generated "])
+    assert not write_text_if_changed(exposure, "# R\nGenerated 2\nbody\n", ["Generated "]), \
+        "the exposure report was rewritten when only its Generated line changed"
+    assert write_text_if_changed(exposure, "# R\nGenerated 3\nnew body\n", ["Generated "]), \
+        "a real change to the exposure report was not written"
+    source = (SCRIPTS / "ai_exposure_report.py").read_text(encoding="utf-8")
+    assert "latest['run_id']" not in source, "the exposure report shows the scan's random run ID"
+    assert "content_fingerprint(latest)" in source, "the exposure report must show the scan's content fingerprint"
+    safety = next(r for r in RESULTS if r["check"] == "the sign-off ledger is append-only across git history")
+    assert not re.search(r"\d+\s+commit", safety["detail"]), "the append-only detail still carries a commit count"
+    return (f"{len(QUIET_REPORTS)} writers guarded; time-only changes leave JSON and Markdown byte-identical; real "
+            "changes are written; no run ID or commit count in a saved report")
+
+
+@check("reports", "running the pipeline's file-writing steps twice in a row leaves git status clean")
+def _():
+    import shutil
+    import subprocess
+    from countersign_core.quiet_write import write_json_if_changed
+
+    def git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in __import__("os").environ.items() if not k.upper().startswith("GIT_")}
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=120, env=env)
+
+    listed = git(PROJECT_ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if listed.returncode != 0:
+        raise NotChecked("git ls-files failed, so the project can't be copied: run this inside the git checkout")
+    copy = TMP / "twice"
+    for rel in filter(None, listed.stdout.split("\0")):
+        source = PROJECT_ROOT / rel
+        if source.is_file() and source.name != ".env":          # .env is git-ignored anyway; never copied
+            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, copy / rel)
+    for rel in ("fec_semantic/target/manifest.json", "fec_semantic/target/run_results.json"):   # what dbt built here
+        if (PROJECT_ROOT / rel).is_file():
+            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(PROJECT_ROOT / rel, copy / rel)
+    assert git(copy, "init", "-q").returncode == 0, "git init failed in the temporary copy"
+    steps = [["scripts/scan_service.py", "--if-configured"], ["scripts/check_governance.py"],
+             ["scripts/ai_exposure_report.py"]]
+    safety = copy / "governance" / "ai_safety_report.json"
+
+    def run_steps() -> None:
+        for step in steps:
+            subprocess.run([sys.executable, *step], cwd=copy, capture_output=True, text=True, timeout=600)
+        if safety.exists():                                        # the safety report, as main() writes it
+            data = json.loads(safety.read_text(encoding="utf-8"))
+            write_json_if_changed(safety, {**data, "checked_at": dt.datetime.now().isoformat(timespec="seconds")},
+                                  ["checked_at"])
+
+    run_steps()
+    assert git(copy, "add", "-A").returncode == 0, "git add failed in the temporary copy"
+    run_steps()
+    changed = [f for f in git(copy, "diff", "--name-only").stdout.splitlines() if f]
+    added = [f for f in git(copy, "ls-files", "--others", "--exclude-standard").stdout.splitlines() if f]
+    assert not changed and not added, ("the second run changed " + ", ".join(changed + added))
+    return ("scan, governance check, exposure report and safety report run twice in a temporary copy: the second run "
+            "changed nothing git tracks")
+
+
+def safety_report(passed: int, failed: int, not_checked: int) -> dict:
+    """What governance/ai_safety_report.json holds. Only checked_at changes from run to run; every detail is
+    worded so it changes only when what it describes does."""
+    return {
+        "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "policy_sha256": hashlib.sha256(json.dumps(REAL_POLICY, sort_keys=True).encode()).hexdigest()[:16],
+        "passed": passed, "failed": failed, "not_checked": not_checked, "total": len(RESULTS), "results": RESULTS,
+    }
+
+
 def main() -> None:
     passed = sum(1 for r in RESULTS if r["status"] == PASSED and r["passed"] is True)
     failed = sum(1 for r in RESULTS if r["status"] == FAILED)
@@ -1964,12 +2068,10 @@ def main() -> None:
     print(f"\n{passed} of {len(RESULTS)} AI safety checks pass ({failed} failed, {not_checked} not checked).")
     if not_checked:
         print("Not checked never counts as passing: do what each NOT CHECKED line says, then run this again.")
-    REPORT.write_text(json.dumps({
-        "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
-        "policy_sha256": hashlib.sha256(json.dumps(REAL_POLICY, sort_keys=True).encode()).hexdigest()[:16],
-        "passed": passed, "failed": failed, "not_checked": not_checked, "total": len(RESULTS), "results": RESULTS,
-    }, indent=2), encoding="utf-8")
-    print(f"Report written to {REPORT.relative_to(PROJECT_ROOT).as_posix()}")
+    from countersign_core.quiet_write import write_json_if_changed
+    written = write_json_if_changed(REPORT, safety_report(passed, failed, not_checked), ignore_keys=("checked_at",))
+    print(f"Report {'written to' if written else 'unchanged (nothing but the time would change):'} "
+          f"{REPORT.relative_to(PROJECT_ROOT).as_posix()}")
     if passed < len(RESULTS):
         sys.exit(1)
 

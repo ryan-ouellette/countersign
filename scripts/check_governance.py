@@ -38,6 +38,7 @@ from countersign_core.dbt_state import dbt_access
 from countersign_core.governance import evaluate
 from countersign_core.ledger import UNSIGNED
 from countersign_core.project import Project
+from countersign_core.quiet_write import write_json_if_changed
 
 VERDICT = {rules.PASSED: "PASS", rules.FAILED: "FAIL", rules.NOT_CHECKED: "NOT CHECKED"}
 
@@ -54,7 +55,7 @@ def run(project: Project, certified_only: bool = False) -> int:
                 print(r["metric"])
         return 0
 
-    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    write_json_if_changed(report_path, report, ignore_keys=("checked_at",))   # unchanged content: file left alone
     print(f"Checks this machine can run: {dbt.access.describe()}\n")
 
     def details(r):
