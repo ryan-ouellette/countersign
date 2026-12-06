@@ -18,8 +18,10 @@ fec_semantic/dbt_packages/
 fec_semantic/logs/
 logs/
 
-# Secrets (model API key goes in .env in build step 4)
+# Secrets (model API key goes in .env in build step 4). Any .env.* too, except the committed example
 .env
+.env.*
+!.env.example
 
 # dbt local user id
 fec_semantic/.user.yml
@@ -31,10 +33,6 @@ drafts/
 # AI gateway audit log: holds the full text of every request, so it stays on this machine.
 # Share governance/ai_exposure_report.md (a summary of it) instead.
 governance/ai_gateway_log.jsonl
-
-# Update packages
-*.zip
-countersign-catch-up/
 
 # Requirements doc, build spec and decision trail: kept outside the repo (docs/plans/enterprise.md, answer 12)
 Requirements/

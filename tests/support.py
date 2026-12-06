@@ -74,7 +74,7 @@ def write_stand_in_results(project: Project) -> Path:
     return project.run_results
 
 _signers = yaml.safe_load((ROOT / "governance" / "signers.yml").read_text(encoding="utf-8"))["signers"]
-SIGNER = "ryan-ouellette"
+SIGNER = next(iter(_signers))   # the first listed signer, the owner of the real signed models
 IDENTITY = GitIdentity(_signers[SIGNER]["name"], _signers[SIGNER]["email"])
 
 FACT_YML = "fec_semantic/models/marts/fct_independent_expenditures.yml"

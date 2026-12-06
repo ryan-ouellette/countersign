@@ -21,7 +21,7 @@ OPPOSING = "metric:independent_expenditures_opposing"
 REAL_LEDGER = ROOT / "governance" / "signoffs.jsonl"
 TODAY = dt.date(2026, 11, 27)
 SIGNERS = """signers:
-  ryan-ouellette:
+  {signer}:
     name: {name}
     email: {email}
 {role}"""
@@ -29,7 +29,7 @@ SIGNERS = """signers:
 
 def entry(item: str, **extra) -> dict:
     return {"item": item, "kind": "metric", "action": "sign", "fingerprint": "sha256:aaa", "signer": SIGNER,
-            "git_name": "the owner", "git_email": "x@example.com", "signed_on": "2026-11-27",
+            "git_name": "Test Signer", "git_email": "signer@contoso.example", "signed_on": "2026-11-27",
             "signed_at": "2026-11-27T12:00:00+00:00", "rubric_version": 1, "rubric_hash": "sha256:r", **extra}
 
 
@@ -117,7 +117,7 @@ class LedgerFormat(unittest.TestCase):
 class SigningRoles(TempProject):
     def write_signers(self, role="Business Owner"):
         role_line = f"    role: {role}\n" if role is not None else ""
-        text = SIGNERS.format(name=IDENTITY.name, email=IDENTITY.email, role=role_line)
+        text = SIGNERS.format(signer=SIGNER, name=IDENTITY.name, email=IDENTITY.email, role=role_line)
         self.project.signers.write_text(text, encoding="utf-8")
 
     def write_allowed(self, allowed: str | None):

@@ -142,7 +142,7 @@ class PolicyTest(unittest.TestCase):
         gw = self.gateway()
         policy = gw.policy
 
-        def before(audience: str) -> str:                   # _ceiling() as it was at 228a8dc
+        def before(audience: str) -> str:                   # _ceiling() as it was before step 8
             if audience in policy["audience_ceilings"]:
                 return policy["audience_ceilings"][audience]
             if audience in policy["public_only_providers"]:

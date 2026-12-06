@@ -6,8 +6,8 @@ Countersign governs the metadata around a semantic layer (definitions, descripti
 and sign-offs) so the layer is enforced, people are pointed to the right answers, and models are
 AI-ready. It never touches the data itself. AI drafts and fixes metadata, a named person signs it, and
 only signed metadata counts. This repo is the reference implementation on public FEC data
-(independent expenditures, 2024 cycle) with dbt, MetricFlow and DuckDB. Owner: the owner
-(GitHub: ryan-ouellette).
+(independent expenditures, 2024 cycle) with dbt, MetricFlow and DuckDB. Owner: the person listed in
+`governance/signers.yml`.
 
 ## Ground rules (never break these)
 
@@ -52,7 +52,7 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
   status` lists what is signed). Do not edit a signed item (models, dimensions, entities and metrics in
   `fec_semantic/models/marts/*.yml`, their SQL and upstream SQL, the seeds they depend on, and reviews in
-  `fec_semantic/seeds/filing_reviews.csv`) without telling him first: an edit voids the signature.
+  `fec_semantic/seeds/filing_reviews.csv`) without telling the owner first: an edit voids the signature.
 - **Direction rules for future connectors:** never write to source systems (Snowflake, Fabric). Writes
   to Power BI models are metadata only: never data, never measure logic. Collibra is the source of truth.
 - Ask before adding dependencies, and pin every version in `requirements.txt`.
@@ -68,16 +68,14 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Never discard, reset or overwrite uncommitted changes** (`git checkout`, `git restore`, `git reset`,
   `git stash`, `git clean`, or anything else that throws away work in the working tree or index) without
   asking the owner first.
-- **Every commit carries a listed signer's identity.** Each commit's author and committer email (and each
+- **Commit only with this repo's configured git identity.** Each commit's author and committer email (and each
   annotated tag's tagger email) must be one listed in `governance/signers.yml` as of that commit's parent.
   `setup.ps1` sets the repo identity and turns on the tracked pre-push hook (`.githooks/pre-push`);
   `check_commit_identity.py --history` checks every commit in `run_pipeline.ps1`, in the hook and in CI.
-  Never write any other email address or handle into the repo, not even as a blocked example, and never
-  print a wrong address in a message (step 2b of `docs/plans/enterprise.md`). One narrow exception (the owner's
-  answer, 2026-12-03): made-up addresses on reserved example domains (example.com, example.org, example.net, or a
-  domain ending in .example) in files under `fixtures/` and `tests/` only. A real-domain address is refused
-  there too, and every other address is refused everywhere (`countersign_core/repo_addresses.py`, safety
-  check in the identity group).
+  The only email addresses written in the repo are listed signers' and, in files under `fixtures/` and
+  `tests/` only, made-up ones on reserved example domains (example.com, example.org, example.net, or a domain
+  ending in .example). A message names the file and line, never the address (`countersign_core/repo_addresses.py`,
+  safety check in the identity group; step 2b of `docs/plans/enterprise.md`).
 - **The Power BI Service scan only reads.** `scripts/scan_service.py` reads metadata through the adapter in
   `adapters.service_scanner` (built: `none`, `fixture`, `powerbi_admin_api`); it never writes to Power BI, never
   reads data rows, and nothing from a scan goes to AI. People's names, emails, role members and RLS filter text are
@@ -143,6 +141,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 
 ## Current work: Connectors phase, step C1 (Power BI Service scan)
 
+Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
+added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
+come next, by hand.
+
 The enterprise foundations (`docs/plans/enterprise.md`) are done. The Connectors phase is outlined in
 `docs/plans/connectors.md` (C1 to C8). Step C1 is `docs/plans/service_scan.md`, split in two: **C1a is built**
 (fixture tenant, scan core, scan store, `scan_service.py`, the profile fix) and **C1b is built**
@@ -152,7 +154,7 @@ and runs the first live scan by hand, then C2. No rules run on the scan yet (C3)
 
 ## Earlier: step 2, the review app
 
-Goal: The owner never signs by hand-editing YAML again.
+Goal: the owner never signs by hand-editing YAML again.
 
 Items 1 to 3 and 6 (ledger, fingerprints, `sign` command, tests) are built. The approved plan for the rest,
 including the review app, snapshots, removing the in-file signature fields and seed coverage, is

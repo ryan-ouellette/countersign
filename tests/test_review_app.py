@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import FACT_YML, IDENTITY, ROOT, TempProject, needs_dbt_state
+from tests.support import FACT_YML, IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state
 
 from countersign_core import ledger
 from countersign_core.app_settings import write_problems
@@ -94,13 +94,13 @@ class StatusCore(TempProject):
     def test_everything_signed(self):
         self.sign_everything()
         status = build_status(self.project, IDENTITY)
-        self.assertEqual(status.who.label, "the owner, Business Owner")
+        self.assertEqual(status.who.label, f"{IDENTITY.name}, Business Owner")
         self.assertEqual((len(status.models), status.usable_metrics, len(status.metrics)), (3, 5, 5))
         self.assertTrue(status.ledger.ok)
         self.assertEqual(status.ledger.counts[ledger.SIGNED], 46)
         self.assertEqual(status.ledger.without_role, 0)                  # new entries all record a role
         self.assertEqual([(s.signer_id, s.role, s.allowed) for s in status.signers],
-                         [("ryan-ouellette", "Business Owner", True)])
+                         [(SIGNER, "Business Owner", True)])
         self.assertIsNotNone(status.safety.problem)                      # no safety report in a fresh copy
 
     def test_an_unknown_identity_is_not_a_signer(self):

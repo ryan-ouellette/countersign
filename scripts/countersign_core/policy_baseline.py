@@ -1,4 +1,4 @@
-"""The demo policy and what the gateway did with it, recorded from the gateway before step 8 (commit 228a8dc).
+"""The demo policy and what the gateway did with it, recorded from the gateway before step 8.
 
 The safety checks and tests compare today's gateway against these, so moving the sensitivity settings into
 organization.yml (or any later change) can't quietly change what reaches a model or an agent. A deliberate

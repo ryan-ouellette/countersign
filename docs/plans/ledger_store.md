@@ -1,7 +1,7 @@
 # Plan: step 5, swappable ledger storage
 
 Status: **approved 2026-12-02 and built** as two commits, 5a and 5b (see "As built" at the end). Based on the
-code at 3b179ca (241 tests, 39 of 39 safety checks, rubric 8 of 8, ledger 55 entries and 46 signed, history
+code at the end of step 4 (241 tests, 39 of 39 safety checks, rubric 8 of 8, ledger 55 entries and 46 signed, history
 check 26 commits).
 
 Goal: every read and every append of the sign-off ledger goes through one interface, so a Postgres ledger with
@@ -55,8 +55,8 @@ replace or clear, not public and not private.** A safety check enforces it (sect
   today's `serialize` and chaining, so every store stores the same bytes, and a Postgres row would hold the
   line exactly as hashed.
 - **Compare before append.** `append` refuses unless the store's head right now equals `expected_head`, the
-  head the caller planned against. Example: The owner runs `sign.py sign metric:x`, the plan is shown, and before
-  he types "yes" something else appends an entry. Today the entry is written anyway; after this step it says
+  head the caller planned against. Example: the owner runs `sign.py sign metric:x`, the plan is shown, and before
+  they type "yes" something else appends an entry. Today the entry is written anyway; after this step it says
   "The ledger changed since this sign-off was planned (another entry was written). Plan again. Nothing was
   written." A Postgres store enforces the same rule in one transaction, which is what N-007 (many reviewers,
   no lost or duplicated sign-off) needs.
@@ -165,14 +165,14 @@ future waiver about `model:x` can never change whether `model:x` is signed.
 as placeholders here):
 
 ```json
-{"action": "sign", "fingerprint": "sha256:950f68...", "git_email": "<listed email>", "git_name": "<listed name>", "item": "review:1798067", "kind": "review", "method": "sign", "prev": "sha256:b3f294...", "rubric_hash": "sha256:1821d4...", "rubric_version": 1, "signed_at": "2026-11-27T03:07:35+00:00", "signed_on": "2026-11-26", "signer": "ryan-ouellette", "tests_passed": ["..."], "tests_warned": []}
+{"action": "sign", "fingerprint": "sha256:950f68...", "git_email": "<listed email>", "git_name": "<listed name>", "item": "review:1798067", "kind": "review", "method": "sign", "prev": "sha256:b3f294...", "rubric_hash": "sha256:1821d4...", "rubric_version": 1, "signed_at": "2026-11-27T03:07:35+00:00", "signed_on": "2026-11-26", "signer": "<signer-id>", "tests_passed": ["..."], "tests_warned": []}
 ```
 
 The next sign-off after step 5 (schema 3). Keys stay sorted by `serialize`, so the two new keys land in
 alphabetical order; nothing else about the line changes:
 
 ```json
-{"action": "sign", "fingerprint": "sha256:...", "git_email": "<listed email>", "git_name": "<listed name>", "item": "metric:total_independent_expenditures", "kind": "metric", "method": "sign", "prev": "sha256:<hash of line 55>", "rubric_hash": "sha256:...", "rubric_version": 1, "schema": 3, "section": "metadata", "signed_at": "...", "signed_on": "...", "signer": "ryan-ouellette", "signer_role": "Business Owner", "tests_passed": ["..."], "tests_warned": []}
+{"action": "sign", "fingerprint": "sha256:...", "git_email": "<listed email>", "git_name": "<listed name>", "item": "metric:total_independent_expenditures", "kind": "metric", "method": "sign", "prev": "sha256:<hash of line 55>", "rubric_hash": "sha256:...", "rubric_version": 1, "schema": 3, "section": "metadata", "signed_at": "...", "signed_on": "...", "signer": "<signer-id>", "signer_role": "Business Owner", "tests_passed": ["..."], "tests_warned": []}
 ```
 
 ## 5. Room for batches (R-093), not built
@@ -279,7 +279,8 @@ setting or AI path becomes a signer, stay as they are.
 - It lives in `ledger_store.py` as a `jsonl`-only function, because git history is the `jsonl` store's anchor.
   For another store it would report "not checked: no append-only check for this store" and exit 1. A Postgres
   store's equivalent is its outside anchor.
-- Checked by hand today, read only: the ledger changed in 2 of 26 commits (d7e8ea5, c264076), both pure
+- Checked by hand today, read only: the ledger changed in 2 of 26 commits (the one that added the ledger and the one that
+  made it the only signature), both pure
   appends, and there are no merge commits. So it passes on the real history.
 
 New pipeline step after "Sign-off ledger", in `run_pipeline.ps1` and `.github/workflows/checks.yml`:
@@ -365,7 +366,7 @@ python scripts\check_settings.py
 Then a CI rehearsal on a scratch copy (outside the repo, `CI=1` and `COUNTERSIGN_OFFLINE=1`, no data and no
 build results), running the workflow's steps in order, as in step 3.
 
-| | Before (3b179ca) | After 5a | After 5b |
+| | Before (end of step 4) | After 5a | After 5b |
 |---|---|---|---|
 | Unit tests | 241 | 261 | 275 |
 | Safety checks | 39 of 39 | 43 of 43 (A, B, C, E new) | 44 of 44 (D new) |

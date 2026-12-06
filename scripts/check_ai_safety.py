@@ -1480,7 +1480,7 @@ def _():
     sent, _ = gw.prepare("gemini", [Item(k, "text", source(k, lvl), lvl) for k, lvl in PIECES])
     assert all(gw._level(i.sensitivity) == "public" for i in sent), "gemini received non-public content"
     return (f"{len(PIECES)} pieces through {', '.join(BASELINE)}: same ceilings, same sent and withheld as "
-            "recorded at 228a8dc; gemini public only")
+            "recorded before step 8; gemini public only")
 
 
 @check("policy", "only countersign_core/ai_policy.py reads ai_policy.yml, and nothing falls back to a default")

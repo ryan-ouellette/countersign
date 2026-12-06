@@ -15,7 +15,7 @@ from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore
 from countersign_core.signing import commit, item_statuses, plan_sign, revoke
 
 REAL_LEDGER = ROOT / LEDGER_FILE
-REAL_LEDGER_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"   # 55 entries, at 3b179ca
+REAL_LEDGER_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"   # 55 entries, at the end of step 4
 METRIC = "metric:total_independent_expenditures"
 
 

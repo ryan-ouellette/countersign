@@ -9,7 +9,7 @@ import unittest
 
 import yaml
 
-from tests.support import FACT_YML, IDENTITY, ROOT, TempProject, needs_dbt_state
+from tests.support import FACT_YML, IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state
 
 from countersign_core.identity import GitIdentity  # noqa: E402
 
@@ -47,7 +47,7 @@ class DraftTests(TempProject):
         self.assertEqual(result["errors"], [])
         meta = result["metric"]["config"]["meta"]
         self.assertEqual((meta["owner"], meta["drafted_by"], meta["drafted_model"]),
-                         ("ryan-ouellette", "agent", "test-model"))
+                         (SIGNER, "agent", "test-model"))
         for field in ("certified", "certified_by", "certified_on"):
             self.assertNotIn(field, meta)   # signatures live only in the ledger
 
@@ -146,7 +146,7 @@ class DraftTests(TempProject):
         self.assertEqual(drafts.list_drafts(self.project), [])
         entry = self.log_lines()[-1]
         self.assertEqual((entry["event"], entry["metric"], entry["reason"], entry["rejected_by"], entry["moved_to"]),
-                         ("rejected", m["name"], "Counts the wrong thing", "ryan-ouellette", moved))
+                         ("rejected", m["name"], "Counts the wrong thing", SIGNER, moved))
         # who comes from the git identity, never typed text
         self.assertEqual((entry["signer_role"], entry["git_name"], entry["git_email"]),
                          ("Business Owner", IDENTITY.name, IDENTITY.email))

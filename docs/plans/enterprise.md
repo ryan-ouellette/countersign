@@ -3,14 +3,14 @@
 Status: approved 2026-11-29, with the owner's answers to the 13 questions (section 11). Step 1 built 2026-11-29
 (see "Step 1 as built" below). Step 2 built 2026-11-30 (2a and 2b, each in its own session). Step 3 plan approved 2026-11-30 and built 2026-12-01 (see "Step 3 as built"). Step 4 plan approved 2026-12-01. Step 5 plan approved and built 2026-12-02, with step 6 (L3) folded in (see
 "Step 5 as built"). Allowed providers built 2026-12-02 (step 7 below). Step 8, the sensitivity settings move, approved
-and built 2026-12-03 (plan and answers: `docs/plans/sensitivity_settings.md`); the foundations are complete. Based on the code at commit 1837489.
+and built 2026-12-03 (plan and answers: `docs/plans/sensitivity_settings.md`); the foundations are complete. Based on the code after the review app's Status screen (2026-11-27).
 
 Goal: make the parts that will change for the enterprise edition swappable, put every organization choice
 in one settings file, make "not checked" a result of its own, and run the checks on every push, all
-without changing what the owner has signed, the commands he runs today, or how today's 55 ledger entries
+without changing what the owner has signed, the commands the owner runs today, or how today's 55 ledger entries
 verify.
 
-Measured at 1837489 (the baseline every count below starts from):
+Measured after the Status screen, 2026-11-27 (the baseline every count below starts from):
 
 | | Today |
 |---|---|
@@ -93,7 +93,7 @@ class IdentitySource(Protocol):
   `identity=` parameter stays for tests only (a safety check keeps `sign.py` and `scripts/review_app/` from
   passing one).
 - **R-021 keeps working:** `reject_draft` takes no "who" argument; who comes from `current()`.
-- **Commands don't change:** `sign.py sign ... --signer ryan-ouellette [--role ...]` works as today.
+- **Commands don't change:** `sign.py sign ... --signer <signer-id> [--role ...]` works as today.
 - **Ledger fields don't change:** the git adapter still records `git_name` and `git_email`. A future SSO
   adapter needs new entry fields (source and subject); that will be a ledger format change for the owner to
   approve then, not now.
@@ -605,7 +605,7 @@ it is public.
 - Old lists are read in one `git cat-file --batch-check` call for every parent, then each distinct file once
   (cached by file ID). Tags are checked against the list in the commit they tag (today's if it has none).
 - The hook passes every pushed commit to one run of the history check; a deleted ref is skipped.
-- `--configure` was run on the owner's repo. `user.name` and `user.email` were already set to his listed identity,
+- `--configure` was run on the owner's repo. `user.name` and `user.email` were already set to the listed identity,
   so nothing was replaced; it added `user.useConfigOnly = true` and `core.hooksPath = .githooks`.
 - `CLAUDE.md` also gained the rule never to discard, reset or overwrite uncommitted changes without asking.
 
@@ -634,7 +634,7 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
 | # | Question | Answer |
 |---|---|---|
 | 1 | Install a tracked `pre-push` hook, turned on by `setup.ps1`? | **Yes.** It is layer 4 above |
-| 2 | Allow GitHub as committer for merges and edits on github.com? | **No.** the owner merges and edits locally only, so GitHub never becomes a committer. No platform-committer allow-list |
+| 2 | Allow GitHub as committer for merges and edits on github.com? | **No.** The owner merges and edits locally only, so GitHub never becomes a committer. No platform-committer allow-list |
 
 ### Step 3. Rule access levels and "not checked" (R-072, R-071 ready)
 - **Files:** `scripts/countersign_core/rules.py` (new), `rubric.py`, `governance.py`, `signing.py`,
@@ -648,7 +648,7 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
 - **Safety checks (+1, 1 changed):** new: "not checked" never counts as passed; changed: the semantic-layer
   check reports not checked instead of passing with a note.
 - **After:** 209 tests, 36 safety checks, rubric 8 of 8 with 0 not checked, 5 of 5 usable.
-- **Step 3 plan as approved (2026-11-30),** based on the code at beef37e:
+- **Step 3 plan as approved (2026-11-30),** based on the code at the end of step 2:
   - `rules.py` is the generic engine (no dbt imports): `Access`, `Kind`, `Result` (passed, failed or not
     checked, with reasons; it can't be used as true or false), `run` and `combine`. Combining nothing gives
     "not checked", so nothing passes on nothing. A crashing check gives "failed". The dbt side of access lives
@@ -672,7 +672,7 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
 | 6 | Commit the regenerated reports? | **`report.json` and `ai_safety_report.json` only**, with a summary of their contents and a check that they hold no name or email before committing. Not the exposure report or the profile |
 
 - **The owner's two questions before building (2026-11-30):**
-  - **How are stand-ins on GitHub told apart from stand-ins on the owner's machine?** Up to beef37e, only by
+  - **How are stand-ins on GitHub told apart from stand-ins on the owner's machine?** Up to the end of step 2, only by
     environment variables: `CI` (or `TF_BUILD`) plus `COUNTERSIGN_OFFLINE=1`, and the project must not be the
     repository itself. Anyone can set those variables locally. Pointing `COUNTERSIGN_ROOT` at a copy that
     holds stand-ins would then have let `sign.py` (writing to that copy's ledger) and the review app treat
@@ -731,7 +731,7 @@ GitHub's "Keep my email addresses private" and "Block command line pushes that e
   identity adapter is a person-identity adapter, and `allowed_roles` lives only in `organization.yml`.
 - The Status screen shows "Business Owner signing: on/off", worked out from `allowed_roles` (answer 3).
 - **After:** 219 tests, 38 safety checks, rubric 8 of 8; still 46 signed.
-- **Step 4 plan as approved (2026-12-01),** based on the code at bb0a9f2 (224 tests, 36 safety checks):
+- **Step 4 plan as approved (2026-12-01),** based on the code at the end of step 3 (224 tests, 36 safety checks):
   - **Interface** (`identity.py`): `Identity` (source, subject, name, email), `Signer` (ID, name, email, role)
     and `IdentitySource` with `current()`, `signer_for()`, `confirms()`, `people()` and `ledger_fields()`.
     `GitSigners` is the only source. The core keeps `identity_source(project)` (reads `adapters.identity`),
@@ -860,7 +860,7 @@ Steps 4 and 6 stop for the owner before any change. No step changes what the own
 
 - `powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad` (one new step: settings check).
 - `run_app.ps1` and the review app at http://127.0.0.1:8501.
-- `python scripts/sign.py status | verify [--strict] | sign ... --signer ryan-ouellette [--role ...] [--dry-run] | revoke ... | backfill-snapshots`.
+- `python scripts/sign.py status | verify [--strict] | sign ... --signer <signer-id> [--role ...] [--dry-run] | revoke ... | backfill-snapshots`.
 - `python scripts/draft_metric.py ...` with the same providers, and the MCP server in Claude Desktop.
 - `.env` holds API keys, as today. `signers.yml`, `ai_policy.yml` and `rubric.yml` keep their places.
 - No item fingerprint, signature, snapshot or rubric version changes in any step.

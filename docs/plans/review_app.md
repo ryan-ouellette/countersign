@@ -131,8 +131,8 @@ Buttons: "Refresh"; "Run safety checks" runs `scripts/check_ai_safety.py` as a s
 # Roles this organization lets sign in Countersign. Choose from: Business Analyst, Business Owner, Product Owner.
 allowed_roles: [Business Analyst, Business Owner, Product Owner]
 signers:
-  ryan-ouellette:
-    name: the owner
+  signer-one:
+    name: Test Signer
     email: <unchanged>
     role: Business Owner
     admin: true
@@ -206,7 +206,7 @@ such as a signed tag on each ledger commit, would close the gap fully. Not built
 
 ```json
 {"action": "policy", "item": "policy:separation_of_duties", "setting": {"enabled": false},
- "fingerprint": "sha256:<hash of the canonical setting>", "reason": "...", "signer": "ryan-ouellette",
+ "fingerprint": "sha256:<hash of the canonical setting>", "reason": "...", "signer": "<signer-id>",
  "signer_role": "Business Owner", "signer_admin": true, "git_name": "...", "git_email": "...",
  "signed_on": "...", "signed_at": "...", "rubric_version": 1, "rubric_hash": "...", "prev": "..."}
 ```
@@ -387,7 +387,7 @@ All automated tests run in `run_pipeline.ps1`.
 
 1. Move the drafting checks into `countersign_core/drafts.py`, with no change in behaviour.
 2. Snapshots: write them on commit, read them back, add the checks to `verify`, and add
-   `backfill-snapshots`. The owner runs the backfill himself while all 46 fingerprints still match.
+   `backfill-snapshots`. The owner runs the backfill themself while all 46 fingerprints still match.
 3. Decisions C and G together: re-measure the 9-item list on a scratch copy and show it, make the
    changes, and have the owner re-sign the 9 items (in the app later, or with `sign.py` now).
 4. Signer roles (decision I): `signers.yml`, the role check in `plan_sign` and `revoke`, and their unit
@@ -405,13 +405,13 @@ All automated tests run in `run_pipeline.ps1`.
    Part 1 done 2026-11-27: `run_app.ps1`, `scripts/review_app/app.py` and the Status screen, over the read-only
    `countersign_core/status.py`. Refresh is its only control; the "Run safety checks" button was left off
    because it would rewrite the safety report. The Inbox, then Review with signing, each start only when
-   the owner asks, with a plan for his approval.
+   The owner asks, with a plan for their approval.
 8. Screen tests, safety checks, the manual walk-through, and the `CLAUDE.md` Key files table.
 
 Later, with the Collibra connector (not in this build order): separation of duties (decision K) and its
 policy entries (L2, which still needs the owner's OK).
 
-Steps 2 and 3 change what the owner has signed: stop and show him what will change before each one. Step 4
-changes who may sign and, with L1, the ledger entry format: stop and show him first.
+Steps 2 and 3 change what the owner has signed: stop and show the owner what will change before each one. Step 4
+changes who may sign and, with L1, the ledger entry format: stop and show the owner first.
 
 Each step ends with `run_pipeline.ps1 -SkipLoad` passing.

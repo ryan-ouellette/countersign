@@ -69,7 +69,7 @@ Things that differ or are worth knowing:
 
 ## 1. Expected numbers after C1b
 
-| | Now (fa2d255) | After C1b |
+| | Now (after C1a) | After C1b |
 |---|---|---|
 | Unit tests | 361 | about 421 (361 + about 60, listed in section 14) |
 | AI safety checks | 62 / 62 | 74 / 74 (12 new, 2 existing ones widened; section 13) |

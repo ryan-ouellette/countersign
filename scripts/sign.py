@@ -9,9 +9,9 @@ Usage (from the project root):
     python scripts/sign.py verify --strict             # same, but exit 1 on a broken chain or edited item
     python scripts/sign.py verify --strict-ledger      # exit 1 on a broken chain, invalid entry or damaged
                                                        # snapshot; edited items only warn (CI and run_pipeline)
-    python scripts/sign.py sign metric:total_independent_expenditures --signer ryan-ouellette
-    python scripts/sign.py sign fct_independent_expenditures --signer ryan-ouellette --dry-run
-    python scripts/sign.py revoke metric:candidates_targeted --signer ryan-ouellette --reason "..."
+    python scripts/sign.py sign metric:total_independent_expenditures --signer <signer-id>
+    python scripts/sign.py sign fct_independent_expenditures --signer <signer-id> --dry-run
+    python scripts/sign.py revoke metric:candidates_targeted --signer <signer-id> --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
     python scripts/sign.py check-append                # read only: every committed version of the ledger, and
                                                        # the working file, only added lines (run_pipeline, CI)

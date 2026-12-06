@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import FACT_YML, TempProject, needs_dbt_state  # also puts scripts/ on the import path
+from tests.support import FACT_YML, SIGNER, TempProject, needs_dbt_state  # also puts scripts/ on the import path
 
 from countersign_core import ledger
 from countersign_core.ledger_store import JsonlLedgerStore
@@ -19,8 +19,8 @@ from countersign_core.project import ROOT_VARIABLE
 
 
 def entry(item: str, fp: str = "sha256:aaa", rubric_version: int = 1, action: str = "sign") -> dict:
-    e = {"item": item, "kind": "metric", "action": action, "fingerprint": fp, "signer": "ryan-ouellette",
-         "git_name": "the owner", "git_email": "x@example.com", "signed_on": "2026-11-25",
+    e = {"item": item, "kind": "metric", "action": action, "fingerprint": fp, "signer": SIGNER,
+         "git_name": "Test Signer", "git_email": "signer@contoso.example", "signed_on": "2026-11-25",
          "signed_at": "2026-11-25T12:00:00+00:00", "rubric_version": rubric_version, "rubric_hash": "sha256:r",
          "schema": 3, "section": "metadata", "method": action, "signer_role": "Business Owner"}
     return e | ({"reason": "test"} if action == "revoke" else {})
@@ -126,7 +126,7 @@ class StrictLedger(TempProject):
         self.assertIn("ALTERED", text)
         snap.write_bytes(original)
         lines = self.ledger_path.read_text(encoding="utf-8").splitlines()
-        lines[0] = lines[0].replace('"ryan-ouellette"', '"someone-else"', 1)
+        lines[0] = lines[0].replace(f'"{SIGNER}"', '"someone-else"', 1)
         self.ledger_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         code, text = self.run_verify()
         self.assertEqual(code, 1)

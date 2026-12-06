@@ -2,13 +2,13 @@
 
 Status: **approved 2026-12-03** with the recommendations for Q1 to Q7 and three additions (see "the owner's
 answers" at the end). This is "Step 8. Sensitivity settings move to `organization.yml`" in
-`docs/plans/enterprise.md`. Based on commit 228a8dc.
+`docs/plans/enterprise.md`. Based on the code just before step 8.
 
 Requirements: R-091 (sensitivity defaults and ceilings are organization settings), R-033 (a ceiling per
 audience), R-004 (unclassified counts as confidential), product principle 9 (configurable, with a starter
 template). Where this plan differs from the step 8 notes in `enterprise.md`, it says so and why.
 
-Starting point (228a8dc): 299 tests, 49 of 49 safety checks, rubric 8 of 8 (5 of 5 metrics usable), ledger
+Starting point (just before step 8): 299 tests, 49 of 49 safety checks, rubric 8 of 8 (5 of 5 metrics usable), ledger
 55 entries / 46 signed, history check 30 commits OK, policy fingerprint `86981843dfb0b0b4` (I recomputed it
 from today's `ai_policy.yml` before writing this: it matches).
 
@@ -264,10 +264,10 @@ gateway" also tries the new keys at top level and under `sensitivity:`.
 
 ## 10. New unit tests (+18: 299 to 317), in `tests/test_effective_policy.py` unless noted
 
-As built, the numbering differs slightly from the list below: The owner's addition 1 ("lowest ceiling wins" changes no
+As built, the numbering differs slightly from the list below: the owner's addition 1 ("lowest ceiling wins" changes no
 audience's ceiling) and the Q1 hard limit each became a test of their own, and the fixed piece set with its
-recorded results lives in `scripts/countersign_core/policy_baseline.py`, recorded from the gateway at 228a8dc before
-any code changed.
+recorded results lives in `scripts/countersign_core/policy_baseline.py`, recorded from the gateway just before step 8,
+before any code changed.
 
 | # | Test | Proves |
 |---|---|---|
@@ -418,7 +418,7 @@ check) because each floor gets its own test.
 **Additions:**
 
 1. A test that "lowest ceiling wins" changes nothing for the demo: for claude, gemini, ollama and mcp_agent the
-   effective ceiling equals the one `_ceiling()` gave at 228a8dc (test 3, `test_lowest_ceiling_wins_changes_nothing_for_the_demo`).
+   effective ceiling equals the one `_ceiling()` gave just before step 8 (test 3, `test_lowest_ceiling_wins_changes_nothing_for_the_demo`).
 2. A safety check that only `countersign_core/ai_policy.py` reads `ai_policy.yml`: "only countersign_core/ai_policy.py
    reads ai_policy.yml, and nothing falls back to a default" (it also requires the gateway's policy to come only
    from `load_policy()`, and refuses any policy key read with a fallback value).

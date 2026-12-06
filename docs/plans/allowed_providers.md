@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-02** with the owner's answers (end of this file), plus two additions: how tests try
 other lists (section 4a) and refusals counted by reason in the exposure report (section 4).
-Based on the code at 1de6a76 (278 tests, 44 of 44 safety checks, rubric 8 of 8, ledger 55 entries / 46
+Based on the code at the end of step 5 (278 tests, 44 of 44 safety checks, rubric 8 of 8, ledger 55 entries / 46
 signed, history check 28 commits).
 
 Requirements: R-030 (the organization chooses its AI provider; admins select which providers are allowed)
