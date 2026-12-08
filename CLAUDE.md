@@ -149,8 +149,10 @@ The enterprise foundations (`docs/plans/enterprise.md`) are done. The Connectors
 `docs/plans/connectors.md` (C1 to C8). Step C1 is `docs/plans/service_scan.md`, split in two: **C1a is built**
 (fixture tenant, scan core, scan store, `scan_service.py`, the profile fix) and **C1b is built**
 (`docs/plans/service_scan_client.md`: the real Microsoft client, limits and retries, `.env` secrets, the tenant setup
-checklist, quieter reports). It stays off: the demo uses `fixture`. Next: the owner starts the 30-day trial tenant
-and runs the first live scan by hand, then C2. No rules run on the scan yet (C3).
+checklist, quieter reports). The first live scan of the trial tenant ran complete by hand on 2026-12-08 (run
+`20261208T012506Z-powerbi_admin_api-bca840`, `docs/plans/connectors.md`); the committed demo stays on `fixture`.
+Next: C1c, identities inside paths and expressions (R-037), while the trial tenant is still up (not planned yet),
+then C2. No rules run on the scan yet (C3).
 
 ## Earlier: step 2, the review app
 

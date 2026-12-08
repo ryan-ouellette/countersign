@@ -13,6 +13,9 @@ Power BI, needs no capacity and no workspace role, and sends nothing from a scan
   has it).
 - Metadata scanning "requires no special license". Creating shared workspaces and publishing test models needs
   Power BI Pro (or a Pro trial).
+- Pro workspaces (shared capacity) are enough: no Fabric capacity is needed for the scan or the test content.
+- Give the admin user a generic username and display name from the start. Renaming it later doesn't change
+  OneDrive paths already built from the old name, or "configured by" on existing models.
 
 ## 2. Register an app
 
@@ -23,7 +26,8 @@ Note the **Directory (tenant) ID** and the **Application (client) ID**.
 ## 3. Add a client secret with a short expiry
 
 The app → Certificates & secrets → New client secret. **Expiry: 30 days**, created the day the trial starts. Copy the
-secret **value** (not its ID) once, straight into `.env` (step 6). Never paste it anywhere else.
+**Value** column, not **Secret ID**, once, straight into `.env` (step 6). The value is shown only right after you
+create the secret. Never paste it anywhere else.
 
 ## 4. Confirm the app has no Power BI permissions
 
@@ -59,7 +63,8 @@ administrator):
 - **Enhance admin APIs responses with DAX and mashup expressions**: Enabled (needs the previous one).
 - Leave **Service principals can access admin APIs used for updates** off. Countersign never writes.
 
-Settings can take a while to apply. Microsoft doesn't give a time.
+Settings can take a while to apply. Microsoft doesn't give a time; on the first trial tenant they worked after
+about 20 minutes (one data point, not a promise).
 
 - [Enable service principal authentication for admin APIs](https://learn.microsoft.com/en-us/fabric/admin/enable-service-principal-admin-apis)
 - [Set up metadata scanning](https://learn.microsoft.com/en-us/fabric/admin/metadata-scanning-setup)
@@ -70,6 +75,15 @@ Refresh or republish each test semantic model once, and open a report on any Dir
 back without tables. Real-time datasets, models with object-level security, Analysis Services live connections and
 Excel full-fidelity datasets aren't supported and come back with a `schemaRetrievalError`; Countersign records
 Microsoft's reason. [Run metadata scanning](https://learn.microsoft.com/en-us/fabric/governance/metadata-scanning-run)
+
+- Put test content in the shared workspace, never My workspace: the scan skips personal workspaces. Microsoft's
+  built-in samples from the Learn center can leave the semantic model in My workspace, so download the sample
+  `.pbix` and upload it instead: the shared workspace → Import → Report, Paginated Report or Workbook.
+- An uploaded sample's refresh fails (it can't reach the original source). That's expected: uploading counts as
+  publishing, so the scan still returns its tables.
+- To make a model from a CSV: the shared workspace → New item → Semantic model → CSV → Upload file. The file is
+  stored in the uploader's OneDrive, so the uploader's username appears in the data source path and the table's
+  query (see the R-037 follow-up in `docs/plans/connectors.md`).
 
 ## 9. Turn it on and run it
 
@@ -90,7 +104,8 @@ Microsoft's reason. [Run metadata scanning](https://learn.microsoft.com/en-us/fa
 What you might see:
 
 - **"sign-in failed"** with an `AADSTS` code: the tenant ID, client ID or secret in `.env` is wrong, or the secret
-  expired (steps 2, 3 and 6).
+  expired (steps 2, 3 and 6). **`AADSTS7000215`** (invalid client secret) almost always means the secret's ID was
+  copied instead of its value (step 3). Nothing was called or saved; fix `.env` and run again.
 - **403** with "Likely causes": the tenant setting is off or not applied yet, the app isn't in the group, or the app
   has admin-consent permissions (steps 4, 5 and 7). Wait for the settings to apply and run again. If it persists
   after all three are checked, the embedding setting "Allow service principals to use Power BI APIs" is the last

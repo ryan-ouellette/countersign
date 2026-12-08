@@ -6,13 +6,39 @@ own detailed plan and the owner's approval before it is built.
 
 | # | Step | What it adds | Main requirements |
 |---|---|---|---|
-| C1 | **Service scan** (`docs/plans/service_scan.md`) | Read a tenant's metadata through the admin scanner APIs and save the scan with a record of which parts it has. Built against a made-up fixture tenant; the real API client is built and tested with the network blocked | R-073, R-072, R-037, R-051 (collects lineage), N-013 (full scan) |
-| C2 | **First live scan, then changed workspaces only** | Run C1 against the trial tenant once; then hourly scans of changed workspaces (`modifiedSince`) merged into the latest full scan | R-073, N-013 |
+| C1 | **Service scan** (`docs/plans/service_scan.md`) | Read a tenant's metadata through the admin scanner APIs and save the scan with a record of which parts it has. Built against a made-up fixture tenant; the real API client is built, tested with the network blocked, and ran complete against the trial tenant on 2026-12-08 (below) | R-073, R-072, R-037, R-051 (collects lineage), N-013 (full scan) |
+| C1c | **Identities inside paths and expressions** | Classify usernames found inside connection URLs and M expressions (follow-up below). Next, while the trial tenant is still up; not planned yet | R-037 |
+| C2 | **First live scan, then changed workspaces only** | The first live run is done (2026-12-08, below). Still to do: check the fixture against what the real tenant returned, then hourly scans of changed workspaces (`modifiedSince`) merged into the latest full scan | R-073, N-013 |
 | C3 | **Service rules, first set: RLS** | The Service rule runner on the scan, each rule declaring the scan parts it needs; RLS roles, members and filters, and the RLS bypass check. Findings on the Status screen | R-072, R-075 to R-078 |
 | C4 | **Service rules, second set** | Connections, production-only connections for certified models, workspace and report rules; tenant settings baseline | R-079 to R-083, R-070 |
 | C5 | **Model metadata from PBIP/TMDL** | The Power BI checker on a FEC PBIP model: tables, columns, measures, descriptions through the rubric; lineage from each table's own query | R-047, R-051, R-074 |
 | C6 | **Drafting for Power BI items** | AI drafts descriptions and best guesses for measures and columns through the gateway, people's identities withheld. Needs a deliberate policy change (new content kinds), so the fingerprint pin moves then | R-037, principle 4 |
 | C7 | **Write-back to the model** | Signed metadata written to PBIP/TMDL with a dry-run diff and a backup first | R-048 |
 | C8 | **The catalog** | Stand-in catalog (OpenMetadata) read, then write after sign-off; Collibra behind the same adapter; status map | R-049, R-050, R-052 |
+
+## First live scan (2026-12-08)
+
+The owner ran `scan_service.py --live` by hand against the trial tenant (two Pro workspaces with public demo
+content only): run `20261208T012506Z-powerbi_admin_api-bca840`, 2026-12-08 01:25 UTC. One batch, complete in
+32 seconds. Found: 2 workspaces, 2 semantic models (6 tables, 69 columns, 32 measures, 0 roles), 1 report,
+0 dashboards, 0 dataflows, 2 data sources, 1 person (classified restricted). Missing parts: none. Partial parts:
+none. Calls: sign-in 1, modified 1, getInfo 1, scanStatus 1, scanResult 1. Nothing was sent to AI. An earlier
+attempt stopped cleanly at sign-in (`AADSTS7000215`, the secret's ID copied instead of its value): no Power BI
+call, nothing saved, no secret printed. The committed demo stays on `fixture`; the real adapter is set only on
+the owner's machine. Lessons are in `docs/setup/powerbi-trial-tenant.md`.
+
+## Follow-up: identities inside paths and expressions (R-037)
+
+R-037 classifies the people the scan names as people (owners, users, role members) as restricted. The first live
+scan showed that a person can also hide inside other text. A CSV uploaded in the browser is stored in the
+uploader's OneDrive, whose address is built from their username, so the username turns up in the data source's
+connection URL (`datasourceInstances[].connectionDetails.url`) and in the table's M expression
+(`tables[].source[].expression`). For example, a file uploaded by a made-up user at `contoso.example` comes back
+as `https://contoso.example/personal/jordan_contoso_example/Documents/fec_ie_2024.csv` in both places, and
+neither field is classified today. Nothing leaks now, because saved scans stay in the git-ignored
+`scans/service/` and nothing from a scan reaches AI, but a later step that shows connection strings (C4) or
+drafts from expressions (C6) would carry the name along. The owner decided (2026-12-07) that this is the next
+step, C1c, built while the trial tenant is still up so it can be tested against the real uploaded CSV. It gets
+its own plan first.
 
 Source connectors (Snowflake, Fabric) and lineage across systems follow C8 (R-051 second phase, R-064).
