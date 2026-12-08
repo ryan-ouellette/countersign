@@ -2,7 +2,9 @@
 
 The second and last module besides load_fec.py that may reach the network, and only these two hosts:
 login.microsoftonline.com (sign-in) and api.powerbi.com (the four scanner calls). Every request goes through one
-function, _send(), which checks it against ALLOWED_CALLS before anything is sent; there is no write call.
+function, _send(), which checks it against ALLOWED_CALLS before anything is sent; there is no write call. From
+Connectors C2 the modified call may carry modifiedSince, only in Microsoft's format and only 30 minutes to 30 days
+before Microsoft's time, taken from the sign-in answer's Date header (never this machine's clock).
 
     connect(project, ...)   the client, or a stop before any call: offline mode and CI refuse before .env is read;
                             then the allow-list self-check; then the three .env keys (a missing or empty one stops,
@@ -29,6 +31,7 @@ Setup: docs/setup/powerbi-trial-tenant.md. Runs only by hand: python scripts/sca
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import re
 import ssl
@@ -63,6 +66,8 @@ class Call:
     path: str                       # {id} stands for one GUID
     query: tuple[str, ...] = ()     # the only query keys allowed; each value is "true" or "false"
     body: str = "none"              # none, form (sign-in) or workspaces ({"workspaces": [1 to 100 GUIDs]})
+    since: tuple[str, ...] = ()     # query keys whose value is a time (C2): exactly SINCE_FORMAT, and 30 minutes to
+                                    # 30 days before Microsoft's time (check_request is given it)
 
     def path_pattern(self) -> re.Pattern:
         return re.compile(re.escape(self.path).replace(re.escape("{id}"), GUID) + r"\Z")
@@ -71,13 +76,18 @@ class Call:
 ALLOWED_CALLS: dict[str, Call] = {
     "token": Call("POST", "login.microsoftonline.com", "/{id}/oauth2/v2.0/token", body="form"),
     "modified": Call("GET", "api.powerbi.com", ADMIN + "/modified",
-                     ("excludePersonalWorkspaces", "excludeInActiveWorkspaces")),   # modifiedSince comes in C2
+                     ("excludePersonalWorkspaces", "excludeInActiveWorkspaces"), since=("modifiedSince",)),
     "getInfo": Call("POST", "api.powerbi.com", ADMIN + "/getInfo", tuple(API_OPTIONS[o] for o in OPTIONS),
                     body="workspaces"),
     "scanStatus": Call("GET", "api.powerbi.com", ADMIN + "/scanStatus/{id}"),
     "scanResult": Call("GET", "api.powerbi.com", ADMIN + "/scanResult/{id}"),
 }
 
+# modifiedSince (Connectors C2): Microsoft's sample format, and its window: "30 minutes (to allow workspace changes to
+# take effect) to 30 days prior to the current time" (GetModifiedWorkspaces).
+SINCE_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.0000000Z\Z")
+SINCE_NEWEST = dt.timedelta(minutes=30)
+SINCE_OLDEST = dt.timedelta(days=30)
 TIMEOUT_SECONDS = 60
 MAX_BODY_BYTES = 256 * 1024 * 1024
 HOURLY_CAPS = {"modified": 30, "getInfo": 500, "scanStatus": 10_000, "scanResult": 500}   # Microsoft's
@@ -192,11 +202,31 @@ class UrllibTransport:
 
 # ---------------------------------------------------------------- requests, checked before sending
 
-def _query_text(query: Mapping[str, bool]) -> str:
-    return urllib.parse.urlencode({k: "true" if v else "false" for k, v in query.items()})
+def format_since(moment: dt.datetime) -> str:
+    """A modifiedSince value in Microsoft's sample format: 2026-12-14T08:30:00.0000000Z (UTC, whole seconds)."""
+    return moment.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + ".0000000Z"
 
 
-def build_url(name: str, ident: str | None = None, query: Mapping[str, bool] | None = None) -> str:
+def since_problem(value: str, now: dt.datetime | None) -> str | None:
+    """Why a modifiedSince value may not be sent, or None. Never repeats the value."""
+    if not SINCE_FORMAT.match(value):
+        return "is not in Microsoft's format (YYYY-MM-DDTHH:MM:SS.0000000Z)"
+    if now is None:
+        return "can't be checked: Microsoft's time isn't known yet"
+    moment = dt.datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
+    if moment > now - SINCE_NEWEST:
+        return "is less than 30 minutes before Microsoft's time"
+    if moment < now - SINCE_OLDEST:
+        return "is more than 30 days before Microsoft's time"
+    return None
+
+
+def _query_text(query: Mapping[str, bool | str]) -> str:
+    return urllib.parse.urlencode({k: v if isinstance(v, str) else ("true" if v else "false") for k, v in query.items()},
+                                  safe=":")
+
+
+def build_url(name: str, ident: str | None = None, query: Mapping[str, bool | str] | None = None) -> str:
     call = ALLOWED_CALLS.get(name)
     if call is None:
         raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
@@ -205,9 +235,9 @@ def build_url(name: str, ident: str | None = None, query: Mapping[str, bool] | N
     return url + (f"?{_query_text(query)}" if query else "")
 
 
-def check_request(name: str, method: str, url: str, body: bytes | None) -> None:
+def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.datetime | None = None) -> None:
     """Raise NotAllowedCall unless this exact request is one ALLOWED_CALLS allows. Messages name the method, host
-    and path only, never a query value, header or body."""
+    and path only, never a query value, header or body. `now` is Microsoft's time, for a time-valued key (C2)."""
     call = ALLOWED_CALLS.get(name)
     parts = urllib.parse.urlsplit(url)
     where = f"{method} {parts.hostname or '?'}{parts.path}"
@@ -227,7 +257,11 @@ def check_request(name: str, method: str, url: str, body: bytes | None) -> None:
         raise NotAllowedCall(f"{where}: no fragment allowed. Nothing was sent.")
     pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
     for key, value in pairs:
-        if key not in call.query or value not in ("true", "false"):
+        if key in call.since:
+            problem = since_problem(value, now)
+            if problem:
+                raise NotAllowedCall(f"{where}: {key} {problem}. Nothing was sent.")
+        elif key not in call.query or value not in ("true", "false"):
             raise NotAllowedCall(f"{where}: query option {key!r} is not allowed for {name}. Nothing was sent.")
     if len({k for k, _ in pairs}) != len(pairs):
         raise NotAllowedCall(f"{where}: a query option is repeated. Nothing was sent.")
@@ -254,6 +288,8 @@ def self_check() -> None:
     methods = sorted(c.method for c in ALLOWED_CALLS.values())
     if methods != ["GET", "GET", "GET", "POST", "POST"] or {c.host for c in ALLOWED_CALLS.values()} != set(ALLOWED_HOSTS):
         raise ScanStopped("the Power BI call allow-list is not the one this version was reviewed with")
+    if {name: c.since for name, c in ALLOWED_CALLS.items() if c.since} != {"modified": ("modifiedSince",)}:
+        raise ScanStopped("only the modified call may take a time (modifiedSince); the allow-list says otherwise")
 
 
 # ---------------------------------------------------------------- secrets and messages
@@ -421,10 +457,32 @@ class AdminApiScanner:
         self.call_times: dict[str, list[str]] = {}
         self.errors: dict[str, str] = {}
         self.sign_ins = 0
+        self._server_at: tuple[dt.datetime, float] | None = None   # Microsoft's Date at the last sign-in, and our clock
+        self.server_started_at: str | None = None                 # Microsoft's time at the first sign-in (C2)
         self._responses = scan_shape.ResponsesSeen(vocabulary or scan_shape.load_vocabulary())
 
     def __repr__(self) -> str:
         return f"AdminApiScanner(tenant set, client set, secret hidden, token {'hidden' if self._token else 'none'})"
+
+    def tenant_key(self) -> str:
+        """A short fingerprint of the tenant ID, so a changed-only run never builds on another tenant's scan (C2).
+        Saved in the git-ignored scan, never printed."""
+        return hashlib.sha256(self._tenant.strip().lower().encode("utf-8")).hexdigest()[:12]
+
+    def server_now(self) -> dt.datetime | None:
+        """Microsoft's time now, from the Date header of the last sign-in answer plus our clock since; None until a
+        sign-in answered with a readable Date."""
+        if self._server_at is None:
+            return None
+        moment, at = self._server_at
+        return moment + dt.timedelta(seconds=self.clock.now() - at)
+
+    def clock_skew_seconds(self) -> float | None:
+        """How far this machine's clock is from Microsoft's (positive: ours is ahead), or None."""
+        server = self.server_now()
+        if server is None:
+            return None
+        return (self._wall_start + dt.timedelta(seconds=self.clock.now() - self._clock_start) - server).total_seconds()
 
     def secrets(self) -> list[str]:
         """What must never appear in any output or file: the secret and the current token."""
@@ -438,13 +496,13 @@ class AdminApiScanner:
         return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---- the one sending function
-    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool] | None = None,
+    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool | str] | None = None,
               body: bytes | None = None, content_type: str | None = None) -> Response:
         call = ALLOWED_CALLS.get(name)
         if call is None:
             raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
         url = build_url(name, ident, query)
-        check_request(name, call.method, url, body)
+        check_request(name, call.method, url, body, now=self.server_now())
         wait = self.budget.wait_for(name)
         if wait > self.max_budget_wait:
             raise ScanError(f"the hourly call budget for {name} is used up for another {int(wait)} seconds", "budget")
@@ -499,9 +557,14 @@ class AdminApiScanner:
                                f"No Power BI call was made. See {SETUP_DOC}.") from None
         self._token = _Token(value, self.clock.now() + lifetime)
         self.sign_ins += 1
+        server = _http_date(response.header("Date"))
+        if server is not None:
+            self._server_at = (server, self.clock.now())
+            if self.server_started_at is None:
+                self.server_started_at = server.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---- one call, with retries
-    def _call(self, name: str, ident: str | None = None, query: Mapping[str, bool] | None = None,
+    def _call(self, name: str, ident: str | None = None, query: Mapping[str, bool | str] | None = None,
               body: bytes | None = None) -> object:
         throttled = server = 0
         renewed = False
@@ -559,10 +622,21 @@ class AdminApiScanner:
             raise ScanError(f"{name} was refused ({describe(name, response)})", "refused")
 
     # ---- the Scanner interface
-    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool) -> list[str]:
+    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool,
+                            since: dt.datetime | None = None) -> list[str]:
+        """Workspace IDs: every one, or with `since` only those Microsoft says changed after it (C2). `since` must be
+        30 minutes to 30 days before Microsoft's time (from the sign-in answer's Date); check_request refuses
+        anything else before it is sent."""
+        query: dict[str, bool | str] = {"excludePersonalWorkspaces": exclude_personal,
+                                        "excludeInActiveWorkspaces": exclude_inactive}
+        if since is not None:
+            self._bearer()                                 # sign in first: Microsoft's time comes with it
+            if self.server_now() is None:
+                raise ScanStopped("couldn't ask which workspaces changed: Microsoft's sign-in answer had no readable "
+                                  "Date, so modifiedSince can't be checked against Microsoft's time. Nothing was scanned.")
+            query["modifiedSince"] = format_since(since)
         try:
-            data = self._call("modified", query={"excludePersonalWorkspaces": exclude_personal,
-                                                 "excludeInActiveWorkspaces": exclude_inactive})
+            data = self._call("modified", query=query)
         except ScanError as e:
             raise ScanStopped(f"couldn't list the workspaces: {e}. Nothing was scanned.") from None
         if not isinstance(data, list):
@@ -609,6 +683,20 @@ class AdminApiScanner:
         header)") and the body's field paths with their types. Never a header value or a body value; the token answer's
         body and scanResult's result are not recorded at all."""
         return self._responses.record()
+
+
+def _http_date(value: str | None) -> dt.datetime | None:
+    """An HTTP Date header as a UTC time, or None when it is missing or unreadable."""
+    if not value:
+        return None
+    try:
+        from email.utils import parsedate_to_datetime
+        moment = parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError, IndexError):
+        return None
+    if moment is None or moment.tzinfo is None:
+        return None
+    return moment.astimezone(dt.timezone.utc)
 
 
 def _retry_after(response: Response) -> int | None:

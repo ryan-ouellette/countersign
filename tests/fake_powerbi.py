@@ -6,6 +6,8 @@ network_blocked() makes sure nothing else does either."""
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
+import email.utils
 import json
 import socket
 import ssl
@@ -53,16 +55,21 @@ def _workspace_id(n: int) -> str:
 class FakeTransport:
     """script: call name -> list of entries used before the normal answer, one per call: a recorded response name,
     "timeout" (no answer) or "ok" (the normal answer). statuses: recorded scanStatus responses each scan reports in
-    turn, the last repeating. generated: answer with that many empty workspaces instead of the fixture tenant."""
+    turn, the last repeating. generated: answer with that many empty workspaces instead of the fixture tenant.
+    server_time: Microsoft's time, sent as the sign-in answer's Date and used for modifiedSince (default: now);
+    date_header=False leaves Date out."""
 
     def __init__(self, script: dict[str, list[str]] | None = None,
                  statuses: tuple[str, ...] = ("scanStatus_notstarted", "scanStatus_succeeded"),
                  generated: int | None = None, planted: str = FAKE_SECRET,
-                 status_for_batch: dict[int, tuple[str, ...]] | None = None, token_lifetime: int | None = None):
+                 status_for_batch: dict[int, tuple[str, ...]] | None = None, token_lifetime: int | None = None,
+                 server_time: dt.datetime | None = None, date_header: bool = True):
         self.script = {k: list(v) for k, v in (script or {}).items()}
         self.statuses, self.status_for_batch = statuses, status_for_batch or {}
         self.generated, self.planted, self.token_lifetime = generated, planted, token_lifetime
-        self.fixture = scan.FixtureScanner(FIXTURE)
+        self.server_time = server_time or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        self.date_header = date_header
+        self.fixture = scan.FixtureScanner(FIXTURE, now=lambda: self.server_time)
         self.requests: list[api.Request] = []
         self.scans: dict[str, dict] = {}
         self.open: set[str] = set()
@@ -88,7 +95,13 @@ class FakeTransport:
             body = json.loads(text)
             body["expires_in"] = self.token_lifetime
             text = json.dumps(body)
-        return api.Response(entry["status"], dict(entry["headers"]), text.encode("utf-8"))
+        headers = dict(entry["headers"])
+        if "Date" in headers:
+            if self.date_header:
+                headers["Date"] = email.utils.format_datetime(self.server_time, usegmt=True)
+            else:
+                del headers["Date"]
+        return api.Response(entry["status"], headers, text.encode("utf-8"))
 
     @staticmethod
     def ok(data) -> api.Response:
@@ -114,8 +127,15 @@ class FakeTransport:
         if name == "modified":
             if self.generated is not None:
                 return self.ok([{"id": _workspace_id(i)} for i in range(self.generated)])
-            ids = self.fixture.modified_workspaces(query.get("excludePersonalWorkspaces") == "true",
-                                                   query.get("excludeInActiveWorkspaces") == "true")
+            since = query.get("modifiedSince")
+            moment = (dt.datetime.strptime(since[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
+                      if since else None)
+            try:
+                ids = self.fixture.modified_workspaces(query.get("excludePersonalWorkspaces") == "true",
+                                                       query.get("excludeInActiveWorkspaces") == "true", since=moment)
+            except scan.ScanStopped:                      # Microsoft refuses a modifiedSince outside its window
+                return api.Response(400, {"Content-Type": "application/json"},
+                                    b'{"error": {"code": "InvalidRequest", "message": "Bad modifiedSince."}}')
             return self.ok([{"id": i} for i in ids])
         if name == "getInfo":
             ids = json.loads(request.body)["workspaces"]

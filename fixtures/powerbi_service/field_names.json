@@ -1,5 +1,24 @@
 {
  "_about": "The only words scan_service.py --compare-fixture and a live run's responses_seen may print or save as a field or header name (Connectors C2). Any other key or header, whatever it looks like, becomes '(unlisted key)' or '(unlisted header)', so nothing from a tenant can be printed. scan_fields: the property names in the Definitions of Microsoft's GetScanResult, GetScanStatus and GetModifiedWorkspaces pages (read 2026-12-07), plus every key in the Contoso fixture and its recorded responses. header_names: common HTTP headers and the ones Microsoft's docs and the recorded responses use. Add a word only when it is a Microsoft field or header name.",
+ "_sources": {
+  "scan_fields": [
+   "Power BI REST API, Admin: WorkspaceInfo - Get Scan Result (Definitions)",
+   "Power BI REST API, Admin: WorkspaceInfo - Get Scan Status",
+   "Power BI REST API, Admin: WorkspaceInfo - Get Modified Workspaces"
+  ],
+  "documented_elsewhere": {
+   "isEffectiveIdentityRequired": [
+    "Power BI REST API: Datasets - Get Dataset (Dataset)",
+    "Power BI REST API, Admin: Datasets - Get Datasets As Admin (AdminDataset)"
+   ],
+   "isEffectiveIdentityRolesRequired": [
+    "Power BI REST API: Datasets - Get Dataset (Dataset)",
+    "Power BI REST API, Admin: Datasets - Get Datasets As Admin (AdminDataset)"
+   ]
+  },
+  "links": "docs/plans/service_scan_changed.md, 'Field names added in commit 2' (no real host may be written under fixtures/)",
+  "note": "isEffectiveIdentityRequired and isEffectiveIdentityRolesRequired are Dataset fields on the datasets pages, not in GetScanResult's definitions (checked 2026-12-08). storageMode, columnType and a lowercase contentProviderType were not found on any Microsoft page read (the scanner documents targetStorageMode and ContentProviderType), so they are not listed yet."
+ },
  "scan_fields": [
   "account",
   "appId",
@@ -59,6 +78,8 @@
   "id",
   "identifier",
   "identityProvider",
+  "isEffectiveIdentityRequired",
+  "isEffectiveIdentityRolesRequired",
   "isHidden",
   "isOnDedicatedCapacity",
   "isOwnedByMe",

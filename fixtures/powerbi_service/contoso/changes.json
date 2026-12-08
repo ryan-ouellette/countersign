@@ -1,0 +1,8 @@
+{
+  "_about": "Made up (Connectors C2). When each workspace of the Contoso fixture last changed, in minutes before now, so the demo never ages out. The fixture's modified call with modifiedSince returns the workspaces changed after that time. Finance changed 45 minutes ago; Sales Analytics a week ago; Marketing Sandbox three days ago.",
+  "changed_minutes_ago": {
+    "00000000-0000-4000-8000-000000000101": 10080,
+    "00000000-0000-4000-8000-000000000102": 45,
+    "00000000-0000-4000-8000-000000000103": 4320
+  }
+}

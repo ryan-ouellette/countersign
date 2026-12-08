@@ -167,10 +167,12 @@ C2 is `docs/plans/service_scan_changed.md` (approved 2026-12-07, four commits). 
 `scan_service.py --compare-fixture` prints a saved real scan's shape against the fixture (field paths, types and
 counts; only words from `fixtures/powerbi_service/field_names.json`), live runs record each answer's shape
 (`responses_seen`), and pruning keeps each adapter's newest complete scan, so fixture pipeline runs can't push out a
-real one. Next: the owner runs `--compare-fixture` on the Dec 8 scan and pastes the output; then commit 2 (the
-`full_scan_every_hours` setting, `modifiedSince` on the allow-list, Microsoft's time, `tenant_key`, `scan_format`
-2), commit 3 (changed-only runs and the merge, built only after that paste), and later the fixture correction. No
-rules run on the scan yet (C3).
+real one. **Commit 2 is built:** `service_scan.full_scan_every_hours` (1 to 720, default 24), `modifiedSince` on the
+modified call only (Microsoft's format, 30 minutes to 30 days before Microsoft's time, which comes from the sign-in
+answer's `Date`), `tenant_key` (a hash of the tenant ID), `scan_format` 2 (`kind`, `server_started_at`), the
+fixture's `changes.json`, and two documented dataset fields added to the vocabulary. The owner's comparison of the
+Dec 8 scan is recorded in the plan. Next: commit 3 (changed-only runs and the merge), then the fixture correction
+(commit 4, its own short plan). No rules run on the scan yet (C3).
 
 ## Earlier: step 2, the review app
 

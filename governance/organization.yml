@@ -64,6 +64,9 @@ service_scan:                              # what the Power BI Service scan asks
   poll_seconds: 30                         # seconds between scan status checks: 30 to 60 (Microsoft's advice)
   batch_minutes: 30                        # a batch not Succeeded after this long is marked failed: 5 to 120
   scans_in_flight: 16                      # batches scanning at the same time: 1 to 16 (Microsoft's cap)
+  full_scan_every_hours: 24                # a changed-only run (scan_service.py --changed) becomes a full scan when the
+                                           # last full scan of this tenant started this many hours ago or more. Some
+                                           # changes, such as access, may not mark a workspace as modified. 1 to 720
   identity_patterns:                       # text that means a person is inside a value (R-037). Any scan value
                                            # that matches is restricted and never sent to AI. Built in, always on:
                                            # onedrive_personal, email, windows_user_folder, mac_user_folder,

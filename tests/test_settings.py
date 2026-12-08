@@ -232,6 +232,7 @@ class SettingsTest(TempProject):
             "lineage": True, "datasource_details": True, "dataset_schema": True, "dataset_expressions": True,
             "artifact_users": True, "exclude_personal_workspaces": True, "exclude_inactive_workspaces": True,
             "keep_runs": 30, "poll_seconds": 30, "batch_minutes": 30, "scans_in_flight": 16,
+            "full_scan_every_hours": 24,
             "identity_patterns": {"home_share": r"(?i)\\\\files\.contoso\.example\\home\\[^\\\s" + "\"']+"}})
 
     # 19
@@ -305,6 +306,10 @@ class SettingsTest(TempProject):
     # 26
     def test_scans_in_flight_is_1_to_16(self):
         self._range("scans_in_flight", 16, 1, 16, (0, 17, 8.0))
+
+    # 26b (Connectors C2)
+    def test_full_scan_every_hours_is_1_to_720(self):
+        self._range("full_scan_every_hours", 24, 1, 720, (0, 721, 24.5, "24", True))
 
     # 27 (Connectors C1c)
     def test_identity_patterns_add_to_the_built_in_ones_demo_has_one_template_none(self):

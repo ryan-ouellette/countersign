@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import hashlib
 import json
 import re
 import time
@@ -41,6 +42,11 @@ from .settings import IDENTITY_PATTERNS_BUILT_IN, load_setting
 ADAPTERS = ("none", "fixture", "powerbi_admin_api")
 FIXTURE_DIR = Path("fixtures") / "powerbi_service" / "contoso"
 
+SCAN_FORMAT = 2                          # 2 from Connectors C2: kind, tenant_key, server_started_at. Format 1 scans
+                                         # (before C2) are read as full scans with no tenant_key (scan_kind, tenant_of)
+FIXTURE_TENANT = "contoso.example"       # what the fixture's tenant_key is made from
+SINCE_NEWEST = dt.timedelta(minutes=30)  # Microsoft answers modifiedSince only 30 minutes to 30 days back
+SINCE_OLDEST = dt.timedelta(days=30)
 BATCH_SIZE = 100                         # Microsoft: 1 to 100 workspace IDs per getInfo call
 # Defaults; scan_service.py passes the organization's service_scan.poll_seconds, batch_minutes, scans_in_flight.
 DEADLINE_SECONDS = 30 * 60               # how long one batch may take before it counts as failed
@@ -101,7 +107,8 @@ class Scanner(Protocol):
     name: str
     stand_in: bool
 
-    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool) -> list[str]: ...
+    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool,
+                            since: dt.datetime | None = None) -> list[str]: ...
     def request_scan(self, workspace_ids: list[str], options: dict[str, bool]) -> str: ...
     def scan_status(self, scan_id: str) -> str: ...
     def scan_result(self, scan_id: str) -> dict: ...
@@ -114,16 +121,23 @@ class FixtureScanner:
 
     Each batch is cut from scan_result.json, leaving out what the options or the tenant's settings
     (tenant_settings.json) say Power BI would leave out, so the parts code runs as it would for a real tenant.
-    `statuses` is the sequence of scan states each batch reports before its last one repeats.
+    `statuses` is the sequence of scan states each batch reports before its last one repeats. "Changed since" (C2)
+    comes from changes.json: when each workspace last changed, in minutes before `now()`, so the demo never ages out.
     """
 
     name = "fixture"
     stand_in = True
 
-    def __init__(self, folder: Path, statuses: Iterable[str] = ("NotStarted", SUCCEEDED)):
+    def __init__(self, folder: Path, statuses: Iterable[str] = ("NotStarted", SUCCEEDED),
+                 now: Callable[[], dt.datetime] | None = None):
         self.folder = folder
+        self.now = now or utc_now
         self.tenant = json.loads((folder / "scan_result.json").read_text(encoding="utf-8"))
         self.modified = [w["id"] for w in json.loads((folder / "modified.json").read_text(encoding="utf-8"))]
+        changes = folder / "changes.json"
+        self.changed_minutes_ago: dict[str, float] = (
+            json.loads(changes.read_text(encoding="utf-8")).get("changed_minutes_ago", {}) if changes.exists() else {})
+        self.server_started_at: str | None = None
         self.settings = json.loads((folder / "tenant_settings.json").read_text(encoding="utf-8"))
         self.statuses = list(statuses)
         self.jobs: dict[str, dict] = {}
@@ -139,10 +153,24 @@ class FixtureScanner:
     def _workspace(self, workspace_id: str) -> dict | None:
         return next((w for w in self.tenant["workspaces"] if w["id"] == workspace_id), None)
 
-    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool) -> list[str]:
-        self.calls.append(("modified", (exclude_personal, exclude_inactive)))
+    def tenant_key(self) -> str:
+        return tenant_key_of(FIXTURE_TENANT)
+
+    def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool,
+                            since: dt.datetime | None = None) -> list[str]:
+        now = self.now()
+        if self.server_started_at is None:
+            self.server_started_at = iso(now)             # the fixture's "Microsoft's time"
+        self.calls.append(("modified", (exclude_personal, exclude_inactive) + ((iso(since),) if since else ())))
+        if since is not None and not (now - SINCE_OLDEST <= since <= now - SINCE_NEWEST):
+            raise ScanStopped("couldn't ask which workspaces changed: like Microsoft, the fixture answers "
+                              "modifiedSince only 30 minutes to 30 days back. Nothing was scanned.")
         found = []
         for workspace_id in self.modified:
+            if since is not None:
+                ago = self.changed_minutes_ago.get(workspace_id)
+                if ago is None or now - dt.timedelta(minutes=float(ago)) <= since:
+                    continue
             w = self._workspace(workspace_id) or {}
             if exclude_personal and w.get("type") == "PersonalGroup":
                 continue
@@ -225,6 +253,23 @@ def scanner_for(project: Project, adapter: str | None = None) -> FixtureScanner 
 
 def utc_now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
+
+
+def tenant_key_of(tenant: str) -> str:
+    """The first 12 hex characters of a SHA-256 of a tenant ID (or the fixture's name): which tenant a scan is of,
+    without saying which (C2). Saved in the git-ignored scan, never printed."""
+    return hashlib.sha256(tenant.strip().lower().encode("utf-8")).hexdigest()[:12]
+
+
+def scan_kind(saved: dict) -> str:
+    """full or changed. A format 1 scan (before C2) is a full scan."""
+    return "changed" if saved.get("kind") == "changed" else "full"
+
+
+def tenant_of(saved: dict) -> str | None:
+    """The scan's tenant_key, or None for a format 1 scan (which can't be built on)."""
+    key = saved.get("tenant_key")
+    return key if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{12}", key) else None
 
 
 def iso(moment: dt.datetime) -> str:
@@ -345,11 +390,16 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
     record_calls = getattr(scanner, "call_record", None)
     record_responses = getattr(scanner, "responses_seen", None)     # the real client only (Connectors C2)
     extra = {"responses_seen": record_responses()} if record_responses else {}
+    key_of = getattr(scanner, "tenant_key", None)
     return {
-        "scan_format": 1,
+        "scan_format": SCAN_FORMAT,
         "adapter": scanner.name,
         "stand_in": bool(scanner.stand_in),
+        "kind": "full",
+        "kind_reason": None,
+        "tenant_key": key_of() if key_of else None,
         "started_at": iso(started),
+        "server_started_at": getattr(scanner, "server_started_at", None),   # Microsoft's time; None if unknown
         "finished_at": iso(utc_now()),
         "options": {**{k: bool(options[k]) for k in OPTIONS}, **{k: bool(filters[k]) for k in WORKSPACE_FILTERS}},
         "complete": complete,

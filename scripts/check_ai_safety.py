@@ -2122,7 +2122,7 @@ def _():
         "another path": ("modified", "GET", "https://api.powerbi.com/v1.0/myorg/admin/groups", None),
         "another host": ("modified", "GET", "https://api.powerbi.example/v1.0/myorg/admin/workspaces/modified", None),
         "http": ("modified", "GET", "http://api.powerbi.com/v1.0/myorg/admin/workspaces/modified", None),
-        "modifiedSince": ("modified", "GET", base + "/modified?modifiedSince=2026-12-01T00:00:00Z", None),
+        "modifiedSince not in Microsoft's format": ("modified", "GET", base + "/modified?modifiedSince=2026-12-01T00:00:00Z", None),
         "an extra option": ("getInfo", "POST", base + "/getInfo?top=1", b'{"workspaces": []}'),
         "a path in the scan ID": ("scanStatus", "GET", base + "/scanStatus/../../groups", None),
         "101 workspaces": ("getInfo", "POST", base + "/getInfo",
@@ -2366,6 +2366,65 @@ def _():
 
 
 # ---------------------------------------------------------------- connectors: checking the fixture against reality (C2)
+
+@check("connectors", "modifiedSince goes only on the modified call, only in Microsoft's format, only 30 minutes to 30 "
+                     "days before Microsoft's time, and never before Microsoft's time is known")
+def _():
+    import dataclasses
+    import datetime as dt
+    import powerbi_admin_api as api
+    from countersign_core import service_scan as scan
+    fp = _fake_powerbi()
+    now = dt.datetime(2026, 12, 14, 10, 0, 0, tzinfo=dt.timezone.utc)
+    base = "https://api.powerbi.com/v1.0/myorg/admin/workspaces"
+    good = api.format_since(now - dt.timedelta(hours=1))
+    api.check_request("modified", "GET", f"{base}/modified?modifiedSince={good}", None, now=now)
+    refused = {
+        "29 minutes back": ("modified", f"{base}/modified?modifiedSince={api.format_since(now - dt.timedelta(minutes=29))}", now),
+        "31 days back": ("modified", f"{base}/modified?modifiedSince={api.format_since(now - dt.timedelta(days=31))}", now),
+        "in the future": ("modified", f"{base}/modified?modifiedSince={api.format_since(now + dt.timedelta(hours=1))}", now),
+        "another format": ("modified", f"{base}/modified?modifiedSince=2026-12-14T09:00:00Z", now),
+        "Microsoft's time unknown": ("modified", f"{base}/modified?modifiedSince={good}", None),
+        "repeated": ("modified", f"{base}/modified?modifiedSince={good}&modifiedSince={good}", now),
+        "on scanStatus": ("scanStatus", f"{base}/scanStatus/aaaaaaaa-0000-4000-8000-000000000001?modifiedSince={good}", now),
+        "on scanResult": ("scanResult", f"{base}/scanResult/aaaaaaaa-0000-4000-8000-000000000001?modifiedSince={good}", now),
+    }
+    for what, (name, url, at) in refused.items():
+        try:
+            api.check_request(name, "GET", url, None, now=at)
+        except api.NotAllowedCall as e:
+            assert good not in str(e), f"{what}: the refusal repeats the value"
+            continue
+        raise AssertionError(f"modifiedSince {what} was allowed")
+    original = api.ALLOWED_CALLS
+    try:
+        for name in ("scanStatus", "getInfo", "scanResult", "token"):
+            api.ALLOWED_CALLS = {**original, name: dataclasses.replace(original[name], since=("modifiedSince",))}
+            try:
+                api.self_check()
+            except scan.ScanStopped:
+                continue
+            raise AssertionError(f"the self-check let {name} take modifiedSince")
+    finally:
+        api.ALLOWED_CALLS = original
+    with fp.network_blocked():
+        fake = fp.FakeTransport(server_time=now)
+        client = fp.connect(fake)
+        try:
+            client.modified_workspaces(True, True, since=now - dt.timedelta(minutes=10))
+        except api.NotAllowedCall:
+            pass
+        assert fake.names() == ["token"], "a too-recent modifiedSince reached the fake Power BI"
+        fake = fp.FakeTransport(server_time=now, date_header=False)
+        client = fp.connect(fp.FakeTransport(server_time=now, date_header=False))
+        try:
+            client.modified_workspaces(True, True, since=now - dt.timedelta(hours=1))
+            raise AssertionError("modifiedSince was sent without Microsoft's time")
+        except scan.ScanStopped:
+            pass
+    return (f"allowed 1 hour back; refused {len(refused)} ways (window, format, unknown time, repeated, other calls) "
+            "before sending; the self-check refuses it on any other call")
+
 
 # Distinctive made-up values for the structure check: in values, as dictionary keys (a plain-word key, a name, a GUID
 # key), as list items, and as header values and header names. None may ever be printed or saved.

@@ -535,6 +535,8 @@ SHAPE: dict = {
         "poll_seconds": Leaf(_whole_number(30, 60), "built; seconds between scan status checks (Microsoft: 30 to 60)"),
         "batch_minutes": Leaf(_whole_number(5, 120), "built; a batch not Succeeded after this long is failed"),
         "scans_in_flight": Leaf(_whole_number(1, 16), "built; batches scanning at once (Microsoft's cap is 16)"),
+        "full_scan_every_hours": Leaf(_whole_number(1, 720), "built; a changed-only run becomes a full scan when the "
+                                      "last full scan is this old (720 hours: Microsoft's 30-day modifiedSince limit)"),
         "identity_patterns": Leaf(_identity_patterns, "built; added to the built-in identity patterns ("
                                   + ", ".join(IDENTITY_PATTERNS_BUILT_IN) + "), which are always on"),
     },

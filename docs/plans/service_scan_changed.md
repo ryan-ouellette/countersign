@@ -1,7 +1,8 @@
 # Plan: check the fixture against the real tenant, then scan only changed workspaces (Connectors step C2)
 
 Status: **approved 2026-12-07 with changes** (answers at the end): the `prune()` fix moves into commit 1, and
-commit 3 waits for the owner's `--compare-fixture` output. Commit 1 (Part A) built. Phase outline: `docs/plans/connectors.md`.
+commit 3 waits for the owner's `--compare-fixture` output. Commit 1 (Part A) and commit 2 (the setting, `modifiedSince`,
+Microsoft's time, `tenant_key`, `scan_format` 2) built. Phase outline: `docs/plans/connectors.md`.
 Parent plans: `docs/plans/service_scan.md` (C1), `docs/plans/service_scan_client.md` (C1b),
 `docs/plans/first_live_scan.md`, `docs/plans/service_scan_identities.md` (C1c).
 
@@ -683,6 +684,32 @@ Each commit only after the whole pipeline passes.
    own to add and remove; it tells us how much `full_scan_every_hours` matters.
 9. **This plan file** is `docs/plans/service_scan_changed.md`, the only file I've written. Commit it with commit 1?
    Recommendation: **yes**, like the other plans.
+
+## The owner's comparison of the Dec 8 scan (2026-12-08)
+
+The owner ran `--compare-fixture` on run `20261208T012506Z-powerbi_admin_api-bca840`: 60 paths in both, 19 real only,
+45 fixture only, 3 unlisted, no type differences. The real scan's top-level parts are `workspaces` and
+`datasourceInstances` only, so commit 3's merge needs no other top-level rule. The fixture correction (commit 4, its
+own short plan) adds `configuredById`, `createdById`, `modifiedById`, `graphId`, `identifier`, `userType`, dataset
+`users` and calculated-column `expression` with made-up values, proves every person-ID field is restricted, and says
+whether the scanner returns `summarizeBy` at all and what that means for R-074.
+
+### Field names added in commit 2
+
+The 3 unlisted dataset keys, 1 table key and 1 column key are real fields the vocabulary didn't know. Only names a
+Microsoft page documents are added (checked 2026-12-08):
+
+| Name | Where Microsoft documents it |
+|---|---|
+| `isEffectiveIdentityRequired` | the `Dataset` definition in [Datasets - Get Dataset](https://learn.microsoft.com/en-us/rest/api/power-bi/datasets/get-dataset) and `AdminDataset` in [Datasets - Get Datasets As Admin](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/datasets-get-datasets-as-admin); not in Get Scan Result's definitions |
+| `isEffectiveIdentityRolesRequired` | the same two pages |
+
+Not added, because no Microsoft page I read documents them: `storageMode` (the scanner documents
+`targetStorageMode`, already listed), `columnType` (Get Scan Result's `Column` lists `dataCategory`, `dataType`,
+`formatString`, `isHidden`, `name`, `sortByColumn`, `summarizeBy`), and a lowercase `contentProviderType` (Microsoft
+writes `ContentProviderType`, already listed). If the owner reads the unlisted names in their own scan file and says
+them, they are added as the scanner's own field names. `summarizeBy` is documented on `Column` as "Optional", with no
+word on when it is returned.
 
 ## The owner's answers (2026-12-07)
 

@@ -10,6 +10,7 @@ of a real tenant. Connectors step C2 checks it against the trial tenant's real s
 | File | What it stands in for |
 |---|---|
 | `modified.json` | `GET admin/workspaces/modified`: every workspace ID, including a personal and a deleted one |
+| `changes.json` | when each workspace last changed, in minutes before now, for changed-only runs (`modifiedSince`, Connectors C2) |
 | `scan_result.json` | the whole tenant as `GET admin/workspaces/scanResult` would return it with every option on |
 | `tenant_settings.json` | which admin API tenant settings this tenant has on |
 | `../field_names.json` | the only words `scan_service.py --compare-fixture` may print as a field or header name (Microsoft's documented names plus this fixture's keys); anything else shows as `(unlisted key)` |

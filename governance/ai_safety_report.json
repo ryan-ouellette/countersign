@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-07T23:45:32",
+  "checked_at": "2026-12-08T01:08:28",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 79,
+  "passed": 80,
   "failed": 0,
   "not_checked": 0,
-  "total": 79,
+  "total": 80,
   "results": [
     {
       "group": "leaks",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "48 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "49 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "216 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "218 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -452,7 +452,7 @@
       "check": "the fixture tenant holds only made-up addresses and hosts",
       "status": "passed",
       "passed": true,
-      "detail": "6 fixture files: every address and host is on a reserved example domain"
+      "detail": "7 fixture files: every address and host is on a reserved example domain"
     },
     {
       "group": "connectors",
@@ -516,6 +516,13 @@
       "status": "passed",
       "passed": true,
       "detail": "no flag, --dry-run, --if-configured: no call; --live with offline mode on: refused; run_pipeline.ps1 never passes --live"
+    },
+    {
+      "group": "connectors",
+      "check": "modifiedSince goes only on the modified call, only in Microsoft's format, only 30 minutes to 30 days before Microsoft's time, and never before Microsoft's time is known",
+      "status": "passed",
+      "passed": true,
+      "detail": "allowed 1 hour back; refused 8 ways (window, format, unknown time, repeated, other calls) before sending; the self-check refuses it on any other call"
     },
     {
       "group": "connectors",

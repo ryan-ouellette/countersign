@@ -2,7 +2,7 @@
   "_about": "Recorded responses for the real client's tests (tests/fake_powerbi.py), in the shapes Microsoft documents. Made up: the contoso.example tenant, fake tokens, fake request IDs. {scan_id} and {planted_secret} are filled in by the fake transport. Bodies of scanResult and modified come from the fixture tenant next door.",
   "token": {
     "status": 200,
-    "headers": {"Content-Type": "application/json; charset=utf-8", "x-ms-request-id": "5e1c0a2b-0000-4c00-9000-000000000001"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "Date": "Fri, 04 Dec 2026 10:00:00 GMT", "x-ms-request-id": "5e1c0a2b-0000-4c00-9000-000000000001"},
     "body": {"token_type": "Bearer", "expires_in": 3599, "ext_expires_in": 3599, "access_token": "fake-token-contoso-not-a-jwt-0001"}
   },
   "token_error_invalid_secret": {
