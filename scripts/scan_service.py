@@ -21,6 +21,8 @@ Usage (from the project root):
     python scripts/scan_service.py --show RUN_ID     one saved run's summary
     python scripts/scan_service.py --identities      people inside text in the newest real-tenant scan (or name a
                                                      RUN_ID): counts and field paths only, never a value
+    python scripts/scan_service.py --compare-fixture the newest real-tenant scan's shape against the fixture (or name
+                                                     a RUN_ID): field paths, types and counts only, never a value
     python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
                                                      the real adapter, say it runs only by hand and exit 0
 
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import sys
 from pathlib import Path
 from typing import Mapping
@@ -126,6 +129,34 @@ def identities_report(project: Project, run_id: str | None) -> list[str]:
     return lines
 
 
+def compare_report(project: Project, run_id: str | None) -> tuple[list[str], int]:
+    """--compare-fixture (Connectors C2, Part A): a saved scan's shape against the fixture tenant and the recorded
+    responses. Prints only words from fixtures/powerbi_service/field_names.json, fixed labels, type words and counts
+    (countersign_core/scan_shape.py), plus the run ID and adapter. With no run ID, the newest real-tenant scan."""
+    from countersign_core import scan_shape
+    found_runs = scan_store.runs(project)
+    if run_id is None:
+        run_id = next((r for r in found_runs if f"-{REAL}-" in r), None)
+        if run_id is None:
+            return ["No saved real-tenant scan to compare: run python scripts/scan_service.py --live first "
+                    "(docs/setup/powerbi-trial-tenant.md)."], 1
+    saved = scan_store.load(project, run_id)
+    vocabulary = scan_shape.load_vocabulary(project.root)
+    fixture_file = project.root / scan.FIXTURE_DIR / "scan_result.json"
+    fixture = json.loads(fixture_file.read_text(encoding="utf-8"))
+    kind = "real tenant" if saved.get("adapter") == REAL else "stand-in" if saved.get("stand_in") else "saved"
+    lines = [f"Structure check: run {saved.get('run_id', run_id)} ({saved.get('adapter')}, {kind}) against "
+             f"{project.rel(fixture_file)}",
+             "Field paths, types and counts only. No value, name or ID is printed; a key that isn't in "
+             f"{scan_shape.VOCABULARY_FILE.as_posix()} shows as {scan_shape.UNLISTED}.", ""]
+    lines += scan_shape.compare_lines(scan_shape.shape(saved.get("result") or {}, vocabulary),
+                                      scan_shape.shape(fixture, vocabulary))
+    lines += ["", f"Responses against {scan_shape.RESPONSES_FILE.as_posix()}:"]
+    lines += scan_shape.responses_lines(saved, project.root, vocabulary)
+    lines += ["", "No value was printed."]
+    return lines, 0
+
+
 def _texts(node) -> list[str]:
     if isinstance(node, dict):
         return [t for v in node.values() for t in _texts(v)]
@@ -160,6 +191,9 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     parser.add_argument("--identities", nargs="?", const="", metavar="RUN_ID",
                         help="what today's identity patterns find in a saved scan (the newest real-tenant one by "
                              "default): counts and field paths, never a value")
+    parser.add_argument("--compare-fixture", nargs="?", const="", metavar="RUN_ID",
+                        help="a saved scan's shape (the newest real-tenant one by default) against the fixture: field "
+                             "paths, types and counts, never a value")
     parser.add_argument("--if-configured", action="store_true",
                         help="for run_pipeline.ps1: never scans a real tenant; with none, exit 0")
     args = parser.parse_args(argv)
@@ -173,6 +207,17 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         except (scan_store.ScanStoreError, SettingsError) as e:
             print(e, file=sys.stderr)
             return 1
+
+    if args.compare_fixture is not None:
+        from countersign_core.scan_shape import VocabularyError
+        try:
+            lines, code = compare_report(project, args.compare_fixture or None)
+        except (scan_store.ScanStoreError, VocabularyError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        for line in lines:
+            print(line)
+        return code
 
     if args.list or args.show:
         try:

@@ -148,6 +148,25 @@ To check a fresh live run:
 5. Change the adapter back to `fixture` and save. `git status` should show `organization.yml` unmodified. Never commit
    the switch.
 
+## 9c. Check the fixture against your scan
+
+The made-up fixture tenant was built from Microsoft's docs. To compare its shape with your real scan without printing
+anything from it (Connectors C2):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\scan_service.py --compare-fixture
+```
+
+It reads the newest real-tenant scan (or name one: `--compare-fixture RUN_ID`) and prints one line per field path:
+whether it is in both, only the real scan or only the fixture, its type and how often it occurs. Only words from
+`fixtures/powerbi_service/field_names.json` are printed; any other key shows as `(unlisted key)` with a count of
+distinct keys. Then it compares Microsoft's answers with the recorded responses: a scan from before C2 kept call counts
+only; live runs from C2 on also record status codes, header names and body field types (never a value).
+
+Paste the output into a Countersign session; the fixture is then corrected with made-up values in the real shape. If a
+line shows `(unlisted key)`, you can look the field up in your own scan file and say its name: it is Microsoft's field
+name, not tenant data. Don't paste anything from the scan file itself.
+
 ## 10. When the trial ends
 
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter

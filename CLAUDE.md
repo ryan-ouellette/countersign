@@ -137,8 +137,9 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `scripts/countersign_core/quiet_write.py` | Writes `report.json`, `ai_safety_report.json` and `ai_exposure_report.md` only when their content changes (timestamps left out of the comparison), as LF bytes, so a second pipeline run leaves git clean. A safety check proves it |
-| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a, C1b): the scanner interface and the fixture scanner, batches of 100, up to `scans_in_flight` at once, polling every `poll_seconds` (only `Succeeded` is done; an exact `Failed` fails the batch at once), the parts record (present, partial or missing, with why), counts, classification of identities (by where a value sits, and from C1c by what it contains: the identity patterns), `scan_service.py --identities`, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`) |
-| `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run. Tested only through `tests/fake_powerbi.py` with the network blocked |
+| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a, C1b): the scanner interface and the fixture scanner, batches of 100, up to `scans_in_flight` at once, polling every `poll_seconds` (only `Succeeded` is done; an exact `Failed` fails the batch at once), the parts record (present, partial or missing, with why), counts, classification of identities (by where a value sits, and from C1c by what it contains: the identity patterns), `scan_service.py --identities`, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`; pruning keeps each adapter's and tenant's newest complete and newest scan, C2) |
+| `scripts/countersign_core/scan_shape.py` + `fixtures/powerbi_service/field_names.json` | The structure check (C2, Part A): a saved scan's shape against the fixture (`scan_service.py --compare-fixture`) and the shape of each answer a live run records (`responses_seen`). Field paths, types and counts only; a key or header name not in `field_names.json` shows as unlisted, so nothing from a tenant is printed |
+| `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run, and from C2 a record of each answer's shape (never a value). Tested only through `tests/fake_powerbi.py` with the network blocked |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
@@ -146,7 +147,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C1 (Power BI Service scan)
+## Current work: Connectors phase, step C2 (check the fixture, then changed workspaces only)
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -160,8 +161,16 @@ checklist, quieter reports). The first live scan of the trial tenant ran complet
 `20261208T012506Z-powerbi_admin_api-bca840`, `docs/plans/connectors.md`); the committed demo stays on `fixture`.
 C1c is built (`docs/plans/service_scan_identities.md`): every text value in a scan is also checked against identity
 patterns (built in, plus `service_scan.identity_patterns`), and a match restricts the whole value;
-`scan_service.py --identities` checks a saved scan without printing a value. Next: C2. No rules run on the scan
-yet (C3).
+`scan_service.py --identities` checks a saved scan without printing a value.
+
+C2 is `docs/plans/service_scan_changed.md` (approved 2026-12-07, four commits). **Commit 1 is built:**
+`scan_service.py --compare-fixture` prints a saved real scan's shape against the fixture (field paths, types and
+counts; only words from `fixtures/powerbi_service/field_names.json`), live runs record each answer's shape
+(`responses_seen`), and pruning keeps each adapter's newest complete scan, so fixture pipeline runs can't push out a
+real one. Next: the owner runs `--compare-fixture` on the Dec 8 scan and pastes the output; then commit 2 (the
+`full_scan_every_hours` setting, `modifiedSince` on the allow-list, Microsoft's time, `tenant_key`, `scan_format`
+2), commit 3 (changed-only runs and the merge, built only after that paste), and later the fixture correction. No
+rules run on the scan yet (C3).
 
 ## Earlier: step 2, the review app
 

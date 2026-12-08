@@ -343,6 +343,8 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
     complete = all(r["status"] == SUCCEEDED for r in records)
     parts = work_out_parts(merged, options, records)
     record_calls = getattr(scanner, "call_record", None)
+    record_responses = getattr(scanner, "responses_seen", None)     # the real client only (Connectors C2)
+    extra = {"responses_seen": record_responses()} if record_responses else {}
     return {
         "scan_format": 1,
         "adapter": scanner.name,
@@ -363,6 +365,7 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
                                 "person inside its text (an identity pattern matches) are restricted and never sent "
                                 "to AI; everything else counts as the organization's unclassified level"},
         "result": merged,
+        **extra,
     }
 
 

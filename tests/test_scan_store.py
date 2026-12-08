@@ -51,6 +51,55 @@ class ScanStore(ScanProject):
         self.assertEqual(removed, [later[0]])
         self.assertEqual(set(scan_store.runs(self.project)), {later[2], later[1], complete["run_id"]})
 
+    def save_as(self, adapter: str, started: dt.datetime, complete: bool = True, tenant_key: str | None = None) -> str:
+        saved = self.scan(complete=complete, started=started)
+        saved["adapter"] = adapter
+        if tenant_key:
+            saved["tenant_key"] = tenant_key
+        scan_store.save(self.project, saved)
+        return saved["run_id"]
+
+    def test_fixture_runs_never_push_out_a_real_tenants_scans(self):
+        """Connectors C2: the pipeline saves a fixture scan on every run; the owner's real scan must survive."""
+        base = dt.datetime(2026, 12, 8, 1, tzinfo=dt.timezone.utc)
+        real = self.save_as("powerbi_admin_api", base)
+        fixture = [self.save_as("fixture", base + dt.timedelta(hours=h)) for h in range(1, 6)]
+        removed = scan_store.prune(self.project, keep=2)
+        self.assertNotIn(real, removed)
+        self.assertEqual(set(scan_store.runs(self.project)), {real, fixture[-1], fixture[-2]})
+
+    def test_the_newest_complete_and_newest_run_of_each_adapter_are_kept(self):
+        base = dt.datetime(2026, 12, 8, 1, tzinfo=dt.timezone.utc)
+        old_complete = self.save_as("powerbi_admin_api", base)
+        new_complete = self.save_as("powerbi_admin_api", base + dt.timedelta(hours=1))
+        newest_failed = self.save_as("powerbi_admin_api", base + dt.timedelta(hours=2), complete=False)
+        for h in range(3, 8):
+            self.save_as("fixture", base + dt.timedelta(hours=h))
+        removed = scan_store.prune(self.project, keep=1)
+        self.assertIn(old_complete, removed)
+        kept = set(scan_store.runs(self.project))
+        self.assertTrue({new_complete, newest_failed} <= kept)
+        self.assertEqual(len(kept), 3)
+
+    def test_each_tenant_keeps_its_own_newest_complete_scan(self):
+        base = dt.datetime(2026, 12, 8, 1, tzinfo=dt.timezone.utc)
+        tenant_a = self.save_as("powerbi_admin_api", base, tenant_key="aaaaaaaaaaaa")
+        tenant_b = self.save_as("powerbi_admin_api", base + dt.timedelta(hours=1), tenant_key="bbbbbbbbbbbb")
+        unknown = self.save_as("powerbi_admin_api", base + dt.timedelta(hours=2))
+        self.save_as("powerbi_admin_api", base + dt.timedelta(hours=3), tenant_key="bbbbbbbbbbbb")
+        removed = scan_store.prune(self.project, keep=1)
+        self.assertEqual(removed, [tenant_b])
+        self.assertTrue({tenant_a, unknown} <= set(scan_store.runs(self.project)))
+
+    def test_a_run_file_that_cant_be_read_is_kept(self):
+        base = dt.datetime(2026, 12, 8, 1, tzinfo=dt.timezone.utc)
+        broken = self.save_as("fixture", base)
+        (scan_store.scans_dir(self.project) / f"{broken}.json").write_text("{not json", encoding="utf-8")
+        for h in range(1, 4):
+            self.save_as("fixture", base + dt.timedelta(hours=h))
+        scan_store.prune(self.project, keep=1)
+        self.assertIn(broken, scan_store.runs(self.project))
+
     def test_pruning_never_touches_a_file_that_isnt_a_run(self):
         scan_store.save(self.project, self.scan())
         other = scan_store.scans_dir(self.project) / "notes.json"

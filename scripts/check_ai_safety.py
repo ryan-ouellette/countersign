@@ -2365,6 +2365,107 @@ def _():
             "--live")
 
 
+# ---------------------------------------------------------------- connectors: checking the fixture against reality (C2)
+
+# Distinctive made-up values for the structure check: in values, as dictionary keys (a plain-word key, a name, a GUID
+# key), as list items, and as header values and header names. None may ever be printed or saved.
+PLANTED_SHAPE = ("zz-planted-value-qx7", "Quillon Marsh", "qxjordan", "aaaa1111-2222-4333-8444-planted00001",
+                 "planted-header-value-zz9", "plantedPlainWordKey", "X-Planted-Header-qx")
+
+
+def _planted_shape_result() -> dict:
+    p = PLANTED_SHAPE
+    return {"workspaces": [{"id": p[3], "name": p[1], "description": p[0], p[5]: p[0], "tags": [p[0], p[2]],
+                            "users": [{"displayName": p[1], "emailAddress": p[2] + "@" + "contoso.example"}],
+                            "datasets": [{"id": p[3], "tables": [{"name": p[2], "columns": [{"name": p[0]}]}]}],
+                            "byId": {p[3]: {"name": p[1]}, p[2]: 1, "Jordan": True}}],
+            p[2]: [p[1]]}
+
+
+@check("connectors", "the structure check (--compare-fixture) never prints a value, key or name from a scan")
+def _():
+    import io
+    import os
+    import contextlib
+    from unittest import mock
+    from countersign_core import scan_shape, scan_store
+    from countersign_core import service_scan as scan
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_service
+    fp = _fake_powerbi()
+    project = _scan_project("compare_fixture")
+    with fp.network_blocked():
+        client = fp.connect(fp.FakeTransport())
+        saved = scan.run_scan(client, {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS},
+                              clock=client.clock)
+    saved["result"] = _planted_shape_result()
+    scan_store.save(project, saved)
+    out, err = io.StringIO(), io.StringIO()
+    with fp.network_blocked(), mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = scan_service.main(["--compare-fixture"])
+    text = out.getvalue() + err.getvalue()
+    assert code == 0 and "No value was printed." in text, f"--compare-fixture failed (exit {code})"
+    leaked = [i for i, p in enumerate(PLANTED_SHAPE + ("Jordan", "byId", "contoso.example")) if p in text]
+    assert not leaked, f"{len(leaked)} planted values were printed"
+    vocabulary = scan_shape.load_vocabulary(project.root)
+    rows = scan_shape.compare_rows(scan_shape.shape(saved["result"], vocabulary), {})
+    allowed = set(vocabulary.fields) | {scan_shape.UNLISTED, scan_shape.ITEM}
+    stray = [r[0] for r in rows if not set(r[0].split("/")) <= allowed or not set(r[2].split(", ")) <= set(scan_shape.TYPE_WORDS)]
+    assert not stray, f"{len(stray)} printed paths hold a word that isn't in the vocabulary"
+    return (f"{len(PLANTED_SHAPE) + 3} planted values (in values, plain-word, name and GUID keys, list items) never "
+            f"printed; every one of {len(rows)} paths is vocabulary words, (unlisted key) or (item)")
+
+
+@check("connectors", "a live run's record of Microsoft's answers holds shapes only: no header value, body value or token")
+def _():
+    from countersign_core import scan_shape
+    from countersign_core import service_scan as scan
+    fp = _fake_powerbi()
+    fake = fp.FakeTransport(script={"getInfo": ["error_429_retry_after"]})
+    real_send = fake.send
+
+    def send(request):                       # plant values in every answer's headers
+        response = real_send(request)
+        response.headers = {**response.headers, "RequestId": PLANTED_SHAPE[4], PLANTED_SHAPE[6]: PLANTED_SHAPE[0]}
+        return response
+    fake.send = send
+    saved = _real_scan(fake)
+    seen = saved.get("responses_seen") or {}
+    text = json.dumps(seen)
+    assert sorted(seen) == ["getInfo", "modified", "scanResult", "scanStatus", "token"], "a call's answers weren't recorded"
+    for value in PLANTED_SHAPE + (fp.FAKE_SECRET, fp.FAKE_TOKEN, "Sales Analytics", "00000000-0000-4000-8000-000000000101"):
+        assert value not in text, "a value from an answer was saved in responses_seen"
+    assert "body" not in seen["token"] and "body" not in seen["scanResult"], "the token or the result body was recorded"
+    assert scan_shape.UNLISTED_HEADER in seen["getInfo"]["headers"], "an unknown header name wasn't hidden"
+    assert "responses_seen" not in scan.FINGERPRINT_KEYS, "responses_seen would move the content fingerprint"
+    return ("planted header values, an unknown header name, the secret, the token, workspace names and IDs: none saved; "
+            "the token and result bodies aren't recorded")
+
+
+@check("connectors", "pruning saved scans never deletes a real tenant's newest complete scan, however many fixture runs")
+def _():
+    import datetime as dt
+    from countersign_core import scan_store
+    project = _scan_project("prune_per_adapter")
+    base = dt.datetime(2026, 12, 8, 1, tzinfo=dt.timezone.utc)
+
+    def save(adapter: str, hours: int, complete: bool = True) -> str:
+        saved = _fixture_scan(project)
+        saved.update({"adapter": adapter, "complete": complete,
+                      "started_at": (base + dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        scan_store.save(project, saved)
+        return saved["run_id"]
+    real = save("powerbi_admin_api", 0)
+    real_failed = save("powerbi_admin_api", 1, complete=False)
+    fixture = [save("fixture", h) for h in range(2, 40)]
+    removed = scan_store.prune(project, keep=1)
+    kept = set(scan_store.runs(project))
+    assert real in kept and real_failed in kept, "a real tenant's newest complete or newest scan was pruned"
+    assert fixture[-1] in kept and fixture[0] in removed, "fixture runs weren't pruned as keep_runs says"
+    return f"{len(fixture)} fixture runs with keep_runs 1: the real tenant's newest complete and newest scans kept"
+
+
 @check("ci", "CI never reaches Power BI or Microsoft sign-in")
 def _():
     _, workflow = _workflow()

@@ -10,8 +10,8 @@ doesn't ignore. A file is written whole (temporary file, then rename), so a cras
     runs(project)                  saved run IDs, newest first
     load(project, run_id)          one saved scan
     latest(project)                the newest saved scan, or None
-    prune(project, keep)           deletes all but the newest `keep` runs, never the newest complete one, and
-                                   never a file whose name isn't a run ID
+    prune(project, keep)           deletes all but the newest `keep` runs, never the newest complete run or the
+                                   newest run of each adapter and tenant, and never a file whose name isn't a run ID
 
 Counts shown anywhere come from a saved file's "counts", which service_scan.count() computed. Nothing here
 reaches the network or the AI side.
@@ -122,16 +122,39 @@ def latest(project: Project) -> dict | None:
     return load(project, found[0]) if found else None
 
 
+def group_of(run_id: str, saved: dict) -> tuple[str, str | None]:
+    """Which tenant a saved scan belongs to, for pruning: its adapter, and its tenant_key once scans carry one
+    (Connectors C2). A scan without a tenant_key is its adapter's "unknown tenant" group."""
+    match = RUN_ID.fullmatch(run_id)
+    adapter = str(saved.get("adapter") or (match.group("adapter") if match else "?"))
+    key = saved.get("tenant_key")
+    return adapter, key if isinstance(key, str) else None
+
+
 def prune(project: Project, keep: int) -> list[str]:
-    """Delete all but the newest `keep` runs. The newest complete run is always kept, so a string of failed
-    scans can never leave nothing to check against. Returns the run IDs deleted."""
+    """Delete all but the newest `keep` runs. For each adapter and tenant, the newest complete run and the newest
+    run are always kept, so a string of failed scans can never leave nothing to check against, and fixture runs
+    (one per pipeline run) can never push out a real tenant's scans (Connectors C2). A file that can't be read is
+    kept. Returns the run IDs deleted."""
     if keep < 1:
         raise ScanStoreError("keep must be at least 1")
     found = runs(project)
     kept = set(found[:keep])
-    newest_complete = next((r for r in found if load(project, r).get("complete") is True), None)
-    if newest_complete:
-        kept.add(newest_complete)
+    seen_newest: set[tuple] = set()
+    seen_complete: set[tuple] = set()
+    for run_id in found:                                   # newest first
+        try:
+            saved = load(project, run_id)
+        except ScanStoreError:
+            kept.add(run_id)
+            continue
+        group = group_of(run_id, saved)
+        if group not in seen_newest:
+            seen_newest.add(group)
+            kept.add(run_id)
+        if saved.get("complete") is True and group not in seen_complete:
+            seen_complete.add(group)
+            kept.add(run_id)
     removed = [r for r in found if r not in kept]
     for run_id in removed:
         (scans_dir(project) / f"{run_id}.json").unlink()

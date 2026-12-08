@@ -1,6 +1,6 @@
 # Plan: read-only Power BI Service scan (Connectors step C1)
 
-Status: **approved 2026-12-03, split into C1a and C1b** (answers at the end). **C1a and C1b built**; the first live scan ran complete on 2026-12-08, and C1c (identities inside text, `docs/plans/service_scan_identities.md`) is built (`docs/plans/connectors.md`). Phase outline:
+Status: **approved 2026-12-03, split into C1a and C1b** (answers at the end). **C1a and C1b built**; the first live scan ran complete on 2026-12-08, C1c (identities inside text, `docs/plans/service_scan_identities.md`) is built, and changed-only scans are C2 (`docs/plans/service_scan_changed.md`). Phase outline:
 `docs/plans/connectors.md`.
 
 Requirements: R-073 (read-only scan through the admin scanner APIs), R-072 (a rule that can't run shows "not

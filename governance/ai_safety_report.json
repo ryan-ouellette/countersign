@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-07T23:12:18",
+  "checked_at": "2026-12-07T23:45:32",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 76,
+  "passed": 79,
   "failed": 0,
   "not_checked": 0,
-  "total": 76,
+  "total": 79,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "30 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "31 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "212 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "216 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -452,7 +452,7 @@
       "check": "the fixture tenant holds only made-up addresses and hosts",
       "status": "passed",
       "passed": true,
-      "detail": "5 fixture files: every address and host is on a reserved example domain"
+      "detail": "6 fixture files: every address and host is on a reserved example domain"
     },
     {
       "group": "connectors",
@@ -516,6 +516,27 @@
       "status": "passed",
       "passed": true,
       "detail": "no flag, --dry-run, --if-configured: no call; --live with offline mode on: refused; run_pipeline.ps1 never passes --live"
+    },
+    {
+      "group": "connectors",
+      "check": "the structure check (--compare-fixture) never prints a value, key or name from a scan",
+      "status": "passed",
+      "passed": true,
+      "detail": "10 planted values (in values, plain-word, name and GUID keys, list items) never printed; every one of 20 paths is vocabulary words, (unlisted key) or (item)"
+    },
+    {
+      "group": "connectors",
+      "check": "a live run's record of Microsoft's answers holds shapes only: no header value, body value or token",
+      "status": "passed",
+      "passed": true,
+      "detail": "planted header values, an unknown header name, the secret, the token, workspace names and IDs: none saved; the token and result bodies aren't recorded"
+    },
+    {
+      "group": "connectors",
+      "check": "pruning saved scans never deletes a real tenant's newest complete scan, however many fixture runs",
+      "status": "passed",
+      "passed": true,
+      "detail": "38 fixture runs with keep_runs 1: the real tenant's newest complete and newest scans kept"
     },
     {
       "group": "ci",

@@ -9,6 +9,8 @@ function, _send(), which checks it against ALLOWED_CALLS before anything is sent
                             naming the key and never its value)
     AdminApiScanner         a service_scan.Scanner: modified_workspaces, request_scan, scan_status, scan_result
     dry_run_lines(...)      every call a real run would make, without making any
+    responses_seen()        the shape of each answer (status, header names, body field paths and types; never a
+                            value), saved with the scan so the recorded responses can be checked (Connectors C2)
     scrub(text, secrets)    the last guard on every message: a secret or token-shaped text becomes [hidden]
 
 Sign-in is OAuth client credentials (Microsoft identity platform), scope
@@ -38,7 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Protocol
 
-from countersign_core import runtime
+from countersign_core import runtime, scan_shape
 from countersign_core.scan_store import TOKEN_SHAPED
 from countersign_core.service_scan import API_OPTIONS, BATCH_SIZE, OPTIONS, Clock, ScanError, ScanStopped
 
@@ -405,7 +407,7 @@ class AdminApiScanner:
     def __init__(self, tenant_id: str, client_id: str, client_secret: str, transport: Transport, *,
                  clock: Clock | None = None, notify: Callable[[str], None] | None = None,
                  prior_calls: Mapping[str, list[float]] | None = None, max_budget_wait: float = 1800,
-                 started: dt.datetime | None = None):
+                 started: dt.datetime | None = None, vocabulary: scan_shape.Vocabulary | None = None):
         self._tenant, self._client, self._secret = tenant_id, client_id, client_secret
         self._transport = transport
         self.clock = clock or Clock()
@@ -419,6 +421,7 @@ class AdminApiScanner:
         self.call_times: dict[str, list[str]] = {}
         self.errors: dict[str, str] = {}
         self.sign_ins = 0
+        self._responses = scan_shape.ResponsesSeen(vocabulary or scan_shape.load_vocabulary())
 
     def __repr__(self) -> str:
         return f"AdminApiScanner(tenant set, client set, secret hidden, token {'hidden' if self._token else 'none'})"
@@ -456,7 +459,9 @@ class AdminApiScanner:
         self.budget.record(name)
         self.counts[name] = self.counts.get(name, 0) + 1
         self.call_times.setdefault(name, []).append(self._wall())
-        return self._transport.send(Request(call.method, url, headers, body, TIMEOUT_SECONDS))
+        response = self._transport.send(Request(call.method, url, headers, body, TIMEOUT_SECONDS))
+        self._responses.add(name, response.status, response.headers, response.body)   # shapes only, never values
+        return response
 
     # ---- sign-in
     def _bearer(self) -> str:
@@ -599,6 +604,12 @@ class AdminApiScanner:
         budget counts them."""
         return {"counts": dict(sorted(self.counts.items())), "at": {k: list(v) for k, v in sorted(self.call_times.items())}}
 
+    def responses_seen(self) -> dict:
+        """By call: the statuses Microsoft answered with, the header names (from the vocabulary, else "(unlisted
+        header)") and the body's field paths with their types. Never a header value or a body value; the token answer's
+        body and scanResult's result are not recorded at all."""
+        return self._responses.record()
+
 
 def _retry_after(response: Response) -> int | None:
     value = response.header("Retry-After")
@@ -642,6 +653,10 @@ def connect(project, *, transport: Transport | None = None, env: Mapping[str, st
     if transport is None and runtime.offline():
         raise Offline(_offline_message())
     self_check()
+    try:
+        vocabulary = scan_shape.load_vocabulary()
+    except scan_shape.VocabularyError as e:
+        raise ScanStopped(f"Power BI Service scan stopped before any call: {e}.") from None
     values = dict(env) if env is not None else read_env_file(project.root / ".env")
     problems = check_keys(values)
     if problems:
@@ -649,7 +664,8 @@ def connect(project, *, transport: Transport | None = None, env: Mapping[str, st
                           f"Add the values (see {SETUP_DOC}, step 6). Nothing was scanned and no scan file was written.")
     return AdminApiScanner(values["POWERBI_TENANT_ID"].strip(), values["POWERBI_CLIENT_ID"].strip(),
                            values["POWERBI_CLIENT_SECRET"].strip(), transport or UrllibTransport(),
-                           clock=clock, notify=notify, prior_calls=prior_calls, max_budget_wait=max_budget_wait)
+                           clock=clock, notify=notify, prior_calls=prior_calls, max_budget_wait=max_budget_wait,
+                           vocabulary=vocabulary)
 
 
 def key_status(project) -> str:
