@@ -21,8 +21,21 @@ ALL_ON = {o: True for o in scan.OPTIONS}
 FILTERS_ON = {f: True for f in scan.WORKSPACE_FILTERS}
 # Counted by hand from fixtures/powerbi_service/contoso/scan_result.json, default options (personal and deleted
 # workspaces left out).
-HAND_COUNT = {"workspaces": 3, "semantic_models": 4, "tables": 7, "columns": 24, "measures": 7, "roles": 4,
-              "reports": 5, "dashboards": 1, "dataflows": 1, "data_sources": 3, "people": 5}
+HAND_COUNT = {"workspaces": 3, "semantic_models": 5, "tables": 8, "columns": 27, "measures": 8, "roles": 4,
+              "reports": 5, "dashboards": 1, "dataflows": 1, "data_sources": 4, "people": 6}
+# The uploaded CSV (Connectors C1c): its OneDrive path names the uploader in these two values.
+ONEDRIVE_PATHS = ["workspaces/datasets/tables/source/expression", "datasourceInstances/connectionDetails/url"]
+BUILT_IN = scan.identity_patterns()
+# One made-up value per built-in pattern, as it might sit in ordinary text. The address is joined at run time, so
+# no address is written in this file's lines that the repo address check would flag as a real one.
+PLANTED = {
+    "onedrive_personal": 'Web.Contents("https://contoso-my.sharepoint.example/personal/jordan_contoso_example/x.csv")',
+    "email": "Uploaded by jordan" + "@" + "contoso.example from the CSV export",
+    "windows_user_folder": 'File.Contents("C:\\Users\\jordan\\Documents\\budget.xlsx")',
+    "mac_user_folder": 'File.Contents("/Users/jordan/Documents/budget.xlsx")',
+    "linux_home_folder": 'Csv.Document(File.Contents("/home/jordan/exports/budget.csv"))',
+    "onedrive_consumer": "https://d.docs.live.net/1a2b3c4d5e6f7a8b/Documents/budget.xlsx",
+}
 
 
 class Many:
@@ -76,8 +89,8 @@ class FixtureScan(ScanProject):
     def test_turning_the_filters_off_includes_them(self):
         saved = self.do_scan(filters={"exclude_personal_workspaces": False, "exclude_inactive_workspaces": False})
         self.assertEqual(saved["counts"]["workspaces"], 5)
-        self.assertEqual(saved["counts"]["semantic_models"], 5)
-        self.assertEqual(saved["counts"]["people"], 6)            # the deleted workspace's former admin
+        self.assertEqual(saved["counts"]["semantic_models"], 6)
+        self.assertEqual(saved["counts"]["people"], 7)            # the deleted workspace's former admin
 
     def test_250_workspaces_make_batches_of_100_100_and_50(self):
         many = Many(250)
@@ -110,7 +123,7 @@ class FixtureScan(ScanProject):
         part = self.do_scan()["parts"]["dataset_schema"]
         self.assertEqual(part["status"], scan.PARTIAL)
         self.assertIn("Marketing Model", part["reason"])
-        self.assertIn("1 of 4", part["reason"])
+        self.assertIn("1 of 5", part["reason"])
 
     def test_users_missing_on_some_workspaces_is_partial(self):
         data = json.loads((self.fixture_dir / "scan_result.json").read_text(encoding="utf-8"))
@@ -240,7 +253,7 @@ class FixtureScan(ScanProject):
 
     # ---- classification (R-037)
     def test_people_and_rls_filters_are_restricted(self):
-        pieces = scan.pieces(self.do_scan()["result"])
+        pieces = scan.pieces(self.do_scan()["result"], "confidential", BUILT_IN)
         level = {p: lvl for p, _, lvl in pieces}
         for path in ("workspaces/users/emailAddress", "workspaces/users/displayName", "workspaces/users/graphId",
                      "workspaces/datasets/roles/members/memberName", "workspaces/datasets/configuredBy",
@@ -252,10 +265,84 @@ class FixtureScan(ScanProject):
                 self.assertEqual(lvl, scan.RESTRICTED, path)
 
     def test_dax_power_query_and_servers_take_the_unclassified_level(self):
-        level = {p: lvl for p, _, lvl in scan.pieces(self.do_scan()["result"], "confidential")}
-        for path in ("workspaces/datasets/tables/measures/expression", "workspaces/datasets/tables/source/expression",
-                     "datasourceInstances/connectionDetails/server", "workspaces/name"):
-            self.assertEqual(level.get(path), "confidential", path)
+        pieces = scan.pieces(self.do_scan()["result"], "confidential", BUILT_IN)
+        # Keyed by text, not path: the uploaded CSV's query shares its path with the SQL ones and is restricted.
+        level = {text: lvl for _, text, lvl in pieces}
+        for path in ("workspaces/datasets/tables/measures/expression", "datasourceInstances/connectionDetails/server",
+                     "workspaces/name"):
+            self.assertTrue(all(lvl == "confidential" for p, _, lvl in pieces if p == path), path)
+        sql = [t for p, t, _ in pieces if p == "workspaces/datasets/tables/source/expression" and "Sql.Database" in t]
+        self.assertEqual(len(sql), 6)
+        for text in sql + ["sql01.contoso.example", "https://api.contoso.example/campaigns",
+                           "https://fixture.contoso.example/dataflows/customer-cleanup/model.json"]:
+            self.assertEqual(level.get(text), "confidential", text)
+
+    # ---- people inside text (Connectors C1c, R-037)
+    def test_the_uploaded_csvs_onedrive_path_restricts_the_whole_url_and_query(self):
+        result = self.do_scan()["result"]
+        found = scan.text_identities(result, BUILT_IN)
+        self.assertEqual(sorted(p for p, _ in found), sorted(ONEDRIVE_PATHS))
+        self.assertTrue(all(names == ("onedrive_personal",) for _, names in found))
+        for path, text, level in scan.pieces(result, "confidential", BUILT_IN):
+            if "/personal/" in text:
+                self.assertEqual(level, scan.RESTRICTED, path)
+                self.assertIn(path, ONEDRIVE_PATHS)
+
+    def test_each_built_in_pattern_restricts_a_value_anywhere_in_the_scan(self):
+        for name, text in PLANTED.items():
+            with self.subTest(pattern=name):
+                result = {"workspaces": [{"name": "W", "description": text,
+                                          "datasets": [{"expressions": [{"name": "P", "expression": text}]}]}],
+                          "datasourceInstances": [{"connectionDetails": {"path": text}}]}
+                levels = {p: lvl for p, _, lvl in scan.pieces(result, "confidential", BUILT_IN)}
+                for path in ("workspaces/description", "workspaces/datasets/expressions/expression",
+                             "datasourceInstances/connectionDetails/path"):
+                    self.assertEqual(levels[path], scan.RESTRICTED, path)
+                self.assertEqual(levels["workspaces/name"], "confidential")
+                self.assertTrue(all(name in names for _, names in scan.text_identities(result, BUILT_IN)))
+
+    def test_names_that_are_not_people_stay_unclassified(self):
+        for text in ("sql01.contoso.example", "https://api.contoso.example/campaigns",
+                     "https://api.contoso.example/home/index", "https://api.contoso.example/app/Users/list",
+                     'let Source = Sql.Database("sql01.contoso.example", "FinanceDW") in Source',
+                     "[Sales Rep Email] = USERPRINCIPALNAME()", "SUM(Revenue[Amount])"):
+            with self.subTest(text=text):
+                self.assertEqual(BUILT_IN.found_in(text), ())
+
+    def test_an_organizations_own_pattern_is_honoured(self):
+        share = r'Folder.Files("\\files.contoso.example\home\jordan\exports")'
+        result = {"datasourceInstances": [{"connectionDetails": {"path": share}}]}
+        self.assertEqual(scan.text_identities(result, BUILT_IN), [])
+        mine = scan.identity_patterns({"home_share": r"(?i)\\\\files\.contoso\.example\\home\\[^\\\s]+"})
+        self.assertEqual(scan.text_identities(result, mine),
+                         [("datasourceInstances/connectionDetails/path", ("home_share",))])
+        self.assertEqual(scan.identity_patterns_for(self.project).names[-1], "home_share")   # the demo's own
+
+    def test_a_built_in_pattern_cant_be_replaced(self):
+        patterns = scan.identity_patterns({"email": "nothing-matches-this"})
+        self.assertEqual(dict(patterns.patterns)["email"].pattern, scan.IDENTITY_PATTERNS_BUILT_IN["email"])
+
+    def test_a_personal_workspaces_name_is_restricted(self):
+        result = self.do_scan(filters={"exclude_personal_workspaces": False})["result"]
+        levels = {t: lvl for p, t, lvl in scan.pieces(result, "confidential", BUILT_IN) if p == "workspaces/name"}
+        self.assertEqual(levels["PersonalWorkspace Analyst One"], scan.RESTRICTED)
+        self.assertEqual(levels["Sales Analytics"], "confidential")
+
+    def test_a_scan_saved_before_c1c_is_classified_on_read(self):
+        saved = self.do_scan()
+        saved["sensitivity"] = {"default": "confidential", "note": "the note a scan saved before C1c carries"}
+        saved.pop("identity_patterns", None)
+        scan_store.save(self.project, saved)
+        before = scan.content_fingerprint(scan_store.latest(self.project))
+        back = scan_store.latest(self.project)
+        self.assertEqual(len(scan.text_identities(back["result"], scan.identity_patterns_for(self.project))), 2)
+        self.assertEqual(scan.content_fingerprint(back), before)
+        self.assertNotIn("text_identities", back["counts"])          # computed on read, never stored
+
+    def test_the_new_scan_notes_its_patterns(self):
+        note = self.do_scan(identity_pattern_names=("onedrive_personal", "home_share"))["sensitivity"]
+        self.assertEqual(note["identity_patterns"], ["onedrive_personal", "home_share"])
+        self.assertIn("a person inside its text", note["note"])
 
     def test_scanner_for_reads_the_adapter(self):
         self.assertIsInstance(scan.scanner_for(self.project), scan.FixtureScanner)
@@ -294,6 +381,9 @@ class ScanCommand(ScanProject):
         self.assertEqual(saved["counts"], HAND_COUNT)
         self.assertIn(f"Scanned {scan.counts_line(saved['counts'])}", run.stdout)
         self.assertIn(f"People found: {HAND_COUNT['people']}", run.stdout)
+        self.assertIn("Values with a person inside text: 2, classified restricted (workspaces/datasets/tables/source/"
+                      "expression, datasourceInstances/connectionDetails/url)", run.stdout)
+        self.assertNotIn("jordan", run.stdout)
         self.assertIn("Nothing was sent to AI", run.stdout)
         self.assertNotIn("@", run.stdout)                               # no address is ever printed
 
@@ -302,7 +392,41 @@ class ScanCommand(ScanProject):
         saved = scan_store.latest(self.project)
         self.assertFalse(saved["options"]["artifact_users"])
         self.assertEqual(saved["parts"]["artifact_users"]["status"], scan.MISSING)
-        self.assertEqual(saved["counts"]["people"], 4)       # configuredBy and role members still name people
+        self.assertEqual(saved["counts"]["people"], 5)       # configuredBy and role members still name people
+
+
+    def test_identities_prints_counts_and_paths_never_a_value(self):
+        saved = scan.run_scan(scan.FixtureScanner(self.fixture_dir), ALL_ON, FILTERS_ON)
+        saved["result"]["workspaces"][0]["description"] = PLANTED["email"]
+        saved["result"]["workspaces"][0]["odd key: jordan"] = PLANTED["windows_user_folder"]
+        scan_store.save(self.project, saved)
+        run = self.command("--identities")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Values with a person inside text: 4, all classified restricted", run.stdout)
+        self.assertIn("datasourceInstances/connectionDetails/url", run.stdout)
+        self.assertIn("workspaces/(key not shown)", run.stdout)
+        self.assertIn("(onedrive_personal)", run.stdout)
+        self.assertIn("Data source types with a person inside text: Web", run.stdout)
+        self.assertIn("Values that match a pattern but are not restricted: 0", run.stdout)
+        self.assertIn("No value was printed.", run.stdout)
+        for value in ("jordan", "@", "sharepoint", "Users", "contoso", "/personal/"):
+            self.assertNotIn(value, run.stdout)
+
+    def test_identities_picks_the_newest_real_tenant_scan(self):
+        fixture = scan.run_scan(scan.FixtureScanner(self.fixture_dir), ALL_ON, FILTERS_ON)
+        real = {**scan.run_scan(scan.FixtureScanner(self.fixture_dir), ALL_ON, FILTERS_ON), "adapter": "powerbi_admin_api",
+                "stand_in": False}
+        real["started_at"] = "2026-12-01T00:00:00Z"                  # older than the fixture scan saved after it
+        real_path = scan_store.save(self.project, real)
+        scan_store.save(self.project, fixture)
+        run = self.command("--identities")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(f"Run {real_path.stem} (powerbi_admin_api, real tenant)", run.stdout)
+
+    def test_identities_with_no_saved_scan(self):
+        run = self.command("--identities")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("No saved Service scans yet", run.stdout)
 
 
 class StatusSection(ScanProject):
@@ -318,6 +442,8 @@ class StatusSection(ScanProject):
         self.assertIn("complete", section.headline)
         self.assertIn("stand-in", section.headline)
         self.assertEqual(section.people, HAND_COUNT["people"])
+        self.assertEqual(section.text_identities_line,
+                         "Values with a person inside text: 2, classified restricted and never sent to AI")
         self.assertIn("Partial parts: dataset_schema", section.parts[1])
 
     def test_an_incomplete_scan_says_so(self):

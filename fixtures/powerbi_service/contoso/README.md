@@ -15,4 +15,6 @@ of a real tenant. The first live scan (Connectors step C2) checks it against rea
 It carries things later rules must catch: an individual (not a group) as an RLS role member, a role with no
 members or filter, a hard-coded address in an RLS filter, an ID column summarized as Sum, a semantic model whose
 schema couldn't be read, a contractor with Member access, and a personal and a deleted workspace that the
-default options leave out.
+default options leave out. It also carries a CSV uploaded in the browser (Connectors C1c): the file lives in the
+uploader's OneDrive, so their username sits inside the data source's URL and the table's query
+(`/personal/jordan_contoso_example/`), as the first live scan showed. Both values must come back restricted.

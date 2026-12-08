@@ -70,6 +70,12 @@ service_scan:                              # what the Power BI Service scan asks
   poll_seconds: 30                         # seconds between scan status checks: 30 to 60 (Microsoft's advice)
   batch_minutes: 30                        # a batch not Succeeded after this long is marked failed: 5 to 120
   scans_in_flight: 16                      # batches scanning at the same time: 1 to 16 (Microsoft's cap)
+  identity_patterns: {}                    # your own patterns for text that means a person is inside a value
+                                           # (R-037), added to the built-in ones, which are always on and can't be
+                                           # removed: onedrive_personal, email, windows_user_folder,
+                                           # mac_user_folder, linux_home_folder, onedrive_consumer. Each is
+                                           # name: regular expression, for example a file share's home folders:
+                                           #   home_share: '(?i)\\\\files\.example\.com\\home\\[^\\]+'
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver

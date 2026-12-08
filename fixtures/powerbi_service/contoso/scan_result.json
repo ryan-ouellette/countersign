@@ -228,6 +228,31 @@
           "targetStorageMode": "Abf",
           "schemaRetrievalError": "The schema of this semantic model could not be read.",
           "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000703"}]
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000206",
+          "name": "Campaign Spend Upload",
+          "description": "Made up: a CSV uploaded in the browser, stored in the uploader's OneDrive.",
+          "configuredBy": "jordan@contoso.example",
+          "targetStorageMode": "Abf",
+          "tables": [
+            {
+              "name": "fec_ie_2024",
+              "isHidden": false,
+              "columns": [
+                {"name": "Committee", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Amount", "dataType": "Double", "isHidden": false, "summarizeBy": "Sum"},
+                {"name": "Date", "dataType": "DateTime", "isHidden": false, "summarizeBy": "None"}
+              ],
+              "measures": [
+                {"name": "Total Spend", "expression": "SUM(fec_ie_2024[Amount])", "isHidden": false}
+              ],
+              "source": [
+                {"expression": "let Source = Csv.Document(Web.Contents(\"https://contoso-my.sharepoint.example/personal/jordan_contoso_example/Documents/fec_ie_2024.csv\"), [Delimiter=\",\", Encoding=65001]), Promoted = Table.PromoteHeaders(Source) in Promoted"}
+              ]
+            }
+          ],
+          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000704"}]
         }
       ],
       "reports": [
@@ -288,7 +313,10 @@
     {"datasourceType": "Sql", "connectionDetails": {"server": "sql02.contoso.example", "database": "SalesDW"},
      "datasourceId": "00000000-0000-4000-8000-000000000702", "gatewayId": "00000000-0000-4000-8000-000000000601"},
     {"datasourceType": "Web", "connectionDetails": {"url": "https://api.contoso.example/campaigns"},
-     "datasourceId": "00000000-0000-4000-8000-000000000703"}
+     "datasourceId": "00000000-0000-4000-8000-000000000703"},
+    {"datasourceType": "Web",
+     "connectionDetails": {"url": "https://contoso-my.sharepoint.example/personal/jordan_contoso_example/Documents/fec_ie_2024.csv"},
+     "datasourceId": "00000000-0000-4000-8000-000000000704"}
   ],
   "misconfiguredDatasourceInstances": []
 }

@@ -7,7 +7,7 @@ own detailed plan and the owner's approval before it is built.
 | # | Step | What it adds | Main requirements |
 |---|---|---|---|
 | C1 | **Service scan** (`docs/plans/service_scan.md`) | Read a tenant's metadata through the admin scanner APIs and save the scan with a record of which parts it has. Built against a made-up fixture tenant; the real API client is built, tested with the network blocked, and ran complete against the trial tenant on 2026-12-08 (below) | R-073, R-072, R-037, R-051 (collects lineage), N-013 (full scan) |
-| C1c | **Identities inside paths and expressions** | Classify usernames found inside connection URLs and M expressions (follow-up below). Next, while the trial tenant is still up; not planned yet | R-037 |
+| C1c | **Identities inside paths and expressions** | Classify people found inside any text in a scan (OneDrive paths, emails, user folders; organizations can add patterns): the whole value is restricted. Built (`docs/plans/service_scan_identities.md`); the owner checks the 2026-12-08 scan with `scan_service.py --identities` | R-037 |
 | C2 | **First live scan, then changed workspaces only** | The first live run is done (2026-12-08, below). Still to do: check the fixture against what the real tenant returned, then hourly scans of changed workspaces (`modifiedSince`) merged into the latest full scan | R-073, N-013 |
 | C3 | **Service rules, first set: RLS** | The Service rule runner on the scan, each rule declaring the scan parts it needs; RLS roles, members and filters, and the RLS bypass check. Findings on the Status screen | R-072, R-075 to R-078 |
 | C4 | **Service rules, second set** | Connections, production-only connections for certified models, workspace and report rules; tenant settings baseline | R-079 to R-083, R-070 |
@@ -38,7 +38,8 @@ as `https://contoso.example/personal/jordan_contoso_example/Documents/fec_ie_202
 neither field is classified today. Nothing leaks now, because saved scans stay in the git-ignored
 `scans/service/` and nothing from a scan reaches AI, but a later step that shows connection strings (C4) or
 drafts from expressions (C6) would carry the name along. The owner decided (2026-12-07) that this is the next
-step, C1c, built while the trial tenant is still up so it can be tested against the real uploaded CSV. It gets
-its own plan first.
+step, C1c, built while the trial tenant is still up so it can be tested against the real uploaded CSV. Built in
+C1c (`docs/plans/service_scan_identities.md`): every text value is also checked against identity patterns; a
+match restricts the whole value. Masking (a copy with the name replaced) waits for C6.
 
 Source connectors (Snowflake, Fabric) and lineage across systems follow C8 (R-051 second phase, R-064).

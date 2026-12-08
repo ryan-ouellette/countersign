@@ -11,6 +11,11 @@ dashboards, dataflows, data sources and lineage. Never data rows, never a write,
     work_out_parts(...)  which parts the scan has (present, partial or missing) and why (R-072)
     count(result)        every count shown anywhere, computed here by code (never by AI)
     classify(path)       restricted (people, RLS filters) or the organization's unclassified level (R-037)
+    identity_patterns_for(project)  the built-in identity patterns plus the organization's (C1c)
+    pieces(result, level, patterns) every text value with its level: restricted by where it sits, or by what it
+                         contains when an identity pattern matches (the whole value). Worked out on read, so a
+                         scan saved before C1c is classified by today's patterns
+    text_identities(...) the values restricted only because a person is inside their text (counted apart from people)
     service_access(...)  the scan as a rules.AccessReport, so a rule that needs a missing part is not checked
 
 The real Microsoft client is scripts/powerbi_admin_api.py (step C1b), another Scanner; it is the only module that
@@ -23,6 +28,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +36,7 @@ from typing import Any, Callable, Iterable, Protocol
 
 from .project import Project
 from .rules import Access, AccessReport
-from .settings import load_setting
+from .settings import IDENTITY_PATTERNS_BUILT_IN, load_setting
 
 ADAPTERS = ("none", "fixture", "powerbi_admin_api")
 FIXTURE_DIR = Path("fixtures") / "powerbi_service" / "contoso"
@@ -263,7 +269,8 @@ def _merge(into: dict, result: dict) -> None:
 def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clock: Clock | None = None,
              deadline_seconds: float = DEADLINE_SECONDS, poll_seconds: float = POLL_SECONDS,
              in_flight: int = MAX_IN_FLIGHT, unclassified_as: str = "confidential",
-             started: dt.datetime | None = None, notify: Callable[[str], None] | None = None) -> dict:
+             started: dt.datetime | None = None, notify: Callable[[str], None] | None = None,
+             identity_pattern_names: Iterable[str] = tuple(IDENTITY_PATTERNS_BUILT_IN)) -> dict:
     """One full scan: every workspace (after the filters), in batches of up to 100.
 
     One thread keeps up to `in_flight` batches scanning (Microsoft: 16 at most; wait for a scan to finish before
@@ -349,9 +356,12 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
         "batches": records,
         "parts": parts,
         "counts": count(merged),
+        # A description only: readers classify every value again with today's patterns (pieces), never from this note.
         "sensitivity": {"default": unclassified_as, RESTRICTED: sorted(PERSON_LISTS | PERSON_KEYS | RESTRICTED_TEXT_KEYS),
-                        "note": "people's identities and RLS filter text are restricted and never sent to AI; "
-                                "everything else counts as the organization's unclassified level"},
+                        "identity_patterns": list(identity_pattern_names),
+                        "note": "people's identities, personal workspace names, RLS filter text and any value with a "
+                                "person inside its text (an identity pattern matches) are restricted and never sent "
+                                "to AI; everything else counts as the organization's unclassified level"},
         "result": merged,
     }
 
@@ -546,22 +556,96 @@ def classify(path: tuple[str, ...], unclassified_as: str = "confidential") -> st
     return unclassified_as
 
 
-def pieces(result: dict, unclassified_as: str = "confidential") -> list[tuple[str, str, str]]:
+@dataclass(frozen=True)
+class IdentityPatterns:
+    """Text that means a person is inside a value (R-037, C1c): the built-in patterns, always on, plus the
+    organization's own (service_scan.identity_patterns)."""
+    patterns: tuple[tuple[str, re.Pattern], ...]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(name for name, _ in self.patterns)
+
+    def found_in(self, text: str) -> tuple[str, ...]:
+        """The names of the patterns that match anywhere in the text."""
+        return tuple(name for name, pattern in self.patterns if pattern.search(text))
+
+
+def identity_patterns(extra: dict[str, str] | None = None) -> IdentityPatterns:
+    """The built-in patterns plus `extra` (already checked by the settings rule). A built-in name in `extra` can't
+    replace a built-in pattern: the settings rule refuses it, and here the built-in one wins regardless."""
+    chosen = dict(IDENTITY_PATTERNS_BUILT_IN)
+    chosen.update({k: v for k, v in (extra or {}).items() if k not in IDENTITY_PATTERNS_BUILT_IN})
+    return IdentityPatterns(tuple((name, re.compile(p)) for name, p in chosen.items()))
+
+
+def identity_patterns_for(project: Project) -> IdentityPatterns:
+    """The organization's patterns from organization.yml. A broken setting raises SettingsError: nothing falls back."""
+    return identity_patterns(load_setting(project, "service_scan.identity_patterns"))
+
+
+PERSONAL_WORKSPACE = "PersonalGroup"     # a person's own "My workspace": its name is the person's display name
+
+
+def pieces(result: dict, unclassified_as: str, patterns: IdentityPatterns) -> list[tuple[str, str, str]]:
     """(path, text, level) for every text value in a scan result: what a later step would have to hand the
-    gateway, each with the level it must carry."""
-    out: list[tuple[str, str, str]] = []
+    gateway, each with the level it must carry. Restricted by where a value sits (people, RLS filters, a personal
+    workspace's name) or by what it contains (an identity pattern matches anywhere in it: the whole value)."""
+    return [(path, text, level) for path, text, level, _ in _classified(result, unclassified_as, patterns)]
+
+
+def _classified(result: dict, unclassified_as: str, patterns: IdentityPatterns):
+    """(path, text, level, pattern names that matched) for every text value; the names only when the value was
+    restricted by its content alone."""
+    out: list[tuple[str, str, str, tuple[str, ...]]] = []
 
     def walk(node: Any, path: tuple[str, ...]) -> None:
         if isinstance(node, dict):
+            personal = node.get("type") == PERSONAL_WORKSPACE
             for key, value in node.items():
-                walk(value, path + (str(key),))
+                if personal and key == "name" and isinstance(value, str):
+                    out.append(("/".join(path + ("name",)), value, RESTRICTED, ()))
+                else:
+                    walk(value, path + (str(key),))
         elif isinstance(node, list):
             for item in node:
                 walk(item, path)
         elif isinstance(node, str):
-            out.append(("/".join(path), node, classify(path, unclassified_as)))
+            level = classify(path, unclassified_as)
+            found: tuple[str, ...] = ()
+            if level != RESTRICTED:
+                found = patterns.found_in(node)
+                if found:
+                    level = RESTRICTED
+            out.append(("/".join(path), node, level, found))
     walk(result, ())
     return out
+
+
+def text_identities(result: dict, patterns: IdentityPatterns) -> list[tuple[str, tuple[str, ...]]]:
+    """(path, pattern names) for each value restricted only because a person is inside its text. Counted apart from
+    people: matching a username in a path to an address is guesswork."""
+    # The unclassified level doesn't change which values are restricted by content; any level below restricted works.
+    return [(path, found) for path, _, _, found in _classified(result, "confidential", patterns) if found]
+
+
+_SHOWN_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+
+def shown_path(path: str) -> str:
+    """A field path safe to print: Microsoft's field names, and "(key not shown)" for any key that isn't a plain word,
+    so even an unexpected key can't carry a name."""
+    return "/".join(k if _SHOWN_KEY.fullmatch(k) else "(key not shown)" for k in path.split("/"))
+
+
+def text_identity_line(found: list[tuple[str, tuple[str, ...]]], limit: int = 5) -> str:
+    """The summary line: how many values have a person inside their text, and up to `limit` field paths."""
+    paths = list(dict.fromkeys(shown_path(p) for p, _ in found))
+    where = ""
+    if paths:
+        more = f" and {len(paths) - limit} more" if len(paths) > limit else ""
+        where = f" ({', '.join(paths[:limit])}{more})"
+    return f"Values with a person inside text: {len(found)}, classified restricted{where}"
 
 
 # ---------------------------------------------------------------- access for rules (R-072)

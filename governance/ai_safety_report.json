@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-07T22:58:25",
+  "checked_at": "2026-12-07T23:12:18",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 74,
+  "passed": 76,
   "failed": 0,
   "not_checked": 0,
-  "total": 74,
+  "total": 76,
   "results": [
     {
       "group": "leaks",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "47 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "48 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -396,7 +396,21 @@
       "check": "people's identities in a Service scan are restricted and never reach AI",
       "status": "passed",
       "passed": true,
-      "detail": "71 values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters; 5 people); every one withheld for gemini, ollama, claude, mcp_agent"
+      "detail": "74 fixture values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters, 2 with a person inside text; 6 people), 18 planted values (6 built-in patterns) and a personal workspace name; every one withheld for gemini, ollama, claude, mcp_agent"
+    },
+    {
+      "group": "connectors",
+      "check": "an organization's own identity pattern is honoured",
+      "status": "passed",
+      "passed": true,
+      "detail": "a planted file-share home folder is unclassified with the built-in patterns and restricted with the organization's own; 3 values withheld for gemini, ollama, claude, mcp_agent"
+    },
+    {
+      "group": "connectors",
+      "check": "the built-in identity patterns can't be removed or replaced",
+      "status": "passed",
+      "passed": true,
+      "detail": "all 6 built-in names refused as replacements, an empty map keeps them all on, and a broken or empty-matching pattern stops the scan before anything is read"
     },
     {
       "group": "connectors",

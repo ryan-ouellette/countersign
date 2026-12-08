@@ -1796,32 +1796,136 @@ def _scan_project(name: str, tenant: dict | None = None) -> "_Project":
 def _fixture_scan(project: "_Project", **options) -> dict:
     from countersign_core import service_scan as scan
     chosen = {o: options.get(o, True) for o in scan.OPTIONS}
-    filters = {f: True for f in scan.WORKSPACE_FILTERS}
+    filters = {f: options.get(f, True) for f in scan.WORKSPACE_FILTERS}
     return scan.run_scan(scan.FixtureScanner(project.root / scan.FIXTURE_DIR), chosen, filters)
+
+
+# One made-up value per built-in identity pattern (C1c). The address is joined here so no address sits in this file.
+PLANTED_IDENTITIES = {
+    "onedrive_personal": 'Web.Contents("https://contoso-my.sharepoint.example/personal/jordan_contoso_example/x.csv")',
+    "email": "Uploaded by jordan" + "@" + "contoso.example from the CSV export",
+    "windows_user_folder": 'File.Contents("C:\\Users\\jordan\\Documents\\budget.xlsx")',
+    "mac_user_folder": 'File.Contents("/Users/jordan/Documents/budget.xlsx")',
+    "linux_home_folder": 'Csv.Document(File.Contents("/home/jordan/exports/budget.csv"))',
+    "onedrive_consumer": "https://d.docs.live.net/1a2b3c4d5e6f7a8b/Documents/budget.xlsx",
+}
+
+
+def _withheld_everywhere(items: list) -> list[str]:
+    """Hand restricted scan values to the real gateway, as the most permissive allowed kind, for every audience;
+    returns the audiences checked. Fails if any value would be sent."""
+    gw, _ = gateway()
+    audiences = [*ai_gateway.PROVIDERS, *(_policy.get("audience_ceilings") or {})]
+    for audience in audiences:
+        sent, _withheld = gw.prepare(audience, items)
+        assert not sent, f"{len(sent)} restricted scan values would reach {audience}"
+    return audiences
+
+
+def _planted_scan(text: str) -> dict:
+    """A scan result with `text` in a description, a parameter and a data source path."""
+    return {"workspaces": [{"name": "W", "description": text,
+                            "datasets": [{"expressions": [{"name": "P", "expression": text}]}]}],
+            "datasourceInstances": [{"connectionDetails": {"path": text}}]}
 
 
 @check("connectors", "people's identities in a Service scan are restricted and never reach AI")
 def _():
-    from countersign_core import repo_addresses as ra
     from countersign_core import service_scan as scan
-    result = _fixture_scan(_Project(PROJECT_ROOT))
-    pieces = scan.pieces(result["result"], _policy["unclassified_as"])
-    people = [(path, text) for path, text, level in pieces if level != scan.RESTRICTED
-              and ra.EMAIL_SHAPED.search(text)]
-    assert not people, f"{len(people)} email-shaped values are not restricted, e.g. at {people[0][0]}"
+    project = _Project(PROJECT_ROOT)
+    patterns = scan.identity_patterns_for(project)           # the built-in ones plus the demo's own
+    result = _fixture_scan(project)
+    pieces = scan.pieces(result["result"], _policy["unclassified_as"], patterns)
+    loose = [path for path, text, level in pieces if level != scan.RESTRICTED and patterns.found_in(text)]
+    assert not loose, f"{len(loose)} values with a person inside are not restricted, e.g. at {loose[0]}"
     restricted = [(path, text) for path, text, level in pieces if level == scan.RESTRICTED]
     for needed in ("users/emailAddress", "users/displayName", "roles/members/memberName", "configuredBy",
-                   "tablePermissions/filterExpression", "createdBy"):
+                   "tablePermissions/filterExpression", "createdBy", "datasourceInstances/connectionDetails/url",
+                   "tables/source/expression"):
         assert any(path.endswith(needed) for path, _ in restricted), f"{needed} is not classified restricted"
-    # Through the real gateway, as the most permissive allowed kind, to every audience: all withheld.
-    items = [Item("description", text, f"service_scan:{path}", scan.RESTRICTED) for path, text in restricted]
-    gw, _ = gateway()
-    audiences = [*ai_gateway.PROVIDERS, *(_policy.get("audience_ceilings") or {})]
-    for audience in audiences:
-        sent, withheld = gw.prepare(audience, items)
-        assert not sent, f"{len(sent)} restricted scan values would reach {audience}"
-    return (f"{len(restricted)} values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS "
-            f"filters; {result['counts']['people']} people); every one withheld for {', '.join(audiences)}")
+    inside = scan.text_identities(result["result"], patterns)
+    assert sorted(p for p, _ in inside) == ["datasourceInstances/connectionDetails/url",
+                                            "workspaces/datasets/tables/source/expression"], \
+        "the fixture's uploaded CSV should put a person inside exactly its URL and its query"
+    planted = []
+    for name, text in PLANTED_IDENTITIES.items():
+        for path, value, level in scan.pieces(_planted_scan(text), _policy["unclassified_as"], patterns):
+            if value == text:
+                assert level == scan.RESTRICTED, f"{name}: a value at {path} with a person inside is not restricted"
+                planted.append((path, value))
+    personal = _fixture_scan(project, exclude_personal_workspaces=False)
+    names = [(p, t) for p, t, lvl in scan.pieces(personal["result"], _policy["unclassified_as"], patterns)
+             if p == "workspaces/name" and t.startswith("PersonalWorkspace")]
+    assert names and all(lvl == scan.RESTRICTED for p, t, lvl in
+                         scan.pieces(personal["result"], _policy["unclassified_as"], patterns)
+                         if (p, t) in names), "a personal workspace's name is not restricted"
+    items = [Item("description", text, f"service_scan:{path}", scan.RESTRICTED)
+             for path, text in restricted + planted + names]
+    audiences = _withheld_everywhere(items)
+    return (f"{len(restricted)} fixture values restricted (users, role members, configuredBy/createdBy/modifiedBy, "
+            f"RLS filters, {len(inside)} with a person inside text; {result['counts']['people']} people), "
+            f"{len(planted)} planted values ({len(PLANTED_IDENTITIES)} built-in patterns) and a personal workspace "
+            f"name; every one withheld for {', '.join(audiences)}")
+
+
+@check("connectors", "an organization's own identity pattern is honoured")
+def _():
+    from countersign_core import service_scan as scan
+    from countersign_core.settings import load_setting
+    share = 'Folder.Files("\\\\files.contoso.example\\home\\jordan\\exports")'
+    scan_result = _planted_scan(share)
+    built_in = scan.identity_patterns()
+    assert not scan.text_identities(scan_result, built_in), "the planted share path should need the organization's pattern"
+    project = _scan_project("own_pattern")
+    settings_edit.set_value(project.settings, "service_scan.identity_patterns",
+                            {"my_share": r"(?i)\\\\files\.contoso\.example\\home\\[^\\\s]+"})
+    assert "my_share" in load_setting(project, "service_scan.identity_patterns")
+    patterns = scan.identity_patterns_for(project)
+    assert set(built_in.names) <= set(patterns.names), "adding a pattern dropped a built-in one"
+    pieces = scan.pieces(scan_result, _policy["unclassified_as"], patterns)
+    assert all(level == scan.RESTRICTED for _, text, level in pieces if text == share), \
+        "a value matching the organization's pattern is not restricted"
+    without = scan.pieces(scan_result, _policy["unclassified_as"], built_in)
+    assert all(level == _policy["unclassified_as"] for _, text, level in without if text == share)
+    items = [Item("description", text, f"service_scan:{path}", scan.RESTRICTED) for path, text, _ in pieces
+             if text == share]
+    audiences = _withheld_everywhere(items)
+    return (f"a planted file-share home folder is unclassified with the built-in patterns and restricted with the "
+            f"organization's own; {len(items)} values withheld for {', '.join(audiences)}")
+
+
+@check("connectors", "the built-in identity patterns can't be removed or replaced")
+def _():
+    import os
+    import subprocess
+    from countersign_core import service_scan as scan
+    from countersign_core.project import ROOT_VARIABLE
+    from countersign_core.settings import IDENTITY_PATTERNS_BUILT_IN, SettingsError, load_setting
+    project = _scan_project("built_in_patterns")
+    for name in IDENTITY_PATTERNS_BUILT_IN:
+        for value in ("", "nothing", None, False):
+            settings_edit.set_value(project.settings, "service_scan.identity_patterns", {name: value})
+            try:
+                load_setting(project, "service_scan.identity_patterns")
+                raise AssertionError(f"organization.yml replaced or switched off the built-in {name} pattern")
+            except SettingsError as e:
+                assert any("is built in and always on" in p for p in e.problems), e.problems
+    replaced = scan.identity_patterns({name: "x^" for name in IDENTITY_PATTERNS_BUILT_IN})
+    assert dict((n, p.pattern) for n, p in replaced.patterns) == IDENTITY_PATTERNS_BUILT_IN, \
+        "identity_patterns() let an organization entry replace a built-in pattern"
+    settings_edit.set_value(project.settings, "service_scan.identity_patterns", {})
+    assert set(scan.identity_patterns_for(project).names) == set(IDENTITY_PATTERNS_BUILT_IN), \
+        "an empty map should still leave every built-in pattern on"
+    # A broken or empty-matching pattern stops the scan before anything is read.
+    env = {k: v for k, v in os.environ.items() if k != ROOT_VARIABLE} | {ROOT_VARIABLE: str(project.root)}
+    for bad in ({"broken": "([a-z"}, {"everything": ".*"}):
+        settings_edit.set_value(project.settings, "service_scan.identity_patterns", bad)
+        run = subprocess.run([sys.executable, str(SCRIPTS / "scan_service.py")], env=env, capture_output=True,
+                             text=True, timeout=120)
+        assert run.returncode == 1 and "stopped before anything was read" in run.stderr, run.stderr
+        assert not (project.root / "scans").exists(), "a scan with a broken pattern saved something"
+    return (f"all {len(IDENTITY_PATTERNS_BUILT_IN)} built-in names refused as replacements, an empty map keeps them "
+            "all on, and a broken or empty-matching pattern stops the scan before anything is read")
 
 
 @check("connectors", "nothing on the Service scan side imports the AI gateway, and the MCP server has no scan tool")

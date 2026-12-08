@@ -75,6 +75,19 @@ SENSITIVITY_KEYS = ("max_sensitivity_sent", "unclassified_as", "user_input_as", 
                     "public_only_providers", "audience_ceilings")
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 
+# People's identities inside text (R-037, Connectors C1c): any Service scan value one of these matches is restricted
+# as a whole and never sent to AI. Always on: an organization adds its own in service_scan.identity_patterns, and
+# can't remove or replace these (their names are reserved), the same way the sensitivity floors work.
+IDENTITY_PATTERNS_BUILT_IN = {
+    "onedrive_personal": r"(?i)/personal/[^/\s\"'?#]+",            # OneDrive for Business: /personal/<user>
+    "email": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",                       # an address, also inside longer text
+    "windows_user_folder": r"(?i)\b[a-z]:[\\/]+users[\\/]+[^\\/\s\"']+",   # C:\Users\<name>, either slash
+    "mac_user_folder": r"(?<![\w.:-])/Users/[^/\s\"']+",           # /Users/<name>, not a folder in a web address
+    "linux_home_folder": r"(?<![\w.:-])/home/[^/\s\"']+",          # /home/<name>, not a folder in a web address
+    "onedrive_consumer": r"(?i)d\.docs\.live\.net/[0-9a-f]{8,16}",  # personal OneDrive: the account's ID
+}
+IDENTITY_PATTERN_MAX = 300                 # characters; a guard against patterns that run very long on big M text
+
 
 class SettingsError(Exception):
     """The settings file is missing or invalid. str() lists every problem."""
@@ -392,6 +405,35 @@ def _naming(key: str, value: Any, _: Project) -> list[str]:
     return problems
 
 
+def _identity_patterns(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of name to regular expression ({{}} for none), found {_kind(value)}"]
+    problems = []
+    for name, pattern in value.items():
+        if not isinstance(name, str) or not _WORD.fullmatch(name):
+            problems.append(f"{key}: a name must be letters, digits and _ (one name not shown)")
+            continue
+        where = f"{key}.{name}"
+        if name in IDENTITY_PATTERNS_BUILT_IN:
+            problems.append(f"{where}: is built in and always on; it can't be replaced or switched off. Use another "
+                            "name for your own pattern")
+            continue
+        if not isinstance(pattern, str) or not pattern:
+            problems.append(f"{where}: must be a regular expression as text, found {_kind(pattern)}")
+            continue
+        if len(pattern) > IDENTITY_PATTERN_MAX:
+            problems.append(f"{where}: longer than {IDENTITY_PATTERN_MAX} characters")
+            continue
+        try:
+            compiled = re.compile(pattern)
+        except re.error as e:
+            problems.append(f"{where}: not a valid regular expression ({e})")
+            continue
+        if compiled.search(""):
+            problems.append(f"{where}: matches empty text, so every value would be restricted")
+    return problems
+
+
 def _optional_text(key: str, value: Any, _: Project) -> list[str]:
     if value is None or (isinstance(value, str) and value.strip()):
         return []
@@ -493,6 +535,8 @@ SHAPE: dict = {
         "poll_seconds": Leaf(_whole_number(30, 60), "built; seconds between scan status checks (Microsoft: 30 to 60)"),
         "batch_minutes": Leaf(_whole_number(5, 120), "built; a batch not Succeeded after this long is failed"),
         "scans_in_flight": Leaf(_whole_number(1, 16), "built; batches scanning at once (Microsoft's cap is 16)"),
+        "identity_patterns": Leaf(_identity_patterns, "built; added to the built-in identity patterns ("
+                                  + ", ".join(IDENTITY_PATTERNS_BUILT_IN) + "), which are always on"),
     },
     "toggles": {
         "separation_of_duties": _per_model_toggle("separation of duties"),

@@ -99,6 +99,7 @@ def _service_scan(status) -> None:
     if section.run_id:
         st.write(f"Scanned {section.counts_line}")
         st.caption(f"People found: {section.people}, classified restricted and never sent to AI")
+        st.caption(section.text_identities_line)
         for line in section.parts:
             st.caption(line)
 

@@ -156,6 +156,7 @@ class ServiceScanSection:
     stand_in: bool = False
     counts_line: str = ""
     people: int = 0
+    text_identities_line: str = ""      # values with a person inside their text (C1c), worked out with today's patterns
     parts: list[str] = field(default_factory=list)   # "Missing parts: ..." and "Partial parts: ..."
     missing_workspaces: int = 0           # workspaces an incomplete scan didn't cover
 
@@ -277,6 +278,13 @@ def _service_scan(project: Project) -> ServiceScanSection:
     section.complete, section.stand_in = saved.get("complete") is True, bool(saved.get("stand_in"))
     section.counts_line = scan.counts_line(saved["counts"])
     section.people = int(saved["counts"].get("people", 0))
+    try:
+        found = scan.text_identities(saved.get("result") or {}, scan.identity_patterns_for(project))
+        section.text_identities_line = (f"Values with a person inside text: {len(found)}, classified restricted and "
+                                        "never sent to AI")
+    except SettingsError as e:
+        section.text_identities_line = ("Values with a person inside text: not checked ("
+                                        + (e.problems[0] if e.problems else str(e)) + ")")
     section.parts = scan.parts_lines(saved.get("parts") or {})
     section.missing_workspaces = int(saved.get("missing_workspaces") or 0)
     return section

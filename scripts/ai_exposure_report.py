@@ -48,7 +48,7 @@ def service_scan_section(entries: list[dict]) -> list[str]:
     """The Power BI Service scan: which adapter, the latest saved scan, and how much of any scan reached AI.
     Every number comes from the saved scan file or the audit log, by code."""
     from countersign_core import scan_store
-    from countersign_core.service_scan import content_fingerprint
+    from countersign_core.service_scan import content_fingerprint, identity_patterns_for, text_identities
     from countersign_core.project import Project
     from countersign_core.settings import SettingsError, load_setting
     project = Project()
@@ -67,9 +67,14 @@ def service_scan_section(entries: list[dict]) -> list[str]:
         kind = ", a stand-in (the made-up fixture tenant)" if latest.get("stand_in") else ""
         # The content fingerprint, not the run ID: two scans of an unchanged tenant leave this report unchanged.
         # Run IDs stay in the scan store (python scripts/scan_service.py --list).
+        try:
+            inside = (f" and {len(text_identities(latest.get('result') or {}, identity_patterns_for(project)))} values "
+                      "with a person inside text")
+        except SettingsError as e:
+            inside = f" (values with a person inside text not checked: {e.problems[0] if e.problems else e})"
         out.append(f"Latest saved scan: content fingerprint {content_fingerprint(latest)} ({state}{kind}): "
-                   f"{latest['counts']['workspaces']} workspaces, {latest['counts']['people']} people classified "
-                   "restricted, never sent to AI. Run IDs: `python scripts/scan_service.py --list`.")
+                   f"{latest['counts']['workspaces']} workspaces, {latest['counts']['people']} people{inside} "
+                   "classified restricted, never sent to AI. Run IDs: `python scripts/scan_service.py --list`.")
     elif adapter != "none":
         out.append("No saved scan yet.")
     sent = sum(n for e in entries if e.get("direction") != "inbound"

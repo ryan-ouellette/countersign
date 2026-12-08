@@ -115,6 +115,39 @@ What you might see:
 
 The pipeline (`run_pipeline.ps1`) never scans a real tenant: with this adapter it says scans run only by hand.
 
+## 9b. Check a scan for people inside text
+
+A file uploaded in the browser lives in the uploader's OneDrive, so their username sits inside the data source's
+URL and the table's query (`/personal/<user>/`). Countersign restricts any value like that as a whole (Connectors
+C1c). To see what it finds in a saved scan without printing anything from it:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\scan_service.py --identities
+```
+
+It checks the newest real-tenant scan (or name one: `--identities RUN_ID`) with today's patterns and prints counts,
+field paths, pattern names and data source types only, never a value:
+
+```text
+Values with a person inside text: 2, all classified restricted
+  datasourceInstances/connectionDetails/url     1  (onedrive_personal)
+  workspaces/datasets/tables/source/expression  1  (onedrive_personal)
+Values that match a pattern but are not restricted: 0
+No value was printed.
+```
+
+Saved scans are classified when they are read, so an older scan is covered without scanning again.
+
+To check a fresh live run:
+
+1. In `governance/organization.yml`, change `adapters.service_scanner: fixture` to `powerbi_admin_api`. Save without
+   formatting (the repo's VS Code settings turn format-on-save off for YAML).
+2. Turn offline mode off in that shell: `Remove-Item Env:COUNTERSIGN_OFFLINE -ErrorAction SilentlyContinue`.
+3. `.\.venv\Scripts\python.exe scripts\scan_service.py --live`
+4. `.\.venv\Scripts\python.exe scripts\scan_service.py --identities`
+5. Change the adapter back to `fixture` and save. `git status` should show `organization.yml` unmodified. Never commit
+   the switch.
+
 ## 10. When the trial ends
 
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter

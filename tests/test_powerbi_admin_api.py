@@ -397,6 +397,16 @@ class Limits(Blocked):
         self.assertEqual(saved["calls"]["counts"], {"getInfo": 1, "modified": 1, "scanResult": 1, "scanStatus": 2,
                                                      "token": 1})
 
+    def test_the_uploaded_csvs_onedrive_path_comes_back_restricted_through_the_real_client(self):
+        # The fake answers scanResult from the fixture tenant, so the C1c case reaches the real client's own path.
+        saved = self.scan_with(FakeTransport())
+        found = scan.text_identities(saved["result"], scan.identity_patterns())
+        self.assertEqual(sorted(p for p, _ in found), ["datasourceInstances/connectionDetails/url",
+                                                       "workspaces/datasets/tables/source/expression"])
+        for path, text, level in scan.pieces(saved["result"], "confidential", scan.identity_patterns()):
+            if "/personal/" in text:
+                self.assertEqual(level, scan.RESTRICTED, path)
+
     def test_250_workspaces_make_three_batches(self):
         saved = self.scan_with(FakeTransport(generated=250))
         self.assertEqual([b["workspaces"] for b in saved["batches"]], [100, 100, 50])

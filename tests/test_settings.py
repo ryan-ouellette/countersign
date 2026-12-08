@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 from tests.support import ROOT, TempProject, start_from_known_adapters
 
 from countersign_core import settings as S
@@ -224,12 +226,13 @@ class SettingsTest(TempProject):
         committed = subprocess.run(["git", "show", f"HEAD:{DEMO}"], cwd=ROOT, capture_output=True, timeout=60)
         if committed.returncode != 0:
             self.skipTest("no committed governance/organization.yml to read")
-        self.path(DEMO).write_bytes(committed.stdout)
-        self.assertEqual(load_settings(self.project).get("adapters.service_scanner"), "fixture")
+        # Only the adapter is read: other keys may be added in the same change, before they are committed.
+        self.assertEqual(yaml.safe_load(committed.stdout.decode("utf-8"))["adapters"]["service_scanner"], "fixture")
         self.assertEqual(s.get("service_scan"), {
             "lineage": True, "datasource_details": True, "dataset_schema": True, "dataset_expressions": True,
             "artifact_users": True, "exclude_personal_workspaces": True, "exclude_inactive_workspaces": True,
-            "keep_runs": 30, "poll_seconds": 30, "batch_minutes": 30, "scans_in_flight": 16})
+            "keep_runs": 30, "poll_seconds": 30, "batch_minutes": 30, "scans_in_flight": 16,
+            "identity_patterns": {"home_share": r"(?i)\\\\files\.contoso\.example\\home\\[^\\\s" + "\"']+"}})
 
     # 19
     def test_template_scans_nothing_until_an_admin_picks_an_adapter(self):
@@ -302,6 +305,47 @@ class SettingsTest(TempProject):
     # 26
     def test_scans_in_flight_is_1_to_16(self):
         self._range("scans_in_flight", 16, 1, 16, (0, 17, 8.0))
+
+    # 27 (Connectors C1c)
+    def test_identity_patterns_add_to_the_built_in_ones_demo_has_one_template_none(self):
+        self.assertEqual(list(load_settings(self.project).get("service_scan.identity_patterns")), ["home_share"])
+        rows = {key: note for key, _, note in S.describe(load_settings(self.project))}
+        for name in S.IDENTITY_PATTERNS_BUILT_IN:
+            self.assertIn(name, rows["service_scan.identity_patterns"])
+        self.path(DEMO).write_text(self.path(TEMPLATE).read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(load_settings(self.project).get("service_scan.identity_patterns"), {})
+
+    # 28
+    def test_an_identity_pattern_must_compile_and_the_error_names_it(self):
+        self.set_setting("service_scan.identity_patterns", {"home_share": "([a-z"})
+        problems = self.problems()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("service_scan.identity_patterns.home_share: not a valid regular "
+                                               "expression ("), problems)
+        with self.assertRaises(SettingsError):
+            S.load_setting(self.project, "service_scan.identity_patterns")
+
+    # 29
+    def test_a_built_in_pattern_cant_be_replaced_or_switched_off(self):
+        for name in S.IDENTITY_PATTERNS_BUILT_IN:
+            with self.subTest(name=name):
+                for value in ("", "nothing", None, False):
+                    self.set_setting("service_scan.identity_patterns", {name: value})
+                    self.assertIn(f"service_scan.identity_patterns.{name}: is built in and always on; it can't be "
+                                  "replaced or switched off. Use another name for your own pattern", self.problems())
+
+    # 30
+    def test_empty_matching_too_long_not_text_and_bad_names_are_refused(self):
+        key = "service_scan.identity_patterns"
+        for value, expected in (
+                ({"everything": ".*"}, f"{key}.everything: matches empty text, so every value would be restricted"),
+                ({"long": "a" * 301}, f"{key}.long: longer than 300 characters"),
+                ({"number": 5}, f"{key}.number: must be a regular expression as text, found a number (5)"),
+                ({"bad name!": "x"}, f"{key}: a name must be letters, digits and _ (one name not shown)"),
+                (["x"], f"{key}: must be a map of name to regular expression ({{}} for none), found a list")):
+            with self.subTest(value=value):
+                self.set_setting(key, value)
+                self.assertIn(expected, self.problems())
 
 
 class ReformattedSettingsTest(SettingsTest):

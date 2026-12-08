@@ -19,6 +19,8 @@ Usage (from the project root):
                                                      --no-datasource-details, --no-schema, --no-expressions)
     python scripts/scan_service.py --list            saved runs, newest first
     python scripts/scan_service.py --show RUN_ID     one saved run's summary
+    python scripts/scan_service.py --identities      people inside text in the newest real-tenant scan (or name a
+                                                     RUN_ID): counts and field paths only, never a value
     python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
                                                      the real adapter, say it runs only by hand and exit 0
 
@@ -60,6 +62,7 @@ def summary(saved: dict, project: Project) -> list[str]:
                      "rule on this scan shows \"not checked\"")
     lines.append(f"Scanned {scan.counts_line(saved['counts'])}")
     lines.append(f"People found: {saved['counts']['people']}, classified restricted (never sent to AI)")
+    lines.append(text_identity_summary(saved, project))
     lines += scan.parts_lines(saved.get("parts") or {})
     for b in batches:
         if b.get("status") != scan.SUCCEEDED:
@@ -70,6 +73,65 @@ def summary(saved: dict, project: Project) -> list[str]:
         lines.append("Calls this run: " + ", ".join(f"{k} {v}" for k, v in counts.items())
                      + " (all inside Microsoft's hourly limits)")
     return lines
+
+
+def text_identity_summary(saved: dict, project: Project) -> str:
+    """Values with a person inside their text, worked out now from the saved result with today's patterns (C1c), so
+    a scan saved earlier is covered too. Field paths only, never a value."""
+    try:
+        patterns = scan.identity_patterns_for(project)
+    except SettingsError as e:
+        return (f"Values with a person inside text: not checked ({e.problems[0] if e.problems else e}); "
+                "fix service_scan.identity_patterns in organization.yml")
+    return scan.text_identity_line(scan.text_identities(saved.get("result") or {}, patterns))
+
+
+def identities_report(project: Project, run_id: str | None) -> list[str]:
+    """--identities: what today's patterns find in a saved scan, for checking a real tenant's scan by hand. Prints
+    counts, Microsoft's field paths, pattern names and data source types only: never a value, never a name. With no
+    run ID, the newest real-tenant scan (the pipeline saves a fixture scan on every run), else the newest scan."""
+    found_runs = scan_store.runs(project)
+    if run_id is None:
+        real = [r for r in found_runs if f"-{REAL}-" in r]
+        run_id = (real or found_runs or [None])[0]
+    if run_id is None:
+        return ["No saved Service scans yet: run python scripts/scan_service.py first."]
+    saved = scan_store.load(project, run_id)
+    patterns = scan.identity_patterns_for(project)
+    result = saved.get("result") or {}
+    kind = "real tenant" if saved.get("adapter") == REAL else "stand-in" if saved.get("stand_in") else "saved"
+    lines = [f"Run {saved.get('run_id', run_id)} ({saved.get('adapter')}, {kind}), checked with today's patterns: "
+             + ", ".join(patterns.names)]
+    lines.append(f"People found: {saved.get('counts', {}).get('people', 0)}, classified restricted (never sent to AI)")
+    found = scan.text_identities(result, patterns)
+    lines.append(f"Values with a person inside text: {len(found)}"
+                 + (", all classified restricted" if found else ""))
+    by_path: dict[str, list] = {}
+    for path, names in found:
+        entry = by_path.setdefault(scan.shown_path(path), [0, set()])
+        entry[0] += 1
+        entry[1].update(names)
+    width = max((len(p) for p in by_path), default=0)
+    for path, (n, names) in by_path.items():
+        lines.append(f"  {path.ljust(width)}  {n}  ({', '.join(sorted(names))})")
+    types = sorted({str(d.get("datasourceType")) for d in result.get("datasourceInstances") or []
+                    if any(patterns.found_in(t) for t in _texts(d))
+                    and scan.shown_path(str(d.get("datasourceType"))) == str(d.get("datasourceType"))})
+    if types:
+        lines.append(f"Data source types with a person inside text: {', '.join(types)}")
+    unrestricted = sum(1 for _, text, level in scan.pieces(result, "confidential", patterns)
+                       if level != scan.RESTRICTED and patterns.found_in(text))
+    lines.append(f"Values that match a pattern but are not restricted: {unrestricted}")
+    lines.append("No value was printed.")
+    return lines
+
+
+def _texts(node) -> list[str]:
+    if isinstance(node, dict):
+        return [t for v in node.values() for t in _texts(v)]
+    if isinstance(node, list):
+        return [t for v in node for t in _texts(v)]
+    return [node] if isinstance(node, str) else []
 
 
 def _recent_saved(project: Project) -> list[dict]:
@@ -95,10 +157,22 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         parser.add_argument(f"--{flag.replace('_', '-')}", action="store_true", help=f"don't ask for {option} this run")
     parser.add_argument("--list", action="store_true", help="list saved runs, newest first")
     parser.add_argument("--show", metavar="RUN_ID", help="show one saved run")
+    parser.add_argument("--identities", nargs="?", const="", metavar="RUN_ID",
+                        help="what today's identity patterns find in a saved scan (the newest real-tenant one by "
+                             "default): counts and field paths, never a value")
     parser.add_argument("--if-configured", action="store_true",
                         help="for run_pipeline.ps1: never scans a real tenant; with none, exit 0")
     args = parser.parse_args(argv)
     project = Project()
+
+    if args.identities is not None:
+        try:
+            for line in identities_report(project, args.identities or None):
+                print(line)
+            return 0
+        except (scan_store.ScanStoreError, SettingsError) as e:
+            print(e, file=sys.stderr)
+            return 1
 
     if args.list or args.show:
         try:
@@ -124,6 +198,7 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         adapter = load_setting(project, "adapters.service_scanner")
         block = load_setting(project, "service_scan")
         unclassified_as = load_setting(project, "sensitivity.unclassified_as")
+        patterns = scan.identity_patterns_for(project)         # a broken pattern stops the scan before anything is read
     except SettingsError as e:
         print(f"Power BI Service scan stopped before anything was read.\n{e}", file=sys.stderr)
         return 1
@@ -192,6 +267,7 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         scrub = lambda text, _secrets=(): text  # noqa: E731
     try:
         result = scan.run_scan(scanner, options, filters, unclassified_as=unclassified_as, clock=real_clock,
+                               identity_pattern_names=patterns.names,
                                deadline_seconds=timing["batch_minutes"] * 60, poll_seconds=timing["poll_seconds"],
                                in_flight=timing["in_flight"], notify=lambda m: print(scrub(m, secrets_of())))
     except scan.ScanStopped as e:

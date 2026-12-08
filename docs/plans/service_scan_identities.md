@@ -1,6 +1,6 @@
 # Plan: people's identities inside paths and expressions (Connectors step C1c)
 
-Status: **approved 2026-12-07** with the recommendations on all six questions (answers at the end). Built in two parts: part 1 (test layout, editor setting), then part 2 (identities). Phase outline: `docs/plans/connectors.md`.
+Status: **approved 2026-12-07** with the recommendations on all six questions (answers at the end). Built in two parts: part 1 (test layout, editor setting), then part 2 (identities). **Both built** (2026-12-07); what changed while building is in "Built" at the end. Phase outline: `docs/plans/connectors.md`.
 
 Requirements: R-037 (people's identities in Service metadata are classified and never sent to AI by default),
 R-072 (a rule that can't check shows "not checked"). Principle 4 (AI sees metadata only, never people). Built on
@@ -263,7 +263,7 @@ New semantic model, in workspace `...0103`:
         {"name": "Date", "dataType": "DateTime", "isHidden": false, "summarizeBy": "None"}
       ],
       "measures": [{"name": "Total Spend", "expression": "SUM(fec_ie_2024[Amount])", "isHidden": false}],
-      "source": [{"expression": "let Source = Csv.Document(Web.Contents(\"https://contoso-my.sharepoint.com/personal/jordan_contoso_example/Documents/fec_ie_2024.csv\"), [Delimiter=\",\", Encoding=65001]), Promoted = Table.PromoteHeaders(Source) in Promoted"}]
+      "source": [{"expression": "let Source = Csv.Document(Web.Contents(\"https://contoso-my.sharepoint.example/personal/jordan_contoso_example/Documents/fec_ie_2024.csv\"), [Delimiter=\",\", Encoding=65001]), Promoted = Table.PromoteHeaders(Source) in Promoted"}]
     }
   ],
   "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000704"}]
@@ -275,7 +275,7 @@ New data source:
 ```json
 {
   "datasourceType": "Web",
-  "connectionDetails": {"url": "https://contoso-my.sharepoint.com/personal/jordan_contoso_example/Documents/fec_ie_2024.csv"},
+  "connectionDetails": {"url": "https://contoso-my.sharepoint.example/personal/jordan_contoso_example/Documents/fec_ie_2024.csv"},
   "datasourceId": "00000000-0000-4000-8000-000000000704"
 }
 ```
@@ -523,3 +523,17 @@ switched it) and your note in `service_scan.md` are not staged. No push until yo
 5. **Known people inside other text (later).** In C6, also restrict any value containing the name or address of
    someone the scan lists as a person (catches "Analyst One's draft"). *Recommendation: plan it with C6, not now.*
 6. **Split.** Two commits, test layout first, as in section 15? *Recommendation: yes.*
+
+## Built (2026-12-07)
+
+Both parts are built as planned, with these differences:
+
+- **The fixture's host is `contoso-my.sharepoint.example`**, not `.sharepoint.com`: the safety check "the fixture
+  tenant holds only made-up addresses and hosts" refused a host under Microsoft's real domain. The pattern looks for
+  `/personal/<user>` on any host, so the real `-my.sharepoint.com` shape is still caught (tests plant it too).
+- **Test 18** checks the committed demo's adapter only (read with PyYAML from `git show HEAD:`), not the whole
+  committed file, so a key added in the same change doesn't fail it before it is committed.
+- **Numbers:** 465 tests after part 1, 485 after part 2. Safety checks 74, then 76. Rubric 8/8.
+  Policy fingerprint unchanged (86981843dfb0b0b4). Fixture scan: 3 workspaces, 5 semantic models (8 tables,
+  27 columns, 8 measures, 4 roles), 5 reports, 1 dashboard, 1 dataflow, 4 data sources, 6 people, 2 values with a
+  person inside text.
