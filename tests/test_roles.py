@@ -5,10 +5,11 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import re
 import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 from tests.support import IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state
 
@@ -122,13 +123,10 @@ class SigningRoles(TempProject):
 
     def write_allowed(self, allowed: str | None):
         """Set signing.allowed_roles in organization.yml (step 4: it lives there now); None removes it."""
-        path = self.project.settings
-        line = f"  allowed_roles: {allowed}" if allowed is not None else ""
-        text, n = re.subn(r"(?m)^  allowed_roles: .*$", line, path.read_text(encoding="utf-8"))
-        self.assertEqual(n, 1, "test setup: organization.yml should have one allowed_roles line")
         if allowed is None:
-            text = text.replace("signing:\n", "signing: {}\n")
-        path.write_text(text, encoding="utf-8")
+            self.remove_setting("signing.allowed_roles")
+        else:
+            self.set_setting("signing.allowed_roles", yaml.safe_load(allowed))
 
     def plan(self, *refs, role=None, signer=SIGNER):
         return plan_sign(self.project, list(refs or [METRIC]), signer, identity=IDENTITY, today=TODAY, role=role)

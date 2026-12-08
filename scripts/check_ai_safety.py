@@ -123,6 +123,7 @@ TMP = Path(tempfile.mkdtemp(prefix="countersign_safety_"))
 TEST_POLICY = TMP / "ai_policy.yml"
 from countersign_core.ai_policy import load_mechanics, load_policy  # noqa: E402
 from countersign_core.project import Project as _Project  # noqa: E402
+from countersign_core import settings_edit  # noqa: E402
 REAL_POLICY = load_policy(_Project(PROJECT_ROOT))                    # the combined policy the gateway uses
 _policy = {**REAL_POLICY, "audit_log": str(TMP / "audit.jsonl")}   # keep test entries out of the real log
 # The test copy holds the mechanics only: the gateway adds organization.yml's sensitivity block itself.
@@ -1203,11 +1204,11 @@ def _():
             shutil.copy2(PROJECT_ROOT / "governance" / name, root / "governance" / name)
         settings = root / "governance" / "organization.yml"
         original = settings.read_text(encoding="utf-8")
-        line = next(x for x in original.splitlines() if x.strip().startswith("ledger_store:"))
-        for case, text in (("postgres", original.replace(line, "  ledger_store: postgres")),
-                           ("unknown", original.replace(line, "  ledger_store: nowhere")),
-                           ("missing key", original.replace(line + "\n", ""))):
-            settings.write_text(text, encoding="utf-8")
+        for case, change in (("postgres", lambda: settings_edit.set_value(settings, "adapters.ledger_store", "postgres")),
+                             ("unknown", lambda: settings_edit.set_value(settings, "adapters.ledger_store", "nowhere")),
+                             ("missing key", lambda: settings_edit.remove_key(settings, "adapters.ledger_store"))):
+            settings.write_text(original, encoding="utf-8")
+            change()
             try:
                 store = ledger_store(Project(root))
             except (org.SettingsError, LedgerStoreError):
@@ -1310,6 +1311,16 @@ def _():
     assert known == gateway_providers, (f"settings.AI_PROVIDERS ({', '.join(sorted(known))}) must match "
                                         f"ai_gateway.PROVIDERS ({', '.join(sorted(gateway_providers))})")
     providers = loaded.get("adapters.ai_providers")
+    # settings_edit changes throwaway copies for tests and these checks; nothing else may use it, and it refuses the
+    # real file.
+    users = [p.relative_to(PROJECT_ROOT).as_posix() for p in SCRIPTS.rglob("*.py")
+             if p.name not in ("check_ai_safety.py", "settings_edit.py") and "settings_edit" in p.read_text(encoding="utf-8")]
+    assert not users, f"only tests and the safety checks may use settings_edit: {', '.join(users)}"
+    try:
+        settings_edit.set_value(Project().settings, "adapters.service_scanner", "fixture")
+        raise AssertionError("settings_edit changed the real organization.yml")
+    except settings_edit.SettingsEditError:
+        pass
     return (f"{len(org.keys())} settings present and valid; identity {loaded.get('adapters.identity')}, "
             f"ledger store {loaded.get('adapters.ledger_store')}, AI providers {', '.join(providers) or 'none'} "
             "(enforced by the gateway)")
@@ -1547,10 +1558,9 @@ def _provider_project(value: str) -> Path:
     this repository's (by patching ai_gateway.PROJECT_ROOT here, never through a setting or variable)."""
     root = TMP / f"providers_{len(list(TMP.glob('providers_*')))}"
     (root / "governance" / "templates").mkdir(parents=True)
-    text = (PROJECT_ROOT / "governance" / "organization.yml").read_text(encoding="utf-8")
-    line = next(l for l in text.splitlines() if l.lstrip().startswith("ai_providers:"))
-    (root / "governance" / "organization.yml").write_text(text.replace(line, f"  ai_providers: {value}"),
-                                                         encoding="utf-8")
+    org_file = root / "governance" / "organization.yml"
+    org_file.write_text((PROJECT_ROOT / "governance" / "organization.yml").read_text(encoding="utf-8"), encoding="utf-8")
+    settings_edit.set_value(org_file, "adapters.ai_providers", yaml.safe_load(value))
     return root
 
 
@@ -1623,10 +1633,7 @@ def _():
             except SystemExit as stopped:
                 assert "No AI provider is allowed" in str(stopped.code), str(stopped.code)
     root = _provider_project("[]")
-    org_file = root / "governance" / "organization.yml"
-    text = org_file.read_text(encoding="utf-8")
-    org_file.write_text(text.replace(next(l for l in text.splitlines() if "ai_providers:" in l) + "\n", ""),
-                        encoding="utf-8")
+    settings_edit.remove_key(root / "governance" / "organization.yml", "adapters.ai_providers")
     with mock.patch.object(ai_gateway, "PROJECT_ROOT", root):
         gw = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder())
         _expect_refused(gw, gw.responder, "claude", "settings_invalid")
@@ -1781,6 +1788,8 @@ def _scan_project(name: str, tenant: dict | None = None) -> "_Project":
         settings = root / "fixtures" / "powerbi_service" / "contoso" / "tenant_settings.json"
         settings.write_text(json.dumps(tenant), encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True, timeout=60)
+    # Start from the fixture, whatever the owner's local organization.yml says (it may be switched for a live run).
+    settings_edit.set_value(root / "governance" / "organization.yml", "adapters.service_scanner", "fixture")
     return _Project(root)
 
 
@@ -1891,15 +1900,14 @@ def _():
     import subprocess
     from countersign_core.project import ROOT_VARIABLE
     from countersign_core.settings import SettingsError, load_setting
-    line = "  service_scanner: fixture"
     outcomes = []
-    for label, replacement in (("missing", ""), ("unknown", "  service_scanner: powerbi"),
-                               ("misspelled", "  service_scanner: powerbi_admin"),
-                               ("not a name", "  service_scanner: [fixture]")):
+    for label, replacement in (("missing", ...), ("unknown", "powerbi"), ("misspelled", "powerbi_admin"),
+                               ("not a name", ["fixture"])):
         project = _scan_project(f"adapter_{label.replace(' ', '_')}")
-        text = project.settings.read_text(encoding="utf-8")
-        assert line in text, "the demo file no longer names the fixture adapter on one line"
-        project.settings.write_text(text.replace(line, replacement, 1), encoding="utf-8")
+        if replacement is ...:
+            settings_edit.remove_key(project.settings, "adapters.service_scanner")
+        else:
+            settings_edit.set_value(project.settings, "adapters.service_scanner", replacement)
         try:
             load_setting(project, "adapters.service_scanner")
             raise AssertionError(f"a {label} adapter was accepted")
@@ -2121,9 +2129,7 @@ def _():
     import scan_service
     fp = _fake_powerbi()
     project = _scan_project("real_no_secret")
-    text = project.settings.read_text(encoding="utf-8")
-    project.settings.write_text(text.replace("  service_scanner: fixture", "  service_scanner: powerbi_admin_api", 1),
-                                encoding="utf-8")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
     runs = {
         "a scan with a 429, a 503 and a 401": fp.FakeTransport(script={"getInfo": ["error_429_retry_after", "error_503"],
                                                                        "scanStatus": ["error_401"]}),
@@ -2235,9 +2241,7 @@ def _():
     import scan_service
     fp = _fake_powerbi()
     project = _scan_project("real_switches")
-    text = project.settings.read_text(encoding="utf-8")
-    project.settings.write_text(text.replace("  service_scanner: fixture", "  service_scanner: powerbi_admin_api", 1),
-                                encoding="utf-8")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
     pipeline = (PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")
     assert "scan_service.py --if-configured" in pipeline and "--live" not in pipeline, "the pipeline may scan a tenant"
     outcomes = []

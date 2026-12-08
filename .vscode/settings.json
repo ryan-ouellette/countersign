@@ -4,5 +4,9 @@
   "files.exclude": {
     "fec_semantic/target": true,
     "fec_semantic/logs": true
-  }
+  },
+  "[yaml]": {
+    "editor.formatOnSave": false
+  },
+  "yaml.format.enable": false
 }

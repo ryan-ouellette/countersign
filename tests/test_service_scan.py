@@ -259,7 +259,7 @@ class FixtureScan(ScanProject):
 
     def test_scanner_for_reads_the_adapter(self):
         self.assertIsInstance(scan.scanner_for(self.project), scan.FixtureScanner)
-        self.set_adapter("  service_scanner: none")
+        self.set_adapter("none")
         self.assertIsNone(scan.scanner_for(self.project))
 
 
@@ -273,7 +273,7 @@ class ScanCommand(ScanProject):
                               capture_output=True, text=True, timeout=120)
 
     def test_adapter_none_says_not_configured(self):
-        self.set_adapter("  service_scanner: none")
+        self.set_adapter("none")
         run = self.command()
         self.assertEqual(run.returncode, 1)
         self.assertIn("not checked", run.stdout)
@@ -308,7 +308,7 @@ class ScanCommand(ScanProject):
 class StatusSection(ScanProject):
 
     def test_adapter_none(self):
-        self.set_adapter("  service_scanner: none")
+        self.set_adapter("none")
         self.assertIn("every Service rule shows not checked", _service_scan(self.project).headline)
 
     def test_a_complete_scan_shows_counts_and_parts(self):

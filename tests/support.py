@@ -26,6 +26,7 @@ from countersign_core.identity import GitIdentity  # noqa: E402
 from countersign_core.items import load_items  # noqa: E402
 from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
+from countersign_core import settings_edit  # noqa: E402
 from countersign_core.signing import commit, plan_sign  # noqa: E402
 
 REAL_TARGET = ROOT / "fec_semantic" / "target"
@@ -102,6 +103,7 @@ class TempProject(unittest.TestCase):
         if (ROOT / "profiles").exists():
             shutil.copytree(ROOT / "profiles", root / "profiles")
         self.project = Project(root)
+        start_from_known_adapters(self.project)
         if HAS_REAL_BUILD:
             (root / "fec_semantic" / "target").mkdir()
             for name in ("manifest.json", "run_results.json"):
@@ -127,6 +129,13 @@ class TempProject(unittest.TestCase):
 
     def path(self, rel: str) -> Path:
         return self.project.root / rel
+
+    def set_setting(self, dotted: str, value) -> None:
+        """Change one setting in the copy's organization.yml by meaning (whatever its layout)."""
+        settings_edit.set_value(self.project.settings, dotted, value)
+
+    def remove_setting(self, dotted: str) -> None:
+        settings_edit.remove_key(self.project.settings, dotted)
 
     def edit(self, rel: str, old: str, new: str, count: int = 1) -> None:
         p = self.path(rel)
@@ -174,6 +183,12 @@ class TempProject(unittest.TestCase):
         self.project.run_results.write_text(json.dumps(results), encoding="utf-8")
 
 
+def start_from_known_adapters(project: Project) -> None:
+    """Every temporary copy starts on the fixture scanner, whatever the owner's local organization.yml says (it may be
+    switched to powerbi_admin_api for a live run, or laid out differently). Changed by meaning: layout and comments kept."""
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "fixture")
+
+
 class ScanProject(unittest.TestCase):
     """A throwaway git repository with the governance files, the fixture tenant and the real .gitignore, for
     the Power BI Service scan (no dbt project needed)."""
@@ -188,6 +203,7 @@ class ScanProject(unittest.TestCase):
         shutil.copy2(ROOT / ".gitignore", root / ".gitignore")
         subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True, timeout=60)
         self.project = Project(root)
+        start_from_known_adapters(self.project)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -201,8 +217,5 @@ class ScanProject(unittest.TestCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps({**data, **settings}), encoding="utf-8")
 
-    def set_adapter(self, line: str) -> None:
-        text = self.project.settings.read_text(encoding="utf-8")
-        old = "  service_scanner: fixture"
-        self.assertIn(old, text)
-        self.project.settings.write_text(text.replace(old, line, 1), encoding="utf-8")
+    def set_adapter(self, adapter: str) -> None:
+        settings_edit.set_value(self.project.settings, "adapters.service_scanner", adapter)

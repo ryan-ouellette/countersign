@@ -28,7 +28,7 @@ import ai_gateway
 import ai_exposure_report
 import draft_metric
 from ai_gateway import Gateway, GatewayBlocked, Item, ProviderRefused
-from countersign_core import runtime
+from countersign_core import runtime, settings_edit
 from countersign_core import settings as S
 from countersign_core.project import ROOT_VARIABLE
 
@@ -87,10 +87,8 @@ class ProviderTest(unittest.TestCase):
     # ---- helpers
     def set_list(self, value) -> None:
         """Edit the throwaway project's organization.yml (never the real one)."""
-        path = self.root / "governance" / "organization.yml"
-        text = path.read_text(encoding="utf-8")
-        line = next(l for l in text.splitlines() if l.lstrip().startswith("ai_providers:"))
-        path.write_text(text.replace(line, f"  ai_providers: {value}"), encoding="utf-8")
+        settings_edit.set_value(self.root / "governance" / "organization.yml", "adapters.ai_providers",
+                                yaml.safe_load(value))
 
     def gateway(self, providers=None, recorder: Recorder | None = None) -> tuple[Gateway, Recorder]:
         recorder = recorder or Recorder()
@@ -165,12 +163,13 @@ class Gateway_(ProviderTest):
         good = path.read_text(encoding="utf-8")
         gw, rec = self.gateway()
         cases = {
-            "missing key": good.replace(next(l for l in good.splitlines() if "ai_providers:" in l) + "\n", ""),
-            "unbuilt provider": good.replace("[claude, gemini, ollama]", "[claude, azure_openai]"),
-            "key pasted in": good.replace("[claude, gemini, ollama]", f"[claude, {KEY_LIKE}]"),
+            "missing key": lambda: settings_edit.remove_key(path, "adapters.ai_providers"),
+            "unbuilt provider": lambda: settings_edit.set_value(path, "adapters.ai_providers", ["claude", "azure_openai"]),
+            "key pasted in": lambda: settings_edit.set_value(path, "adapters.ai_providers", ["claude", KEY_LIKE]),
         }
-        for case, text in cases.items():
-            path.write_text(text, encoding="utf-8")
+        for case, change in cases.items():
+            path.write_text(good, encoding="utf-8")
+            change()
             refused = self.refused(gw, rec, "claude")
             self.assertEqual(refused.reason, "settings_invalid", case)
             self.assertIn("No AI provider can be used until this is fixed", str(refused))

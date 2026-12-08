@@ -17,7 +17,7 @@ from unittest import mock
 
 from tests.support import IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state  # also puts scripts/ on the path
 
-from countersign_core import ledger
+from countersign_core import ledger, settings_edit
 from countersign_core.governance import evaluate
 from countersign_core.inbox import build_inbox
 from countersign_core.ledger_store import (LEDGER_FILE, STORES, JsonlLedgerStore, LedgerStoreError,
@@ -205,17 +205,18 @@ class Choosing(unittest.TestCase):
         (self.root / "governance").mkdir()
         shutil.copy2(ROOT / "governance" / "organization.yml", self.root / "governance" / "organization.yml")
         self.settings = self.root / "governance" / "organization.yml"
+        settings_edit.set_value(self.settings, "adapters.service_scanner", "fixture")
         self.text = self.settings.read_text(encoding="utf-8")
-        self.line = next(x for x in self.text.splitlines() if x.strip().startswith("ledger_store:"))
 
     def tearDown(self):
         self._tmp.cleanup()
 
     # 8
     def test_an_unknown_or_unbuilt_store_stops(self):
-        for value in ("postgres", "nowhere", "[jsonl]"):
+        for value in ("postgres", "nowhere", ["jsonl"]):
             with self.subTest(value=value):
-                self.settings.write_text(self.text.replace(self.line, f"  ledger_store: {value}"), encoding="utf-8")
+                self.settings.write_text(self.text, encoding="utf-8")
+                settings_edit.set_value(self.settings, "adapters.ledger_store", value)
                 with self.assertRaises(SettingsError) as caught:
                     ledger_store(Project(self.root))
                 self.assertIn("adapters.ledger_store", str(caught.exception))
@@ -226,7 +227,7 @@ class Choosing(unittest.TestCase):
 
     # 9
     def test_a_missing_store_setting_or_file_stops(self):
-        self.settings.write_text(self.text.replace(self.line + "\n", ""), encoding="utf-8")
+        settings_edit.remove_key(self.settings, "adapters.ledger_store")
         with self.assertRaises(SettingsError) as caught:
             ledger_store(Project(self.root))
         self.assertIn("adapters.ledger_store: missing", str(caught.exception))
@@ -235,9 +236,8 @@ class Choosing(unittest.TestCase):
             ledger_store(Project(self.root))
 
     def test_a_broken_unrelated_setting_does_not_hide_the_ledger(self):
-        broken = self.text.replace("emergency_admin_signing: false", "emergency_admin_signing: true")
-        self.assertNotEqual(broken, self.text)
-        self.settings.write_text(broken, encoding="utf-8")
+        settings_edit.set_value(self.settings, "toggles.emergency_admin_signing", True)
+        self.assertNotEqual(self.settings.read_text(encoding="utf-8"), self.text)
         store = ledger_store(Project(self.root))
         self.assertEqual((store.name, store.location()), ("jsonl", LEDGER_FILE))
 

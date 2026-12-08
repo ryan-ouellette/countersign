@@ -155,7 +155,7 @@ class GitSourceAndCore(IdentityBase):
 
     # 5
     def test_an_unknown_or_unbuilt_source_stops_with_the_reason(self):
-        self.edit(SETTINGS, "identity: git_signers", "identity: sso")
+        self.set_setting("adapters.identity", "sso")
         who = acting(self.project)
         self.assertIsNone(who.signer)
         self.assertTrue(any("adapters.identity" in p and "sso" in p for p in who.problems), who.problems)
@@ -170,7 +170,7 @@ class GitSourceAndCore(IdentityBase):
     # 6
     def test_allowed_roles_are_read_from_organization_yml(self):
         self.assertEqual(allowed_roles(self.project), ["Business Analyst", "Business Owner", "Product Owner"])
-        self.edit(SETTINGS, ROLES_LINE, "allowed_roles: [Product Owner]")
+        self.set_setting("signing.allowed_roles", ["Product Owner"])
         self.assertEqual(acting(self.project).problems,
                          [f"{SIGNER}'s role Business Owner is not in signing.allowed_roles in governance/organization.yml"])
 
@@ -200,11 +200,11 @@ class GitSourceAndCore(IdentityBase):
                                ("Data Steward", "is not one of Business Analyst, Business Owner, Product Owner"),
                                (None, "there is no default role")):
             with self.subTest(role=role):
-                self.edit(SETTINGS, ROLES_LINE, "allowed_roles: [Business Owner]")
+                self.set_setting("signing.allowed_roles", ["Business Owner"])
                 who = acting(self.project, source=StandInSource(role))
                 self.assertFalse(who.ok)
                 self.assertTrue(any(expected in p for p in who.problems), who.problems)
-                self.edit(SETTINGS, "allowed_roles: [Business Owner]", ROLES_LINE)
+                self.set_setting("signing.allowed_roles", ["Business Analyst", "Business Owner", "Product Owner"])
         who = acting(self.project, source=StandInSource())
         self.assertEqual(who.entry_fields(), {"signer": SIGNER, "signer_role": "Business Owner",
                                               "stand_in_subject": "object-1"})
@@ -213,7 +213,7 @@ class GitSourceAndCore(IdentityBase):
     def test_settings_can_pick_only_the_built_person_source(self):
         self.assertEqual(SOURCES, {GIT_SOURCE: GitSigners})
         self.assertEqual(BUILT["identity"], (GIT_SOURCE,))
-        self.edit(SETTINGS, "identity: git_signers", "identity: stand_in")
+        self.set_setting("adapters.identity", "stand_in")
         self.assertTrue(any('unknown' in p and "stand_in" in p for p in acting(self.project).problems))
 
     # 10
@@ -235,7 +235,7 @@ class GitSourceAndCore(IdentityBase):
         status = build_status(self.project)
         self.assertTrue(status.business_owner_signing)
         self.assertEqual((status.identity_source_name, status.allowed_roles_from), (GIT_SOURCE, SETTINGS))
-        self.edit(SETTINGS, ROLES_LINE, "allowed_roles: [Product Owner]")
+        self.set_setting("signing.allowed_roles", ["Product Owner"])
         status = build_status(self.project)
         self.assertFalse(status.business_owner_signing)
         self.assertEqual([(s.signer_id, s.allowed) for s in status.signers], [(SIGNER, False)])
@@ -270,7 +270,7 @@ class SigningThroughTheInterface(IdentityBase):
 
     # 13
     def test_status_and_verify_run_with_a_broken_settings_file_but_signing_refuses(self):
-        self.edit(SETTINGS, "backup_days: 90", "backup_days: 0")
+        self.set_setting("retention.backup_days", 0)
 
         def run(*args):
             env = {**clean_env(), "COUNTERSIGN_ROOT": str(self.project.root), "PYTHONUTF8": "1"}

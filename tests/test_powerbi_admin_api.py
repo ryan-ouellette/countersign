@@ -417,7 +417,7 @@ class Command(ScanProject):
 
     def setUp(self):
         super().setUp()
-        self.set_adapter("  service_scanner: powerbi_admin_api")
+        self.set_adapter("powerbi_admin_api")
         stack = contextlib.ExitStack()
         stack.enter_context(network_blocked())
         stack.enter_context(mock.patch.dict(os.environ, {ROOT_VARIABLE: str(self.project.root),

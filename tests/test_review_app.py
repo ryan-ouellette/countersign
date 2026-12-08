@@ -114,10 +114,10 @@ class StatusCore(TempProject):
                          "AI providers allowed (governance/organization.yml, adapters.ai_providers): claude, gemini, ollama")
         self.assertIn("does not cover agents that connect over MCP", status.safety.MCP_NOTE)
         self.assertIn("An empty list does not mean all AI is off", status.safety.MCP_NOTE)
-        self.edit("governance/organization.yml", "ai_providers: [claude, gemini, ollama]", "ai_providers: []")
+        self.set_setting("adapters.ai_providers", [])
         self.assertIn(": none. Countersign calls no AI model until an admin adds one",
                       build_status(self.project, IDENTITY).safety.ai_providers_line)
-        self.edit("governance/organization.yml", "ai_providers: []", "ai_providers: [azure_openai]")
+        self.set_setting("adapters.ai_providers", ["azure_openai"])
         line = build_status(self.project, IDENTITY).safety.ai_providers_line
         self.assertIn("can't be read, so no AI provider can be used (adapters.ai_providers: azure_openai isn't built yet", line)
 

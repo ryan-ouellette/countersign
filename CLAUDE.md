@@ -96,6 +96,10 @@ only signed metadata counts. This repo is the reference implementation on public
   streamlit 1.67.0, pyyaml 6.0.4.
 - `$env:COUNTERSIGN_OFFLINE = "1"` turns on the gateway's offline mode locally (no real model calls, `.env`
   not read). Leave it unset to draft with a real model.
+- Tests and safety checks change a throwaway copy of `organization.yml` by meaning, never by matching its lines
+  (`countersign_core/settings_edit.py`), and every copy starts on `adapters.service_scanner: fixture`, so they pass
+  whatever the owner's local file says or how an editor laid it out. The repo's `.vscode/settings.json` turns off
+  format-on-save for YAML.
 
 ## Check your work before saying it's done
 
@@ -135,6 +139,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run. Tested only through `tests/fake_powerbi.py` with the network blocked |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
+| `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
