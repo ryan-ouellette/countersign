@@ -9,9 +9,9 @@
       "isOnDedicatedCapacity": false,
       "users": [
         {"displayName": "Analyst One", "emailAddress": "analyst1@contoso.example", "identifier": "analyst1@contoso.example",
-         "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "groupUserAccessRight": "Admin"},
+         "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "groupUserAccessRight": "Admin"},
         {"displayName": "Contractor One", "emailAddress": "contractor1@contoso.example", "identifier": "contractor1@contoso.example",
-         "graphId": "00000000-0000-4000-8000-000000000902", "principalType": "User", "groupUserAccessRight": "Member"},
+         "graphId": "00000000-0000-4000-8000-000000000902", "principalType": "User", "userType": "Guest", "groupUserAccessRight": "Member"},
         {"displayName": "Sales Readers", "identifier": "00000000-0000-4000-8000-000000000951",
          "graphId": "00000000-0000-4000-8000-000000000951", "principalType": "Group", "groupUserAccessRight": "Viewer"}
       ],
@@ -21,6 +21,11 @@
           "name": "Finance Model",
           "description": "Revenue and customers for the made-up Contoso tenant.",
           "configuredBy": "developer1@contoso.example",
+          "configuredById": "00000000-0000-4000-8000-000000000905",
+          "isEffectiveIdentityRequired": true,
+          "isEffectiveIdentityRolesRequired": true,
+          "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"},
+                    {"displayName": "Sales Readers", "identifier": "00000000-0000-4000-8000-000000000951", "graphId": "00000000-0000-4000-8000-000000000951", "principalType": "Group", "datasetUserAccessRight": "Read"}],
           "targetStorageMode": "Abf",
           "createdDate": "2026-10-01T09:00:00Z",
           "tables": [
@@ -31,7 +36,9 @@
                 {"name": "Amount", "dataType": "Double", "isHidden": false, "summarizeBy": "Sum", "formatString": "#,0.00"},
                 {"name": "CustomerID", "dataType": "Int64", "isHidden": false, "summarizeBy": "Sum"},
                 {"name": "DateKey", "dataType": "Int64", "isHidden": true, "summarizeBy": "None"},
-                {"name": "Region", "dataType": "String", "isHidden": false, "summarizeBy": "None"}
+                {"name": "Region", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Amount Band", "dataType": "String", "isHidden": false, "summarizeBy": "None",
+                 "expression": "IF(Revenue[Amount] >= 1000, \"Large\", \"Small\")"}
               ],
               "measures": [
                 {"name": "Total Revenue", "expression": "SUM(Revenue[Amount])", "description": "Sum of invoiced revenue.", "isHidden": false},
@@ -83,6 +90,10 @@
           "id": "00000000-0000-4000-8000-000000000202",
           "name": "Sales Model",
           "configuredBy": "developer1@contoso.example",
+          "configuredById": "00000000-0000-4000-8000-000000000905",
+          "isEffectiveIdentityRequired": true,
+          "isEffectiveIdentityRolesRequired": true,
+          "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
           "tables": [
             {
@@ -125,13 +136,13 @@
       "reports": [
         {"id": "00000000-0000-4000-8000-000000000301", "name": "Sales Overview", "reportType": "PowerBIReport", "format": "PBIR",
          "datasetId": "00000000-0000-4000-8000-000000000201", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
-         "createdBy": "analyst1@contoso.example", "modifiedBy": "analyst1@contoso.example",
+         "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901",
          "createdDateTime": "2026-10-02T10:00:00Z", "modifiedDateTime": "2026-11-20T15:30:00Z",
          "users": [{"displayName": "Analyst One", "emailAddress": "analyst1@contoso.example", "identifier": "analyst1@contoso.example",
-                    "principalType": "User", "reportUserAccessRight": "Owner"}]},
+                    "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "reportUserAccessRight": "Owner"}]},
         {"id": "00000000-0000-4000-8000-000000000302", "name": "Orders Detail", "reportType": "PowerBIReport", "format": "PBIRLegacy",
          "datasetId": "00000000-0000-4000-8000-000000000202", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
-         "createdBy": "analyst1@contoso.example", "modifiedBy": "analyst1@contoso.example"}
+         "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901"}
       ],
       "dashboards": [
         {"id": "00000000-0000-4000-8000-000000000401", "displayName": "Executive Dashboard", "isReadOnly": false,
@@ -144,7 +155,8 @@
          "configuredBy": "analyst1@contoso.example",
          "modelUrl": "https://fixture.contoso.example/dataflows/customer-cleanup/model.json",
          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000701"}]}
-      ]
+      ],
+      "datamarts": []
     },
     {
       "id": "00000000-0000-4000-8000-000000000102",
@@ -154,7 +166,7 @@
       "isOnDedicatedCapacity": false,
       "users": [
         {"displayName": "Finance Lead", "emailAddress": "finance.lead@contoso.example", "identifier": "finance.lead@contoso.example",
-         "graphId": "00000000-0000-4000-8000-000000000904", "principalType": "User", "groupUserAccessRight": "Admin"},
+         "graphId": "00000000-0000-4000-8000-000000000904", "principalType": "User", "userType": "Member", "groupUserAccessRight": "Admin"},
         {"displayName": "Finance Team", "identifier": "00000000-0000-4000-8000-000000000953",
          "graphId": "00000000-0000-4000-8000-000000000953", "principalType": "Group", "groupUserAccessRight": "Member"}
       ],
@@ -163,6 +175,10 @@
           "id": "00000000-0000-4000-8000-000000000203",
           "name": "Budget Model",
           "configuredBy": "finance.lead@contoso.example",
+          "configuredById": "00000000-0000-4000-8000-000000000904",
+          "isEffectiveIdentityRequired": true,
+          "isEffectiveIdentityRolesRequired": true,
+          "users": [{"displayName": "Finance Lead", "emailAddress": "finance.lead@contoso.example", "identifier": "finance.lead@contoso.example", "graphId": "00000000-0000-4000-8000-000000000904", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
           "tables": [
             {
@@ -203,12 +219,13 @@
       "reports": [
         {"id": "00000000-0000-4000-8000-000000000303", "name": "Budget vs Actual", "reportType": "PowerBIReport", "format": "PBIR",
          "datasetId": "00000000-0000-4000-8000-000000000203", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000102",
-         "createdBy": "finance.lead@contoso.example", "modifiedBy": "finance.lead@contoso.example"},
+         "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904"},
         {"id": "00000000-0000-4000-8000-000000000304", "name": "Monthly Statement", "reportType": "PaginatedReport", "format": "RDL",
-         "createdBy": "finance.lead@contoso.example", "modifiedBy": "finance.lead@contoso.example"}
+         "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904"}
       ],
       "dashboards": [],
-      "dataflows": []
+      "dataflows": [],
+      "datamarts": []
     },
     {
       "id": "00000000-0000-4000-8000-000000000103",
@@ -218,13 +235,17 @@
       "isOnDedicatedCapacity": false,
       "users": [
         {"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example",
-         "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "groupUserAccessRight": "Admin"}
+         "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "groupUserAccessRight": "Admin"}
       ],
       "datasets": [
         {
           "id": "00000000-0000-4000-8000-000000000204",
           "name": "Marketing Model",
           "configuredBy": "developer1@contoso.example",
+          "configuredById": "00000000-0000-4000-8000-000000000905",
+          "isEffectiveIdentityRequired": false,
+          "isEffectiveIdentityRolesRequired": false,
+          "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
           "schemaRetrievalError": "The schema of this semantic model could not be read.",
           "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000703"}]
@@ -234,15 +255,19 @@
           "name": "Campaign Spend Upload",
           "description": "Made up: a CSV uploaded in the browser, stored in the uploader's OneDrive.",
           "configuredBy": "jordan@contoso.example",
+          "configuredById": "00000000-0000-4000-8000-000000000907",
+          "isEffectiveIdentityRequired": false,
+          "isEffectiveIdentityRolesRequired": false,
+          "users": [{"displayName": "Jordan", "emailAddress": "jordan@contoso.example", "identifier": "jordan@contoso.example", "graphId": "00000000-0000-4000-8000-000000000907", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
           "tables": [
             {
               "name": "fec_ie_2024",
               "isHidden": false,
               "columns": [
-                {"name": "Committee", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Amount", "dataType": "Double", "isHidden": false, "summarizeBy": "Sum"},
-                {"name": "Date", "dataType": "DateTime", "isHidden": false, "summarizeBy": "None"}
+                {"name": "Committee", "dataType": "String", "isHidden": false},
+                {"name": "Amount", "dataType": "Double", "isHidden": false},
+                {"name": "Date", "dataType": "DateTime", "isHidden": false}
               ],
               "measures": [
                 {"name": "Total Spend", "expression": "SUM(fec_ie_2024[Amount])", "isHidden": false}
@@ -258,10 +283,11 @@
       "reports": [
         {"id": "00000000-0000-4000-8000-000000000305", "name": "Campaigns", "reportType": "PowerBIReport", "format": "PBIR",
          "datasetId": "00000000-0000-4000-8000-000000000204", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000103",
-         "createdBy": "developer1@contoso.example", "modifiedBy": "developer1@contoso.example"}
+         "createdBy": "developer1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000905", "modifiedBy": "developer1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000905"}
       ],
       "dashboards": [],
-      "dataflows": []
+      "dataflows": [],
+      "datamarts": []
     },
     {
       "id": "00000000-0000-4000-8000-000000000104",
@@ -271,13 +297,17 @@
       "isOnDedicatedCapacity": false,
       "users": [
         {"displayName": "Analyst One", "emailAddress": "analyst1@contoso.example", "identifier": "analyst1@contoso.example",
-         "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "groupUserAccessRight": "Admin"}
+         "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "groupUserAccessRight": "Admin"}
       ],
       "datasets": [
         {
           "id": "00000000-0000-4000-8000-000000000205",
           "name": "Personal Scratch",
           "configuredBy": "analyst1@contoso.example",
+          "configuredById": "00000000-0000-4000-8000-000000000901",
+          "isEffectiveIdentityRequired": false,
+          "isEffectiveIdentityRolesRequired": false,
+          "users": [{"displayName": "Analyst One", "emailAddress": "analyst1@contoso.example", "identifier": "analyst1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
           "tables": [
             {"name": "Scratch", "isHidden": false,
@@ -289,7 +319,8 @@
       ],
       "reports": [],
       "dashboards": [],
-      "dataflows": []
+      "dataflows": [],
+      "datamarts": []
     },
     {
       "id": "00000000-0000-4000-8000-000000000105",
@@ -299,12 +330,13 @@
       "isOnDedicatedCapacity": false,
       "users": [
         {"displayName": "Former One", "emailAddress": "former1@contoso.example", "identifier": "former1@contoso.example",
-         "graphId": "00000000-0000-4000-8000-000000000906", "principalType": "User", "groupUserAccessRight": "Admin"}
+         "graphId": "00000000-0000-4000-8000-000000000906", "principalType": "User", "userType": "Member", "groupUserAccessRight": "Admin"}
       ],
       "datasets": [],
       "reports": [],
       "dashboards": [],
-      "dataflows": []
+      "dataflows": [],
+      "datamarts": []
     }
   ],
   "datasourceInstances": [

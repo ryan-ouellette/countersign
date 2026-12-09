@@ -1,8 +1,8 @@
 # AI exposure report
 
-Generated 2026-12-08T18:59:22 from `governance/ai_gateway_log.jsonl`.
+Generated 2026-12-08T22:46:34 from `governance/ai_gateway_log.jsonl`.
 Period covered: 2026-11-25T23:33:40 to 2026-11-25T23:34:22 (4 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 88 of 88 passed at 2026-12-08T18:50:05.
+Latest leak tests (`scripts/check_ai_safety.py`): 89 of 89 passed at 2026-12-08T22:46:34.
 
 ## Who received content
 
@@ -59,7 +59,7 @@ No sensitive-looking content was detected in any request, answer or draft.
 
 Adapter (`organization.yml`, `adapters.service_scanner`): fixture.
 Real tenant client (`scripts/powerbi_admin_api.py`): built; not in use. It never runs in CI or the pipeline.
-Latest saved scan: content fingerprint 30afaf208e72 (complete, full scan, a stand-in (the made-up fixture tenant)): 3 workspaces, 6 people and 2 values with a person inside text classified restricted, never sent to AI. Run IDs: `python scripts/scan_service.py --list`.
+Latest saved scan: content fingerprint 4f52a0b4cb40 (complete, full scan, a stand-in (the made-up fixture tenant)): 3 workspaces, 6 people and 2 values with a person inside text classified restricted, never sent to AI. Run IDs: `python scripts/scan_service.py --list`.
 Pieces from a Service scan delivered to AI: **0** (counted from the audit log). Nothing in Countersign sends scan content to AI yet.
 
 ## Policy versions in effect

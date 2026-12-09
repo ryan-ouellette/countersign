@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-08T18:50:05",
+  "checked_at": "2026-12-08T22:46:34",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 88,
+  "passed": 89,
   "failed": 0,
   "not_checked": 0,
-  "total": 88,
+  "total": 89,
   "results": [
     {
       "group": "leaks",
@@ -389,14 +389,21 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "220 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "222 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
       "check": "people's identities in a Service scan are restricted and never reach AI",
       "status": "passed",
       "passed": true,
-      "detail": "74 fixture values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters, 2 with a person inside text; 6 people), 18 planted values (6 built-in patterns) and a personal workspace name; every one withheld for gemini, ollama, claude, mcp_agent"
+      "detail": "135 fixture values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters, 2 with a person inside text; 6 people), 18 planted values (6 built-in patterns) and a personal workspace name; every one withheld for gemini, ollama, claude, mcp_agent"
+    },
+    {
+      "group": "connectors",
+      "check": "every person-ID field the real scanner returns is restricted and never reaches AI, wherever it sits",
+      "status": "passed",
+      "passed": true,
+      "detail": "16 person-ID paths from the real scan present in the fixture and restricted for public, internal and confidential; 26 planted values on dashboards, tiles, dataflows, datamarts and an unknown part restricted too; all 100 withheld for gemini, ollama, claude, mcp_agent"
     },
     {
       "group": "connectors",
@@ -564,7 +571,7 @@
       "check": "people stay restricted in a merged snapshot, for every audience",
       "status": "passed",
       "passed": true,
-      "detail": "74 restricted values in the merged snapshot, the same as a full scan, for public, internal and confidential"
+      "detail": "135 restricted values in the merged snapshot, the same as a full scan, for public, internal and confidential"
     },
     {
       "group": "connectors",
@@ -592,7 +599,7 @@
       "check": "a merged snapshot's counts and content fingerprint equal a full scan's of the same tenant",
       "status": "passed",
       "passed": true,
-      "detail": "counts and fingerprint 30afaf208e72 match a full scan, twice in a row"
+      "detail": "counts and fingerprint 4f52a0b4cb40 match a full scan, twice in a row"
     },
     {
       "group": "connectors",

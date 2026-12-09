@@ -110,6 +110,17 @@ class Client(Blocked):
         client.clock.sleep(90)
         self.assertEqual(client.server_now(), NOW + dt.timedelta(seconds=90))
 
+    def test_a_date_on_a_later_answer_never_moves_microsofts_time(self):
+        # Every Power BI answer carries a Date (the trial tenant, 2026-12-09); only the sign-in answer's is used.
+        fake = FakeTransport(server_time=NOW)
+        client = connect(fake)
+        client.modified_workspaces(True, True)
+        fake.server_time = NOW + dt.timedelta(hours=5)       # later answers now say a different time
+        client.modified_workspaces(True, True)
+        self.assertEqual(fake.names(), ["token", "modified", "modified"])
+        self.assertEqual(client.server_now(), NOW)
+        self.assertEqual(client.server_started_at, "2026-12-14T10:00:00Z")
+
     def test_changed_since_returns_only_what_changed_after_it(self):
         fake = FakeTransport(server_time=NOW)
         client = connect(fake)

@@ -95,17 +95,24 @@ class FakeTransport:
             body = json.loads(text)
             body["expires_in"] = self.token_lifetime
             text = json.dumps(body)
+        return api.Response(entry["status"], self.headers_of(entry), text.encode("utf-8"))
+
+    def headers_of(self, entry: dict) -> dict:
+        """A recorded entry's headers, its Date set to the simulated server time (or left out with date_header off).
+        The client reads Microsoft's time from the sign-in answer only; the Date on other answers is never used."""
         headers = dict(entry["headers"])
         if "Date" in headers:
             if self.date_header:
                 headers["Date"] = email.utils.format_datetime(self.server_time, usegmt=True)
             else:
                 del headers["Date"]
-        return api.Response(entry["status"], headers, text.encode("utf-8"))
+        return headers
 
-    @staticmethod
-    def ok(data) -> api.Response:
-        return api.Response(200, {"Content-Type": "application/json"}, json.dumps(data).encode("utf-8"))
+    def ok(self, name: str, data) -> api.Response:
+        """A successful modified or scanResult answer: the recorded headers (RequestId and Date, as the trial tenant
+        sent them), with a body from the fixture tenant."""
+        entry = RESPONSES[f"{name}_200"]
+        return api.Response(entry["status"], self.headers_of(entry), json.dumps(data).encode("utf-8"))
 
     def send(self, request: api.Request) -> api.Response:
         self.requests.append(request)
@@ -126,7 +133,7 @@ class FakeTransport:
         query = dict(urllib.parse.parse_qsl(parts.query))
         if name == "modified":
             if self.generated is not None:
-                return self.ok([{"id": _workspace_id(i)} for i in range(self.generated)])
+                return self.ok("modified", [{"id": _workspace_id(i)} for i in range(self.generated)])
             since = query.get("modifiedSince")
             moment = (dt.datetime.strptime(since[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
                       if since else None)
@@ -136,7 +143,7 @@ class FakeTransport:
             except scan.ScanStopped:                      # Microsoft refuses a modifiedSince outside its window
                 return api.Response(400, {"Content-Type": "application/json"},
                                     b'{"error": {"code": "InvalidRequest", "message": "Bad modifiedSince."}}')
-            return self.ok([{"id": i} for i in ids])
+            return self.ok("modified", [{"id": i} for i in ids])
         if name == "getInfo":
             ids = json.loads(request.body)["workspaces"]
             options = {o: query.get(scan.API_OPTIONS[o]) == "true" for o in scan.OPTIONS}
@@ -158,9 +165,9 @@ class FakeTransport:
             job = self.scans[scan_id]
             self.open.discard(scan_id)
             if job["fixture_id"] is None:
-                return self.ok({"workspaces": [{"id": i, "name": f"W{n}", "users": [], "datasets": []}
+                return self.ok("scanResult", {"workspaces": [{"id": i, "name": f"W{n}", "users": [], "datasets": []}
                                                for n, i in enumerate(job["ids"])]})
-            return self.ok(self.fixture.scan_result(job["fixture_id"]))
+            return self.ok("scanResult", self.fixture.scan_result(job["fixture_id"]))
         return api.Response(400, {}, b"{}")
 
 

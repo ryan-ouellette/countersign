@@ -200,6 +200,16 @@ class Responses(unittest.TestCase):
         self.assertIn(429, fixture["any call"]["statuses"])
         self.assertEqual(fixture["scanResult"]["statuses"], [200, 404])
 
+    def test_every_successful_power_bi_answer_carries_request_id_and_date_like_the_trial_tenant(self):
+        fixture = scan_shape.fixture_responses(ROOT, VOCABULARY)
+        for call in ("modified", "getInfo", "scanStatus", "scanResult"):
+            self.assertIn("RequestId", fixture[call]["headers"], call)
+            self.assertIn("Date", fixture[call]["headers"], call)
+        self.assertNotIn("Location", json.dumps(fixture))      # its value would be a real host; left out
+        # The documented error shapes are unchanged: no Date was added to them.
+        self.assertNotIn("Date", fixture["any call"]["headers"])
+        self.assertEqual(fixture["any call"]["statuses"], [401, 403, 429, 503])
+
     def test_a_run_from_before_c2_says_what_wasnt_recorded(self):
         lines = scan_shape.responses_lines({"calls": {"counts": {"modified": 1, "getInfo": 1}}}, ROOT, VOCABULARY)
         self.assertIn("getInfo 1, modified 1", lines[0])
@@ -223,7 +233,9 @@ class LiveRunRecordsShapes(unittest.TestCase):
         self.assertEqual(seen["getInfo"]["statuses"], [202, 429])
         self.assertIn("RequestId", seen["getInfo"]["headers"])
         self.assertIn("(item)/id", seen["modified"]["body"])
-        self.assertEqual(sorted(seen), ["getInfo", "modified", "scanResult", "scanStatus", "token"])
+        for call in ("modified", "getInfo", "scanStatus", "scanResult"):
+            self.assertTrue({"RequestId", "Date"} <= set(seen[call]["headers"]), call)
+        self.assertEqual(sorted(seen),["getInfo", "modified", "scanResult", "scanStatus", "token"])
         text = json.dumps(seen)
         for value in ("7c1e0d3a-0000-4c00-9000-000000000202", FAKE_ENV["POWERBI_CLIENT_SECRET"], "fake-token",
                       "00000000-0000-4000-8000-000000000101", "Sales Analytics"):

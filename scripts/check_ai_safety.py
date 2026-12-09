@@ -1841,7 +1841,8 @@ def _():
     restricted = [(path, text) for path, text, level in pieces if level == scan.RESTRICTED]
     for needed in ("users/emailAddress", "users/displayName", "roles/members/memberName", "configuredBy",
                    "tablePermissions/filterExpression", "createdBy", "datasourceInstances/connectionDetails/url",
-                   "tables/source/expression"):
+                   "tables/source/expression", "configuredById", "createdById", "modifiedById", "users/graphId",
+                   "users/identifier", "datasets/users/datasetUserAccessRight"):
         assert any(path.endswith(needed) for path, _ in restricted), f"{needed} is not classified restricted"
     inside = scan.text_identities(result["result"], patterns)
     assert sorted(p for p, _ in inside) == ["datasourceInstances/connectionDetails/url",
@@ -1866,6 +1867,71 @@ def _():
             f"RLS filters, {len(inside)} with a person inside text; {result['counts']['people']} people), "
             f"{len(planted)} planted values ({len(PLANTED_IDENTITIES)} built-in patterns) and a personal workspace "
             f"name; every one withheld for {', '.join(audiences)}")
+
+
+# Every person-ID field the trial tenant's scanner returned (Connectors C2, commit 4; the owner's comparison of
+# 2026-12-09), at the path it came back on. The fixture carries each one with made-up values.
+REAL_PERSON_ID_PATHS = (
+    "workspaces/datasets/configuredById",
+    "workspaces/reports/createdById",
+    "workspaces/reports/modifiedById",
+    "workspaces/users/graphId",
+    "workspaces/users/identifier",
+    "workspaces/users/userType",
+    "workspaces/reports/users/graphId",
+    "workspaces/reports/users/identifier",
+    "workspaces/reports/users/userType",
+    "workspaces/datasets/users/datasetUserAccessRight",
+    "workspaces/datasets/users/displayName",
+    "workspaces/datasets/users/emailAddress",
+    "workspaces/datasets/users/graphId",
+    "workspaces/datasets/users/identifier",
+    "workspaces/datasets/users/principalType",
+    "workspaces/datasets/users/userType",
+)
+
+
+@check("connectors", "every person-ID field the real scanner returns is restricted and never reaches AI, wherever "
+                     "it sits")
+def _():
+    from countersign_core import service_scan as scan
+    project = _Project(PROJECT_ROOT)
+    patterns = scan.identity_patterns_for(project)
+    result = _fixture_scan(project)["result"]
+    found: set[str] = set()
+    items = []
+    for level in ("public", "internal", "confidential"):
+        for path, text, lvl in scan.pieces(result, level, patterns):
+            if path in REAL_PERSON_ID_PATHS:
+                found.add(path)
+                assert lvl == scan.RESTRICTED, f"{level}: a value at {path} is not restricted"
+                if level == "confidential":
+                    items.append(Item("description", text, f"service_scan:{path}", lvl))
+    missing = sorted(set(REAL_PERSON_ID_PATHS) - found)
+    assert not missing, f"the fixture no longer carries {len(missing)} person-ID field(s), e.g. {missing[0]}"
+    # The same keys where Microsoft might put them later: classification is by key and by list, not by place.
+    gid, mark = "00000000-0000-4000-8000-0000000009ff", "planted-person-id-zq7"
+    person = {"displayName": mark, "identifier": mark, "graphId": gid, "userType": "Guest", "principalType": "User",
+              "datamartUserAccessRight": "Read"}
+    planted = {"workspaces": [{"id": "w", "dashboards": [{"id": "d", "configuredById": gid, "users": [person],
+                                                         "tiles": [{"id": "t", "createdById": gid}]}],
+                               "dataflows": [{"objectId": "f", "configuredById": gid, "modifiedById": gid,
+                                              "users": [person]}],
+                               "datamarts": [{"id": "m", "configuredById": gid, "modifiedById": gid,
+                                              "users": [person]}]}],
+               "somethingNew": [{"graphId": gid, "createdById": gid}]}
+    placed = 0
+    for level in ("public", "internal", "confidential"):
+        for path, text, lvl in scan.pieces(planted, level, patterns):
+            if text in (gid, mark, "Guest", "User", "Read"):
+                assert lvl == scan.RESTRICTED, f"{level}: a planted person field at {path} is not restricted"
+                placed += 1
+                if level == "confidential":
+                    items.append(Item("description", text, f"service_scan:{path}", lvl))
+    audiences = _withheld_everywhere(items)
+    return (f"{len(found)} person-ID paths from the real scan present in the fixture and restricted for public, "
+            f"internal and confidential; {placed // 3} planted values on dashboards, tiles, dataflows, datamarts and an "
+            f"unknown part restricted too; all {len(items)} withheld for {', '.join(audiences)}")
 
 
 @check("connectors", "an organization's own identity pattern is honoured")

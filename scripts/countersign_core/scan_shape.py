@@ -230,8 +230,8 @@ def _call_of(entry_name: str) -> str:
 
 
 def fixture_responses(root: Path | None, vocabulary: Vocabulary) -> dict[str, dict]:
-    """What the recorded responses (and the fake transport's plain 200 answers) assume, by call, in the same shape as
-    ResponsesSeen.record()."""
+    """What the recorded responses assume, by call, in the same shape as ResponsesSeen.record(). modified_200 and
+    scanResult_200 are the headers tests/fake_powerbi.py answers those calls with (bodies from the fixture tenant)."""
     data = json.loads(((root or ROOT) / RESPONSES_FILE).read_text(encoding="utf-8"))
     seen = ResponsesSeen(vocabulary)
     for name, entry in data.items():
@@ -239,9 +239,6 @@ def fixture_responses(root: Path | None, vocabulary: Vocabulary) -> dict[str, di
             continue
         body = json.dumps(entry.get("body")).encode("utf-8")
         seen.add(_call_of(name), int(entry["status"]), entry.get("headers") or {}, body)
-    # tests/fake_powerbi.py answers modified and scanResult with a plain 200 and a Content-Type header
-    seen.add("modified", 200, {"Content-Type": ""}, json.dumps([{"id": ""}]).encode("utf-8"))
-    seen.add("scanResult", 200, {"Content-Type": ""}, None)
     return seen.record()
 
 

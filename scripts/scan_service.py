@@ -199,25 +199,16 @@ def saved_of(project: Project, adapter: str) -> list[dict]:
     return found
 
 
-def changed_dry_run_lines(project: Project, adapter: str, options: dict, filters: dict, every: int) -> list[str]:
-    """What --changed would do, judged by this computer's clock (the real run uses Microsoft's). The tenant is checked
-    only when the run signs in, so the newest usable scan of this adapter stands in for the base here."""
+def changed_dry_run_plan(project: Project, adapter: str, options: dict, filters: dict, every: int) -> dict:
+    """What --changed would do, judged by this computer's clock (the real run uses Microsoft's): kind (changed, full
+    or wait), reason, since and base, for the dry run's call list. The tenant is checked only when the run signs in,
+    so the newest usable scan of this adapter stands in for the base here."""
     saved = saved_of(project, adapter)
     base = next((s for s in saved if scan_changed.unusable_because(s, adapter, s.get("tenant_key")) is None), None)
     d = scan_changed.decide(base, scan_changed.options_record(options, filters), every, scan.utc_now())
-    lines = ["With --changed:"]
-    if base is not None:
-        lines.append(f"  it would build on {base['run_id']} (Microsoft's start time {base['server_started_at']}), "
-                     "if it is of the same tenant (checked after sign-in)")
-    if d.kind == scan_changed.WAIT:
-        lines.append(f"  {d.reason}")
-    elif d.kind == scan_changed.FULL:
-        lines.append(f"  it would run a full scan: {d.reason}")
-    else:
-        lines.append(f"  it would list workspaces, then ask which changed with modifiedSince={scan.iso(d.since)} "
-                     "(by Microsoft's time at sign-in, so this may move), scan those plus new and stale ones, and "
-                     "merge them into that scan")
-    return lines
+    return {"kind": d.kind, "reason": d.reason, "since": d.since,
+            "base": (f"{base['run_id']} (started {base['server_started_at']} by Microsoft's clock)"
+                     if base is not None else None)}
 
 
 def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str] | None = None,
@@ -320,11 +311,9 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
 
     if adapter == REAL and (args.dry_run or not args.live):
         import powerbi_admin_api as api            # imported only for the real adapter; no call in a dry run
-        for line in api.dry_run_lines(project, options, filters, **timing):
+        plan = changed_dry_run_plan(project, adapter, options, filters, every) if args.changed else None
+        for line in api.dry_run_lines(project, options, filters, changed=plan, **timing):
             print(line)
-        if args.changed:
-            for line in changed_dry_run_lines(project, adapter, options, filters, every):
-                print(line)
         if not args.dry_run:
             print("Nothing was scanned: a real tenant is scanned only with --live.")
         return 0
@@ -332,18 +321,29 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     if args.dry_run:
         on = [scan.API_OPTIONS[o] for o in scan.OPTIONS if options[o]]
         off = [scan.API_OPTIONS[o] for o in scan.OPTIONS if not options[o]]
-        print(f"Dry run, adapter {label}: nothing will be read or saved.")
+        plan = changed_dry_run_plan(project, adapter, options, filters, every) if args.changed else None
+        kind = plan["kind"] if plan else None
+        print(f"Dry run, adapter {label}{', changed-only' if plan else ''}: nothing will be read or saved.")
+        if plan and plan["base"]:
+            print(f"Base: {plan['base']}")
+        if kind == scan_changed.WAIT:
+            print(f"Nothing would be asked: {plan['reason']}")
+            return 0
+        if kind == scan_changed.FULL:
+            print(f"It would run a full scan: {plan['reason']}")
         print("It would ask, in order (the fixture answers these itself; no network):")
         print(f"  list workspaces          excludePersonalWorkspaces={str(filters['exclude_personal_workspaces']).lower()}, "
-              f"excludeInActiveWorkspaces={str(filters['exclude_inactive_workspaces']).lower()}")
-        print(f"  start a scan             once per {scan.BATCH_SIZE} workspaces, up to {timing['in_flight']} at a time; "
+              f"excludeInActiveWorkspaces={str(filters['exclude_inactive_workspaces']).lower()}"
+              + (" (today's list)" if kind == scan_changed.CHANGED else ""))
+        if kind == scan_changed.CHANGED:
+            print(f"  list changed workspaces  the same, plus modifiedSince={scan.iso(plan['since'])} (what changed)")
+        print(f"  start a scan             "
+              + ("only for workspaces changed, new or stale: " if kind == scan_changed.CHANGED else "")
+              + f"once per {scan.BATCH_SIZE} workspaces, up to {timing['in_flight']} at a time; "
               f"on: {', '.join(on) or 'none'}; off: {', '.join(off) or 'none'}")
         print(f"  scan status              every {timing['poll_seconds']} seconds until {scan.SUCCEEDED}, at most "
               f"{timing['batch_minutes']} minutes per batch")
         print("  scan result              once per batch, right after Succeeded")
-        if args.changed:
-            for line in changed_dry_run_lines(project, adapter, options, filters, every):
-                print(line)
         print(f"It would save to {project.rel(scan_store.scans_dir(project))}/ (git-ignored) and keep the newest "
               f"{block['keep_runs']} runs. Nothing is sent to AI.")
         return 0

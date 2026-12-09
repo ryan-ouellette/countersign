@@ -169,6 +169,8 @@ name, not tenant data. Don't paste anything from the scan file itself.
 
 ## 9d. Changed-only scans
 
+In plain words, with an example day: `docs/changed_only_scans.md`.
+
 `--changed` scans only the workspaces that changed since the newest saved scan of this tenant, and merges them into
 it, so every saved scan is still a complete picture (Connectors C2). It uses Microsoft's time (the sign-in answer's
 `Date`), asks from that scan's start less 30 minutes, and lists every workspace each time so removed ones leave. When a

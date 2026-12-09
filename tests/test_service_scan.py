@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import unittest
 
 from tests.support import ROOT, ScanProject
 
@@ -21,7 +22,7 @@ ALL_ON = {o: True for o in scan.OPTIONS}
 FILTERS_ON = {f: True for f in scan.WORKSPACE_FILTERS}
 # Counted by hand from fixtures/powerbi_service/contoso/scan_result.json, default options (personal and deleted
 # workspaces left out).
-HAND_COUNT = {"workspaces": 3, "semantic_models": 5, "tables": 8, "columns": 27, "measures": 8, "roles": 4,
+HAND_COUNT = {"workspaces": 3, "semantic_models": 5, "tables": 8, "columns": 28, "measures": 8, "roles": 4,
               "reports": 5, "dashboards": 1, "dataflows": 1, "data_sources": 4, "people": 6}
 # The uploaded CSV (Connectors C1c): its OneDrive path names the uploader in these two values.
 ONEDRIVE_PATHS = ["workspaces/datasets/tables/source/expression", "datasourceInstances/connectionDetails/url"]
@@ -348,6 +349,59 @@ class FixtureScan(ScanProject):
         self.assertIsInstance(scan.scanner_for(self.project), scan.FixtureScanner)
         self.set_adapter("none")
         self.assertIsNone(scan.scanner_for(self.project))
+
+
+class FixtureMatchesTheTrialTenant(unittest.TestCase):
+    """The fixture carries what the trial tenant's scanner returned on 2026-12-09 (C2, commit 4), with made-up values."""
+
+    def setUp(self):
+        self.result = json.loads((ROOT / scan.FIXTURE_DIR / "scan_result.json").read_text(encoding="utf-8"))
+        self.workspaces = self.result["workspaces"]
+        self.datasets = [d for w in self.workspaces for d in w["datasets"]]
+        self.reports = [r for w in self.workspaces for r in w["reports"]]
+
+    def test_every_workspace_has_datamarts_and_every_person_a_user_type(self):
+        for w in self.workspaces:
+            self.assertEqual(w["datamarts"], [], w["id"])
+            for u in w["users"]:
+                self.assertEqual("userType" in u, u["principalType"] == "User", u["displayName"])
+        types = {u["displayName"]: u.get("userType") for w in self.workspaces for u in w["users"]}
+        self.assertEqual(types["Contractor One"], "Guest")    # the contractor with Member access is an external user
+
+    def test_semantic_models_carry_the_configurer_id_flags_and_users(self):
+        graph = {u["emailAddress"]: u["graphId"] for d in self.datasets for u in d["users"] if "emailAddress" in u}
+        for d in self.datasets:
+            self.assertEqual(d["configuredById"], graph[d["configuredBy"]], d["name"])
+            self.assertEqual(d["isEffectiveIdentityRequired"], bool(d.get("roles")), d["name"])
+            self.assertEqual(d["isEffectiveIdentityRolesRequired"], bool(d.get("roles")), d["name"])
+            self.assertTrue(d["users"], d["name"])
+            for u in d["users"]:
+                self.assertIn("datasetUserAccessRight", u)
+                self.assertIn("graphId", u)
+
+    def test_reports_carry_creator_and_modifier_ids_and_their_users_graph_ids(self):
+        for r in self.reports:
+            self.assertRegex(r["createdById"], r"^00000000-0000-4000-8000-0000000009\d\d$")
+            self.assertRegex(r["modifiedById"], r"^00000000-0000-4000-8000-0000000009\d\d$")
+            for u in r.get("users") or []:
+                self.assertIn("graphId", u)
+                self.assertIn("userType", u)
+
+    def test_a_calculated_column_and_the_upload_without_summarize_settings(self):
+        columns = {(d["name"], t["name"], c["name"]): c for d in self.datasets for t in d.get("tables") or []
+                   for c in t["columns"]}
+        self.assertIn("IF(", columns[("Finance Model", "Revenue", "Amount Band")]["expression"])
+        upload = [c for (model, _, _), c in columns.items() if model == "Campaign Spend Upload"]
+        self.assertEqual(len(upload), 3)
+        self.assertFalse(any("summarizeBy" in c for c in upload))   # as the real scanner: 0 of 69 columns had it
+        self.assertEqual(columns[("Finance Model", "Revenue", "CustomerID")]["summarizeBy"], "Sum")   # the ID-summed case stays
+
+    def test_person_ids_are_restricted_and_not_counted_as_extra_people(self):
+        saved = scan.run_scan(scan.FixtureScanner(ROOT / scan.FIXTURE_DIR), ALL_ON, FILTERS_ON)
+        self.assertEqual(saved["counts"]["people"], 6)
+        for path, _, level in scan.pieces(saved["result"], "confidential", BUILT_IN):
+            if path.rsplit("/", 1)[-1] in ("configuredById", "createdById", "modifiedById", "graphId", "userType"):
+                self.assertEqual(level, scan.RESTRICTED, path)
 
 
 class ScanCommand(ScanProject):

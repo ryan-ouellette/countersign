@@ -3,9 +3,13 @@
 A stand-in Power BI tenant for `adapters.service_scanner: fixture`. Every name, address and server here is
 made up (`contoso.example` is a reserved example domain). It is shaped like Microsoft's documented scanner
 responses (`GetModifiedWorkspaces` and `GetScanResult`), as Countersign reads those docs; it is not a recording
-of a real tenant. Connectors step C2 checks it against the trial tenant's real scan with
-`scan_service.py --compare-fixture`, which prints field paths, types and counts only
-(`docs/plans/service_scan_changed.md`).
+of a real tenant. Checked against the trial tenant's real scan on 2026-12-09 (`scan_service.py --compare-fixture`:
+field paths, types and counts only) and corrected to its shape with made-up values (`docs/plans/service_scan_fixture.md`).
+Fields the real tenant didn't return but Microsoft documents (RLS roles, dashboards, dataflows, labels, endorsements,
+parameters, summarize settings) are kept and listed in `field_names.json`; two real fields Microsoft doesn't document
+(`configuredById` on a semantic model, a calculated column's `expression`) are added and noted there. The uploaded
+CSV's model has no summarize settings, as the real scanner returned none. Error answers (401, 403, 429, 5xx) are still
+Microsoft's documented shapes, not recordings.
 
 | File | What it stands in for |
 |---|---|
@@ -14,7 +18,7 @@ of a real tenant. Connectors step C2 checks it against the trial tenant's real s
 | `scan_result.json` | the whole tenant as `GET admin/workspaces/scanResult` would return it with every option on |
 | `tenant_settings.json` | which admin API tenant settings this tenant has on |
 | `../field_names.json` | the only words `scan_service.py --compare-fixture` may print as a field or header name (Microsoft's documented names plus this fixture's keys); anything else shows as `(unlisted key)` |
-| `api/responses.json` | recorded responses for the real client's tests (Connectors C1b): sign-in, getInfo, each scan status, and the errors (401, 403, 429 with and without Retry-After, 503, an expired result, a refused secret). Fake tokens, made-up request IDs; used only by `tests/fake_powerbi.py` with the network blocked |
+| `api/responses.json` | recorded responses for the real client's tests (Connectors C1b): sign-in, modified, getInfo, each scan status, scanResult (headers as the trial tenant sent them: `RequestId` and `Date`), and the errors (401, 403, 429 with and without Retry-After, 503, an expired result, a refused secret). Fake tokens, made-up request IDs; used only by `tests/fake_powerbi.py` with the network blocked |
 
 It carries things later rules must catch: an individual (not a group) as an RLS role member, a role with no
 members or filter, a hard-coded address in an RLS filter, an ID column summarized as Sum, a semantic model whose

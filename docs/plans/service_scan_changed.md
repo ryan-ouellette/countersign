@@ -4,7 +4,8 @@ Status: **approved 2026-12-07 with changes** (answers at the end): the `prune()`
 commit 3 waits for the owner's `--compare-fixture` output. Commit 1 (Part A), commit 2 (the setting, `modifiedSince`,
 Microsoft's time, `tenant_key`, `scan_format` 2) and commit 3 (changed-only runs, the merge, stale workspaces, the
 lock; `countersign_core/scan_changed.py`) built. Added before committing, at the owner's request: a top-level part
-Countersign doesn't know is kept but restricted for every audience and never printed, with a safety check. Next: the owner's tests in section 16 (setup section 9d), then commit 4.
+Countersign doesn't know is kept but restricted for every audience and never printed, with a safety check. The owner's tests in section 16 passed on 2026-12-09 (below), and commit 4, the fixture correction, is built
+(`docs/plans/service_scan_fixture.md`). C2 is done.
 Phase outline: `docs/plans/connectors.md`.
 Parent plans: `docs/plans/service_scan.md` (C1), `docs/plans/service_scan_client.md` (C1b),
 `docs/plans/first_live_scan.md`, `docs/plans/service_scan_identities.md` (C1c).
@@ -713,6 +714,14 @@ Not added, because no Microsoft page I read documents them: `storageMode` (the s
 writes `ContentProviderType`, already listed). If the owner reads the unlisted names in their own scan file and says
 them, they are added as the scanner's own field names. `summarizeBy` is documented on `Column` as "Optional", with no
 word on when it is returned.
+
+## The owner's live tests (2026-12-09)
+
+On the trial tenant, by hand: a full scan (`--live`, complete); a changed-only run with nothing changed (0 changed,
+nothing rescanned, complete); and a changed-only run after a report rename (1 changed workspace rescanned, complete).
+Then `--compare-fixture` on run `20261209T030309Z-powerbi_admin_api-94bb15`: 60 paths in both, 21 real only, 45
+fixture only, 3 unlisted, no type differences, and the answers' statuses and header names. Commit 4 corrects the fixture
+from it (`docs/plans/service_scan_fixture.md`). Test 3 (an access change) is the owner's to record.
 
 ## The owner's answers (2026-12-07)
 

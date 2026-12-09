@@ -16,7 +16,32 @@
     "Power BI REST API, Admin: Datasets - Get Datasets As Admin (AdminDataset)"
    ]
   },
-  "links": "docs/plans/service_scan_changed.md, 'Field names added in commit 2' (no real host may be written under fixtures/)",
+  "seen_on_trial_tenant_not_documented": {
+   "_about": "Returned by the trial tenant's scanner (2026-12-09) where GetScanResult's definitions don't list them. The Contoso fixture carries them with made-up values (Connectors C2, commit 4).",
+   "workspaces/datasets/configuredById": "GetScanResult lists configuredById on datamarts only",
+   "workspaces/datasets/tables/columns/expression": "a calculated column's DAX; GetScanResult's Column has no expression"
+  },
+  "not_seen_on_trial_tenant": {
+   "_about": "Documented by Microsoft and kept in the Contoso fixture, but the trial tenant (two Pro workspaces of public demo content) returned none of them on 2026-12-09. Their shapes are Microsoft's, not proven on a real tenant.",
+   "paths": [
+    "misconfiguredDatasourceInstances (its items)",
+    "workspaces/description",
+    "workspaces/dashboards (its items, tiles)",
+    "workspaces/dataflows (its items)",
+    "workspaces/datasets/description",
+    "workspaces/datasets/endorsementDetails",
+    "workspaces/datasets/expressions",
+    "workspaces/datasets/roles (members, tablePermissions)",
+    "workspaces/datasets/schemaRetrievalError",
+    "workspaces/datasets/sensitivityLabel",
+    "workspaces/datasets/upstreamDataflows",
+    "workspaces/datasets/tables/columns/formatString",
+    "workspaces/datasets/tables/columns/summarizeBy (0 of 69 real columns; the uploaded CSV's model in the fixture has none either)",
+    "workspaces/datasets/tables/measures/description",
+    "workspaces/reports/datasetWorkspaceId"
+   ]
+  },
+  "links": "docs/plans/service_scan_changed.md, 'Field names added in commit 2'; docs/plans/service_scan_fixture.md, the fixture correction (no real host may be written under fixtures/)",
   "note": "isEffectiveIdentityRequired and isEffectiveIdentityRolesRequired are Dataset fields on the datasets pages, not in GetScanResult's definitions (checked 2026-12-08). storageMode, columnType and a lowercase contentProviderType were not found on any Microsoft page read (the scanner documents targetStorageMode and ContentProviderType), so they are not listed yet."
  },
  "scan_fields": [

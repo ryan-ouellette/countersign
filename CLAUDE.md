@@ -133,6 +133,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/ai_policy.py` + `policy_baseline.py` | The one reader of `ai_policy.yml`: `load_policy` joins its mechanics with `organization.yml`'s `sensitivity` block into the policy the gateway, MCP server, `draft_metric.py` and safety checks use. A key in both files stops. The policy fingerprint covers both files; the demo's is pinned in `policy_baseline.py` (`86981843dfb0b0b4`), and a deliberate policy change updates the pin in the same commit |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
+| `docs/changed_only_scans.md` | How changed-only Service scans work, for a non-technical Power BI admin: an example day, the 30 minutes, the two modified calls, the daily full scan, stale workspaces, call limits |
 | `.github/workflows/checks.yml` + `docs/ci.md` | CI on every push and pull request: no secrets, read-only token, gateway offline, stand-in build results for the unit tests; Azure DevOps notes |
 | `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
@@ -179,9 +180,15 @@ scan stays a complete snapshot (`kind`, `built_from`, `changes`, per-workspace `
 with the data sources only they used; a moved item gets one more round; a failed rescan keeps the old copy marked stale
 and the snapshot incomplete. Any doubt (no base, other options, due, too old, no Microsoft time, an unknown top-level
 part) is a full scan with its reason. An unknown top-level part is kept in the saved scan but restricted as a whole,
-for every audience, and never printed (`service_scan.KNOWN_PARTS`). One real scan at a time (`scans/service/.lock`). Next: the owner's changed-only
-tests on the trial tenant (setup section 9d), then the fixture correction (commit 4, its own short plan). No rules run
-on the scan yet (C3).
+for every audience, and never printed (`service_scan.KNOWN_PARTS`). One real scan at a time (`scans/service/.lock`). The owner's changed-only
+tests on the trial tenant passed on 2026-12-09 (a full scan, then changed-only with 0 and with 1 changed workspace).
+**Commit 4 is built** (`docs/plans/service_scan_fixture.md`): the fixture carries what the real scanner returned (person
+IDs, `userType`, dataset users, `datamarts`, a calculated column, the effective-identity flags), with made-up values;
+`responses.json` has `RequestId` and `Date` on every successful Power BI answer; a safety check proves every person-ID
+field is restricted wherever it sits; `--changed --dry-run` lists the `modifiedSince` call with the others; and
+`docs/changed_only_scans.md` explains changed-only scans for an admin. The scanner returned no `summarizeBy` (0 of 69
+columns), so R-074's ID-column check moves to C5 (PBIP/TMDL). C2 is done. Next: C3's plan. No rules run on the scan
+yet (C3).
 
 ## Earlier: step 2, the review app
 

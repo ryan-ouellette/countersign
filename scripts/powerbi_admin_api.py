@@ -765,21 +765,42 @@ def key_status(project) -> str:
 
 
 def dry_run_lines(project, options: Mapping[str, bool], filters: Mapping[str, bool], *, poll_seconds: int,
-                  batch_minutes: int, in_flight: int) -> list[str]:
+                  batch_minutes: int, in_flight: int, changed: Mapping | None = None) -> list[str]:
+    """Every call a real run would make, in order, making none. `changed` is a changed-only run's plan (from
+    scan_service.py): kind ("changed", "full" or "wait"), reason, since (a UTC datetime) and base ("run ID, started
+    ..."); with kind "changed" the modifiedSince call is listed with the rest."""
     flag = {True: "true", False: "false"}
     on = ", ".join(f"{API_OPTIONS[o]}={flag[bool(options[o])]}" for o in OPTIONS)
     calls = ALLOWED_CALLS
-    return [
-        "Dry run, adapter powerbi_admin_api (real tenant, read only): nothing will be called.",
-        key_status(project),
+    kind = changed.get("kind") if changed else None
+    lines = ["Dry run, adapter powerbi_admin_api (real tenant, read only)"
+             + (", changed-only" if changed else "") + ": nothing will be called.",
+             key_status(project)]
+    if changed and changed.get("base"):
+        lines.append(f"Base: {changed['base']}, if it is of the same tenant (checked after sign-in)")
+    if kind == "wait":
+        lines.append(f"No call would be made: {changed.get('reason')}")
+        lines.append("No other call can be made (ALLOWED_CALLS in scripts/powerbi_admin_api.py).")
+        return lines
+    if kind == "full":
+        lines.append(f"It would run a full scan: {changed.get('reason')}")
+    listing = (f"excludePersonalWorkspaces={flag[bool(filters['exclude_personal_workspaces'])]}, "
+               f"excludeInActiveWorkspaces={flag[bool(filters['exclude_inactive_workspaces'])]}")
+    lines += [
         "Would call, in order:",
         f"  {calls['token'].method:<4} {calls['token'].host}/<tenant>/oauth2/v2.0/token       sign in (client "
-        "credentials); again before the token expires",
-        f"  {calls['modified'].method:<4} {calls['modified'].host}{calls['modified'].path}      "
-        f"excludePersonalWorkspaces={flag[bool(filters['exclude_personal_workspaces'])]}, "
-        f"excludeInActiveWorkspaces={flag[bool(filters['exclude_inactive_workspaces'])]}",
-        f"  {calls['getInfo'].method:<4} {calls['getInfo'].host}{calls['getInfo'].path}       once per {BATCH_SIZE} "
-        f"workspaces, up to {in_flight} at a time; {on}",
+        "credentials); again before the token expires" + ("; its Date header gives Microsoft's time" if changed else ""),
+        f"  {calls['modified'].method:<4} {calls['modified'].host}{calls['modified'].path}      {listing}"
+        + (" (today's list)" if kind == "changed" else ""),
+    ]
+    if kind == "changed":
+        lines.append(f"  {calls['modified'].method:<4} {calls['modified'].host}{calls['modified'].path}      the same, "
+                     f"plus modifiedSince={format_since(changed['since'])} (what changed; worked out from Microsoft's "
+                     "time at sign-in, so it may move)")
+    lines += [
+        f"  {calls['getInfo'].method:<4} {calls['getInfo'].host}{calls['getInfo'].path}       "
+        + ("only for workspaces changed, new or stale: " if kind == "changed" else "")
+        + f"once per {BATCH_SIZE} workspaces, up to {in_flight} at a time; {on}",
         f"  {calls['scanStatus'].method:<4} {calls['scanStatus'].host}{ADMIN}/scanStatus/<id> every {poll_seconds} "
         f"seconds until Succeeded, at most {batch_minutes} minutes per batch",
         f"  {calls['scanResult'].method:<4} {calls['scanResult'].host}{ADMIN}/scanResult/<id> once per batch, right "
@@ -787,6 +808,7 @@ def dry_run_lines(project, options: Mapping[str, bool], filters: Mapping[str, bo
         "Budget per hour: " + ", ".join(f"{k} {BUDGET[k]:,}" for k in HOURLY_CAPS) + " (Microsoft's limits less 10%).",
         "No other call can be made (ALLOWED_CALLS in scripts/powerbi_admin_api.py). Run again with --live to scan.",
     ]
+    return lines
 
 
 def prior_calls_from(saved_scans: Iterable[dict], now: dt.datetime, clock_now: float) -> dict[str, list[float]]:

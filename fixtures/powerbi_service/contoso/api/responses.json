@@ -1,5 +1,5 @@
 {
-  "_about": "Recorded responses for the real client's tests (tests/fake_powerbi.py), in the shapes Microsoft documents. Made up: the contoso.example tenant, fake tokens, fake request IDs. {scan_id} and {planted_secret} are filled in by the fake transport. Bodies of scanResult and modified come from the fixture tenant next door.",
+  "_about": "Recorded responses for the real client's tests (tests/fake_powerbi.py), in the shapes Microsoft documents. Made up: the contoso.example tenant, fake tokens, fake request IDs. {scan_id} and {planted_secret} are filled in by the fake transport. The bodies of modified_200 and scanResult_200 come from the fixture tenant next door (the body shown for modified_200 is its shape only). Headers on successful Power BI answers match the trial tenant's (2026-12-09): RequestId and Date on every one; the other transport headers it sent (Cache-Control, Location and the like) are left out. Error answers are Microsoft's documented shapes, not recordings.",
   "token": {
     "status": 200,
     "headers": {"Content-Type": "application/json; charset=utf-8", "Date": "Fri, 04 Dec 2026 10:00:00 GMT", "x-ms-request-id": "5e1c0a2b-0000-4c00-9000-000000000001"},
@@ -13,36 +13,46 @@
              "error_codes": [7000215], "timestamp": "2026-12-04 10:00:00Z",
              "trace_id": "5e1c0a2b-0000-4c00-9000-000000000402", "correlation_id": "5e1c0a2b-0000-4c00-9000-000000000403"}
   },
+  "modified_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000200", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body": [{"id": "{workspace_id}"}]
+  },
   "getInfo_202": {
     "status": 202,
-    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000202"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000202", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
     "body": {"id": "{scan_id}", "createdDateTime": "2026-12-04T10:00:00.0000000Z", "status": "NotStarted"}
   },
   "scanStatus_notstarted": {
     "status": 200,
-    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000210", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
     "body": {"id": "{scan_id}", "createdDateTime": "2026-12-04T10:00:00.0000000Z", "status": "NotStarted"}
   },
   "scanStatus_running": {
     "status": 200,
-    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000211", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
     "body": {"id": "{scan_id}", "createdDateTime": "2026-12-04T10:00:00.0000000Z", "status": "Running"}
   },
   "scanStatus_succeeded": {
     "status": 200,
-    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000212", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
     "body": {"id": "{scan_id}", "createdDateTime": "2026-12-04T10:00:00.0000000Z", "status": "Succeeded"}
   },
   "scanStatus_failed": {
     "status": 200,
-    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000213", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
     "body": {"id": "{scan_id}", "createdDateTime": "2026-12-04T10:00:00.0000000Z", "status": "Failed",
              "error": {"code": "ScanFailed", "message": "The scan could not be completed.", "target": "workspaces"}}
   },
   "scanStatus_mystery": {
     "status": 200,
-    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000214", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
     "body": {"id": "{scan_id}", "createdDateTime": "2026-12-04T10:00:00.0000000Z", "status": "Paused"}
+  },
+  "scanResult_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000201", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body": null
   },
   "error_401": {
     "status": 401,

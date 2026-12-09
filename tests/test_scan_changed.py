@@ -484,9 +484,48 @@ class Command(ScanProject):
     def test_changed_dry_run_saves_nothing(self):
         code, out, _ = self.run_main("--changed", "--dry-run")
         self.assertEqual(code, 0)
-        self.assertIn("With --changed:", out)
-        self.assertIn("No earlier scan", out)
+        self.assertIn("changed-only: nothing will be read or saved", out)
+        self.assertIn("It would run a full scan: No earlier scan", out)
+        self.assertNotIn("modifiedSince", out)
         self.assertFalse(scan_store.scans_dir(self.project).exists())
+
+    def test_fixture_dry_run_lists_the_changed_since_question_or_says_nothing_would_be_asked(self):
+        self.assertEqual(self.run_main()[0], 0)                       # a full fixture scan, started just now
+        code, out, _ = self.run_main("--changed", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing would be asked: Nothing to do yet", out)
+        self.assertNotIn("It would ask", out)
+        later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2)
+        with mock.patch.object(scan, "utc_now", return_value=later):
+            code, out, _ = self.run_main("--changed", "--dry-run")
+        self.assertEqual(code, 0)
+        listing = out.split("It would ask, in order", 1)[1]
+        self.assertIn("(today's list)", listing)
+        self.assertIn("list changed workspaces  the same, plus modifiedSince=", listing)
+        self.assertIn("only for workspaces changed, new or stale", listing)
+
+    def test_real_dry_run_lists_modified_since_in_the_call_list(self):
+        self.set_adapter("powerbi_admin_api")
+        code, out, _ = self.run_main("--changed", "--dry-run", transport=FakeTransport())
+        self.assertEqual(code, 0)
+        self.assertIn("It would run a full scan: No earlier scan", out)    # full: no modifiedSince line
+        self.assertNotIn("modifiedSince", out)
+        start = dt.datetime.now(dt.timezone.utc).replace(microsecond=0) - dt.timedelta(hours=3)
+        self.assertEqual(self.run_main("--live", transport=FakeTransport(server_time=start))[0], 0)
+        fake = FakeTransport()
+        code, out, _ = self.run_main("--changed", "--dry-run", transport=fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.requests, [])
+        calls = out.split("Would call, in order:", 1)[1].split("Budget per hour", 1)[0]
+        since = (start - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+        self.assertEqual(calls.count("workspaces/modified"), 2)
+        self.assertIn(f"plus modifiedSince={since}", calls)
+        self.assertIn("Base: ", out)
+        self.assertNotIn("With --changed", out)
+        with mock.patch.object(scan, "utc_now", return_value=start + dt.timedelta(minutes=10)):
+            code, out, _ = self.run_main("--changed", "--dry-run", transport=FakeTransport())
+        self.assertIn("No call would be made: Nothing to do yet", out)
+        self.assertNotIn("Would call", out)
 
     def test_a_live_changed_run_uses_microsofts_time(self):
         self.set_adapter("powerbi_admin_api")
