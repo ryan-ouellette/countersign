@@ -26,6 +26,11 @@ Usage (from the project root):
                                                      RUN_ID): counts and field paths only, never a value
     python scripts/scan_service.py --compare-fixture the newest real-tenant scan's shape against the fixture (or name
                                                      a RUN_ID): field paths, types and counts only, never a value
+    python scripts/scan_service.py --rules           the Service rules (C3) on the newest saved scan of the configured
+                                                     adapter (or name a RUN_ID): counts, then findings, never a person.
+                                                     --where adds each finding's path in the saved scan; with
+                                                     --expect-fixture a fixture scan is compared with the fixture's
+                                                     expected results (exit 3 on a difference)
     python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
                                                      the real adapter, say it runs only by hand and exit 0
 
@@ -211,6 +216,45 @@ def changed_dry_run_plan(project: Project, adapter: str, options: dict, filters:
                      if base is not None else None)}
 
 
+def rules_command(project: Project, run_id: str | None, *, where: bool, expect: bool, pipeline: bool,
+                  now: dt.datetime | None = None) -> int:
+    """--rules (Connectors C3): the Service rules on a saved scan. Reads only, saves nothing, sends nothing to AI, writes
+    nothing to the ledger. Exit 0 when the rules ran (findings aren't errors), 1 when the rulebook or the scan can't be
+    read, 3 when --expect-fixture finds a difference from the fixture's expected results."""
+    from countersign_core import service_rules
+    try:
+        adapter = load_setting(project, "adapters.service_scanner")
+        if pipeline and adapter == REAL and not run_id:
+            print("Service rules on a real tenant run only by hand: python scripts/scan_service.py --rules. "
+                  "The pipeline never reads a real scan.")
+            return 0
+        report = service_rules.run(project, run_id, now=now)
+    except SettingsError as e:
+        print(f"Service rules not run: the rulebook can't be read.\n{e}", file=sys.stderr)
+        return 1
+    except scan_store.ScanStoreError as e:
+        print(f"Service rules not run: {e}", file=sys.stderr)
+        return 1
+    for line in service_rules.report_lines(report, where=where):
+        print(line)
+    if not expect:
+        return 0
+    saved = scan_store.load(project, report.run_id) if report.run_id else None
+    if not service_rules.matches_fixture_defaults(saved):
+        print("Expected results not compared: they are for a fixture scan with every option on and the default "
+              "workspace filters.")
+        return 0
+    found = service_rules.differences(report, service_rules.load_expected(project.root))
+    if found:
+        print(f"\nThe Service rules gave {len(found)} result(s) different from "
+              f"{service_rules.EXPECTED_FILE.as_posix()}: the rules or the fixture changed.", file=sys.stderr)
+        for line in found:
+            print(f"  {line}", file=sys.stderr)
+        return 3
+    print(f"Results match {service_rules.EXPECTED_FILE.as_posix()} (findings on the made-up tenant are expected).")
+    return 0
+
+
 def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str] | None = None,
          clock: scan.Clock | None = None) -> int:
     """transport, env and clock exist for tests only (a fake transport, fake keys, a simulated clock); the
@@ -230,10 +274,25 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     parser.add_argument("--compare-fixture", nargs="?", const="", metavar="RUN_ID",
                         help="a saved scan's shape (the newest real-tenant one by default) against the fixture: field "
                              "paths, types and counts, never a value")
+    parser.add_argument("--rules", nargs="?", const="", metavar="RUN_ID",
+                        help="run the Service rules on the newest saved scan of the configured adapter (or name a "
+                             "RUN_ID): counts, then findings; never a person")
+    parser.add_argument("--where", action="store_true",
+                        help="with --rules: add each finding's path in the saved scan, to look it up yourself")
+    parser.add_argument("--expect-fixture", action="store_true",
+                        help="with --rules: on a fixture scan, compare with the fixture's expected results; exit 3 on a "
+                             "difference")
     parser.add_argument("--if-configured", action="store_true",
                         help="for run_pipeline.ps1: never scans a real tenant; with none, exit 0")
     args = parser.parse_args(argv)
     project = Project()
+
+    if args.rules is not None:
+        return rules_command(project, args.rules or None, where=args.where, expect=args.expect_fixture,
+                             pipeline=args.if_configured)
+    if args.where or args.expect_fixture:
+        print("--where and --expect-fixture go with --rules.", file=sys.stderr)
+        return 1
 
     if args.identities is not None:
         try:

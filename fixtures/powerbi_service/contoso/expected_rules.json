@@ -1,0 +1,16 @@
+{
+  "_about": "Made up (Connectors C3). What the Service rules must find on this fixture tenant, from docs/plans/service_rules_rls.md section 2: one row per finding (rule, subject, status, reason codes and note codes, never free text). The test, the pipeline step (scan_service.py --rules --expect-fixture) and a safety check compare against it, so findings on this tenant are expected and only a different result fails. It assumes the default options and workspace filters, the demo's service_rules settings and a full scan under full_scan_every_hours old.",
+  "rows": [
+    {"rule": "service.rls.has_role", "workspace": "Sales Analytics", "model": "Finance Model", "role": null, "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.rls.members_are_groups", "workspace": "Sales Analytics", "model": "Finance Model", "role": "Region Managers", "status": "failed", "codes": ["individual_member"], "notes": []},
+    {"rule": "service.rls.members_are_groups", "workspace": "Sales Analytics", "model": "Finance Model", "role": "Empty Role", "status": "failed", "codes": ["no_members"], "notes": []},
+    {"rule": "service.rls.has_role", "workspace": "Sales Analytics", "model": "Sales Model", "role": null, "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.rls.members_are_groups", "workspace": "Sales Analytics", "model": "Sales Model", "role": "All Sales", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.rls.has_role", "workspace": "Finance", "model": "Budget Model", "role": null, "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.rls.members_are_groups", "workspace": "Finance", "model": "Budget Model", "role": "Cost Centre", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.rls.has_role", "workspace": "Marketing Sandbox", "model": "Marketing Model", "role": null, "status": "not checked", "codes": ["schema_error"], "notes": []},
+    {"rule": "service.rls.members_are_groups", "workspace": "Marketing Sandbox", "model": "Marketing Model", "role": null, "status": "not checked", "codes": ["schema_error"], "notes": []},
+    {"rule": "service.rls.has_role", "workspace": "Marketing Sandbox", "model": "Campaign Spend Upload", "role": null, "status": "failed", "codes": ["no_role"], "notes": []},
+    {"rule": "service.rls.members_are_groups", "workspace": "Marketing Sandbox", "model": "Campaign Spend Upload", "role": null, "status": "nothing to check", "codes": [], "notes": []}
+  ]
+}

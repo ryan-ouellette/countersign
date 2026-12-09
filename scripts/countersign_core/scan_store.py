@@ -10,6 +10,7 @@ doesn't ignore. A file is written whole (temporary file, then rename), so a cras
     runs(project)                  saved run IDs, newest first
     load(project, run_id)          one saved scan
     latest(project)                the newest saved scan, or None
+    latest_for(project, adapter)   the newest saved scan of one adapter, chosen by run ID without opening others (C3)
     prune(project, keep)           deletes all but the newest `keep` runs, never the newest complete run or the
                                    newest run of each adapter and tenant, and never a file whose name isn't a run ID
     run_lock(project)              one real scan at a time (scans/service/.lock); a lock older than 2 hours is
@@ -174,6 +175,13 @@ def load(project: Project, run_id: str) -> dict:
 
 def latest(project: Project) -> dict | None:
     found = runs(project)
+    return load(project, found[0]) if found else None
+
+
+def latest_for(project: Project, adapter: str) -> dict | None:
+    """The newest saved scan of one adapter, or None (Connectors C3: the Service rules read this). Picked by run ID, so
+    no other adapter's file is ever opened: with the fixture adapter, a real tenant's scan is never read."""
+    found = [r for r in runs(project) if (m := RUN_ID.fullmatch(r)) and m.group("adapter") == adapter]
     return load(project, found[0]) if found else None
 
 

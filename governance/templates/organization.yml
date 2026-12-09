@@ -80,6 +80,22 @@ service_scan:                              # what the Power BI Service scan asks
                                            # name: regular expression, for example a file share's home folders:
                                            #   home_share: '(?i)\\\\files\.example\.com\\home\\[^\\]+'
 
+service_rules:                             # Service governance rules on the latest saved scan. A rule switched off shows
+                                           # "not checked", never passed. Results are never sent to AI or written to the
+                                           # ledger. These move to the Rulebook (R-066) when it is built
+  sensitivity_labels: {}                   # your Power BI sensitivity label IDs -> level (public, internal,
+                                           # confidential, restricted), for example
+                                           #   '00000000-0000-4000-8000-000000000801': confidential
+                                           # A model with no label, or a label not listed, counts as
+                                           # sensitivity.unclassified_as
+  rls:                                     # row-level security
+    has_role:                              # service.rls.has_role (R-075): models at these levels have an RLS role
+      enabled: true
+      levels_needing_role: [confidential, restricted]   # always includes these two; may add internal, public
+    members_are_groups:                    # service.rls.members_are_groups (R-076): no empty roles; members are groups
+      enabled: true
+      allowed_member_types: [Group]        # never User; never empty
+
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver
   product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve

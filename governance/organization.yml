@@ -73,6 +73,23 @@ service_scan:                              # what the Power BI Service scan asks
                                            # linux_home_folder, onedrive_consumer. Add your own as name: pattern
     home_share: '(?i)\\\\files\.contoso\.example\\home\\[^\\\s"'']+'   # made-up file-share home folders
 
+service_rules:                             # Service governance rules on the latest saved scan (Connectors C3). They move
+                                           # to the Rulebook (R-066) when it is built, keyed the same way. A rule switched
+                                           # off shows "not checked", never passed. Results are never sent to AI or
+                                           # written to the ledger
+  sensitivity_labels:                      # Power BI sensitivity label ID -> level (public, internal, confidential,
+                                           # restricted). No label, or one not listed: sensitivity.unclassified_as
+    '00000000-0000-4000-8000-000000000801': confidential   # made-up label IDs
+    '00000000-0000-4000-8000-000000000802': internal
+    '00000000-0000-4000-8000-000000000803': public
+  rls:                                     # row-level security
+    has_role:                              # service.rls.has_role (R-075): models at these levels have an RLS role
+      enabled: true
+      levels_needing_role: [confidential, restricted]   # always includes these two; may add internal, public
+    members_are_groups:                    # service.rls.members_are_groups (R-076): no empty roles; members are groups
+      enabled: true
+      allowed_member_types: [Group]        # never User; never empty
+
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver
   product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve

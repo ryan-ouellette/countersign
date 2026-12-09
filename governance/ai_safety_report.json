@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-08T22:46:34",
+  "checked_at": "2026-12-08T23:45:15",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 89,
+  "passed": 92,
   "failed": 0,
   "not_checked": 0,
-  "total": 89,
+  "total": 92,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "32 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "33 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "49 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "54 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "222 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "226 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -459,7 +459,7 @@
       "check": "the fixture tenant holds only made-up addresses and hosts",
       "status": "passed",
       "passed": true,
-      "detail": "7 fixture files: every address and host is on a reserved example domain"
+      "detail": "8 fixture files: every address and host is on a reserved example domain"
     },
     {
       "group": "connectors",
@@ -607,6 +607,27 @@
       "status": "passed",
       "passed": true,
       "detail": "modifiedSince came from the base's Microsoft time (5 hours behind this computer); saved Microsoft's time; with no Date: a full scan, no modifiedSince"
+    },
+    {
+      "group": "service rules",
+      "check": "a Service rule never passes when its access is missing, the data is stale or old, or the roles can't be trusted",
+      "status": "passed",
+      "passed": true,
+      "detail": "13 ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
+    },
+    {
+      "group": "service rules",
+      "check": "a Service rule switched off in the rulebook never passes",
+      "status": "passed",
+      "passed": true,
+      "detail": "2 rules switched off one at a time: 20 results, all not checked"
+    },
+    {
+      "group": "service rules",
+      "check": "Service rule findings never reach the ledger",
+      "status": "passed",
+      "passed": true,
+      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 11 findings left the ledger's bytes unchanged"
     },
     {
       "group": "ci",

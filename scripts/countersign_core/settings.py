@@ -14,7 +14,8 @@ reads adapters.identity and signing.allowed_roles, from step 5 the ledger store 
 reads adapters.ledger_store alone (load_setting), and from step 6 the AI gateway (scripts/ai_gateway.py),
 which reads adapters.ai_providers alone on every call, and the Status screen. From Connectors step C1a the
 Service scan (service_scan.py, scan_store.py, scripts/scan_service.py) reads adapters.service_scanner and the
-service_scan block. From step 8 the sensitivity block
+service_scan block. From Connectors step C3 the Service rules (service_rules.py) read the service_rules block, plus
+sensitivity.unclassified_as and service_scan.full_scan_every_hours. From step 8 the sensitivity block
 (sensitivity.*) is read as a whole by countersign_core/ai_policy.py, which joins it with the gateway's mechanics
 from ai_policy.yml into the one policy the gateway uses. Its safe floors (unclassified at least confidential, no
 ceiling above confidential, gemini always public-only, sample values for public columns only) are rules here,
@@ -485,6 +486,62 @@ def _days(key: str, value: Any, _: Project) -> list[str]:
     return [f"{key}: must be a whole number of at least 1, found {_kind(value)}"]
 
 
+# ---------------------------------------------------------------- Service rules (Connectors C3)
+
+LABEL_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+MAX_LABELS = 1000
+ROLE_LEVELS_FLOOR = ("confidential", "restricted")   # R-075 is about confidential models: these always need a role
+
+
+def _label_map(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of Power BI label ID to level ({{}} for none), found {_kind(value)}"]
+    if len(value) > MAX_LABELS:
+        return [f"{key}: lists {len(value)} labels; at most {MAX_LABELS}"]
+    problems, seen = [], set()
+    for label, level in value.items():
+        if not isinstance(label, str) or not LABEL_ID.fullmatch(label):
+            problems.append(f"{key}: a label ID must be a GUID such as 00000000-0000-4000-8000-000000000801 "
+                            "(one key not shown)")
+            continue
+        if label.lower() in seen:
+            problems.append(f"{key}: label {label} is listed twice")
+        seen.add(label.lower())
+        problems += _level_problems(f"{key}.{label}", level)
+    return problems
+
+
+def _levels_needing_role(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of levels, found {_kind(value)}"]
+    problems = []
+    for i, level in enumerate(value):
+        problems += _level_problems(f"{key}[{i}]", level)
+    if len(value) != len(set(map(str, value))):
+        problems.append(f"{key}: lists a level more than once")
+    missing = [lvl for lvl in ROLE_LEVELS_FLOOR if lvl not in value]
+    if missing:
+        problems.append(f"{key}: must include {' and '.join(ROLE_LEVELS_FLOOR)} (R-075: confidential models have a "
+                        f"role); missing {', '.join(missing)}. To stop the rule, set enabled: false")
+    return problems
+
+
+def _member_types(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list) or not value:
+        return [f"{key}: must be a non-empty list of member types such as [Group], found {_kind(value)}"]
+    problems = []
+    for i, kind in enumerate(value):
+        if not isinstance(kind, str) or not _WORD.fullmatch(kind):
+            problems.append(f"{key}[{i}]: must be a member type word such as Group, found {_kind(kind)}")
+        elif kind.lower() == "user":
+            problems.append(f"{key}: can't allow User: R-076 says members are groups, not individuals. To stop the "
+                            "rule, set enabled: false")
+    words = [str(k).lower() for k in value]
+    if len(words) != len(set(words)):
+        problems.append(f"{key}: lists a member type more than once")
+    return problems
+
+
 RECORDED = "recorded only"
 
 # Rules across one block's keys, run after each key's own rule: {block name: check(block name, value, project)}.
@@ -539,6 +596,19 @@ SHAPE: dict = {
                                       "last full scan is this old (720 hours: Microsoft's 30-day modifiedSince limit)"),
         "identity_patterns": Leaf(_identity_patterns, "built; added to the built-in identity patterns ("
                                   + ", ".join(IDENTITY_PATTERNS_BUILT_IN) + "), which are always on"),
+    },
+    "service_rules": {
+        "sensitivity_labels": Leaf(_label_map, "built; Power BI label ID -> level, for the Service rules (C3)"),
+        "rls": {
+            "has_role": {
+                "enabled": Leaf(_flag, "built; service.rls.has_role (R-075); off shows not checked"),
+                "levels_needing_role": Leaf(_levels_needing_role, "built; always includes confidential and restricted"),
+            },
+            "members_are_groups": {
+                "enabled": Leaf(_flag, "built; service.rls.members_are_groups (R-076); off shows not checked"),
+                "allowed_member_types": Leaf(_member_types, "built; never User"),
+            },
+        },
     },
     "toggles": {
         "separation_of_duties": _per_model_toggle("separation of duties"),

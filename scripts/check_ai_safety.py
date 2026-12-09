@@ -25,6 +25,7 @@ What is checked:
     connectors the Power BI Service scan: identities restricted and kept from AI, missing parts not checked,
                the real client limited to its allow-list, offline in CI, no secret in any output, limits kept,
                no unknown status taken as success, the adapter required, scans git-ignored, a made-up fixture
+    service rules  a Service rule never passes when it can't run or is switched off, and findings never reach the ledger
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -2834,6 +2835,143 @@ def _():
     assert not any("modifiedSince" in r.url for r in nodate.requests), "modifiedSince was sent without Microsoft's time"
     return ("modifiedSince came from the base's Microsoft time (5 hours behind this computer); saved Microsoft's time; "
             "with no Date: a full scan, no modifiedSince")
+
+
+# ---------------------------------------------------------------- service rules (Connectors C3)
+
+_RULES_T0 = dt.datetime(2026, 12, 14, 10, 0, 0, tzinfo=dt.timezone.utc)
+
+
+def _rules_fixture(**options) -> dict:
+    from countersign_core import service_scan as scan
+    chosen = {o: options.get(o, True) for o in scan.OPTIONS}
+    filters = {f: options.get(f, True) for f in scan.WORKSPACE_FILTERS}
+    saved = scan.run_scan(scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR, now=lambda: _RULES_T0), chosen, filters)
+    saved["run_id"] = "20261214T100000Z-fixture-abc123"
+    return saved
+
+
+def _all_would_pass(saved: dict) -> dict:
+    """The fixture changed so every R-075 and R-076 subject would pass: a role with one group member everywhere."""
+    import copy
+    out = copy.deepcopy(saved)
+    for w in out["result"]["workspaces"]:
+        for d in w.get("datasets", []):
+            d.update(tables=d.get("tables") or [], roles=[{"name": "R", "members": [{"memberId": "g", "memberType": "Group"}]}],
+                     isEffectiveIdentityRolesRequired=True)
+            d.pop("schemaRetrievalError", None)
+    out["parts"]["dataset_schema"] = {"status": "present"}
+    return out
+
+
+@check("service rules", "a Service rule never passes when its access is missing, the data is stale or old, or the roles "
+                        "can't be trusted")
+def _():
+    import copy
+    from countersign_core import service_rules as sr
+    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    soon = _RULES_T0 + dt.timedelta(hours=1)
+    good = _all_would_pass(_rules_fixture())
+    assert all(f.status == PASSED for f in sr.evaluate(good, "fixture", book, soon).findings), \
+        "test setup: the all-passing copy doesn't pass"
+
+    def variant(change) -> dict:
+        out = copy.deepcopy(good)
+        change(out)
+        return out
+
+    def every_model(key, value):
+        def change(s):
+            for w in s["result"]["workspaces"]:
+                for d in w.get("datasets", []):
+                    if value is None:
+                        d.pop(key, None)
+                    else:
+                        d[key] = value
+        return change
+
+    def stale(s):
+        s["complete"] = False
+        for f in s["freshness"].values():
+            f.update(stale=True, reason="throttled")
+
+    def no_users_list(s):
+        for w in s["result"]["workspaces"]:
+            w.pop("users", None)
+
+    schema, users = (sr.HAS_ROLE, sr.MEMBERS), (sr.MEMBERS,)
+    cases = {   # name: (scan, adapter, now, rules that must not pass anywhere)
+        "adapter none": (good, "none", soon, schema),
+        "no scan": (None, "fixture", soon, schema),
+        "incomplete scan": (variant(lambda s: s.update(complete=False, missing_workspaces=1)), "fixture", soon, schema),
+        "schema part missing": (variant(lambda s: s["parts"].update(dataset_schema={"status": "missing"})), "fixture",
+                                soon, schema),
+        "users part missing": (variant(lambda s: s["parts"].update(artifact_users={"status": "missing"})), "fixture",
+                               soon, users),
+        "schema retrieval error": (variant(every_model("schemaRetrievalError", "x")), "fixture", soon, schema),
+        "no tables": (variant(every_model("tables", None)), "fixture", soon, schema),
+        "schema may not be up to date": (variant(every_model("schemaMayNotBeUpToDate", True)), "fixture", soon, schema),
+        "no users list": (variant(no_users_list), "fixture", soon, users),
+        "stale workspaces": (variant(stale), "fixture", soon, schema),
+        "access older than full_scan_every_hours": (good, "fixture", _RULES_T0 + dt.timedelta(hours=24), users),
+    }
+    for flag in (True, None):
+        cases[f"roles not listed, RLS flag {flag}"] = (
+            variant(lambda s, flag=flag: (every_model("roles", None)(s), every_model(
+                "isEffectiveIdentityRolesRequired", flag)(s))), "fixture", soon, schema)
+    wrong = []
+    for name, (saved, adapter, now, must_not_pass) in cases.items():
+        report = sr.evaluate(saved, adapter, book, now)
+        if report.overall.status == PASSED:
+            wrong.append(f"{name}: the tenant passed")
+        wrong += [f"{name}: {f.rule_id} passed on {f.subject}" for f in report.findings
+                  if f.rule_id in must_not_pass and f.status == PASSED]
+    assert not wrong, "; ".join(wrong)
+    return f"{len(cases)} ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
+
+
+@check("service rules", "a Service rule switched off in the rulebook never passes")
+def _():
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    soon = _RULES_T0 + dt.timedelta(hours=1)
+    good = _all_would_pass(_rules_fixture())
+    checked = 0
+    for rule in sr.RULE_ORDER:
+        off = replace(book, enabled={**book.enabled, rule: False})
+        for saved in (good, _rules_fixture()):
+            found = [f for f in sr.evaluate(saved, "fixture", off, soon).findings if f.rule_id == rule]
+            assert found, f"{rule}: nothing was reported when switched off"
+            for f in found:
+                assert f.status == NOT_CHECKED and f.codes == ("switched_off",), f"{rule} on {f.subject}: {f.status}"
+                checked += 1
+    return f"{len(sr.RULE_ORDER)} rules switched off one at a time: {checked} results, all not checked"
+
+
+@check("service rules", "Service rule findings never reach the ledger")
+def _():
+    import shutil
+    from countersign_core import scan_store
+    from countersign_core import service_rules as sr
+    source = (SCRIPTS / "countersign_core" / "service_rules.py").read_text(encoding="utf-8")
+    imported = {n.module or "" for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)} | {
+        a.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Import) for a in n.names}
+    banned = {"ledger", "ledger_store", "signing", "snapshots", "ai_gateway", "draft_metric", "mcp_server"}
+    found = sorted(m for m in imported if m.split(".")[-1] in banned)
+    assert not found, f"service_rules.py imports {', '.join(found)}"
+    project = _scan_project("rules_ledger")
+    ledger = PROJECT_ROOT / "governance" / "signoffs.jsonl"
+    target = project.root / "governance" / "signoffs.jsonl"
+    shutil.copy2(ledger, target)
+    before = target.read_bytes()
+    scan_store.save(project, _rules_fixture())
+    report = sr.run(project, now=_RULES_T0 + dt.timedelta(hours=1))
+    assert report.findings, "test setup: the rules found nothing"
+    assert target.read_bytes() == before, "running the Service rules changed the ledger"
+    assert not (project.root / "governance" / "signed").exists(), "running the Service rules wrote a snapshot"
+    return (f"service_rules.py imports nothing that writes the ledger or reaches AI; {len(report.findings)} findings "
+            "left the ledger's bytes unchanged")
 
 
 @check("ci", "CI never reaches Power BI or Microsoft sign-in")
