@@ -1,8 +1,11 @@
 # Plan: check the fixture against the real tenant, then scan only changed workspaces (Connectors step C2)
 
 Status: **approved 2026-12-07 with changes** (answers at the end): the `prune()` fix moves into commit 1, and
-commit 3 waits for the owner's `--compare-fixture` output. Commit 1 (Part A) and commit 2 (the setting, `modifiedSince`,
-Microsoft's time, `tenant_key`, `scan_format` 2) built. Phase outline: `docs/plans/connectors.md`.
+commit 3 waits for the owner's `--compare-fixture` output. Commit 1 (Part A), commit 2 (the setting, `modifiedSince`,
+Microsoft's time, `tenant_key`, `scan_format` 2) and commit 3 (changed-only runs, the merge, stale workspaces, the
+lock; `countersign_core/scan_changed.py`) built. Added before committing, at the owner's request: a top-level part
+Countersign doesn't know is kept but restricted for every audience and never printed, with a safety check. Next: the owner's tests in section 16 (setup section 9d), then commit 4.
+Phase outline: `docs/plans/connectors.md`.
 Parent plans: `docs/plans/service_scan.md` (C1), `docs/plans/service_scan_client.md` (C1b),
 `docs/plans/first_live_scan.md`, `docs/plans/service_scan_identities.md` (C1c).
 
@@ -477,8 +480,8 @@ would come to you as a ledger change for approval first. Not built now.
 
 ## 16. Testing against the real tenant (steps you run)
 
-I never open, read, copy or print anything in `scans/service/` or `.env`. These steps go into
-`docs/setup/powerbi-trial-tenant.md` as a new section 9c, "Changed-only scans". Do them after commits 2 and 3,
+I never open, read, copy or print anything in `scans/service/` or `.env`. These steps went into
+`docs/setup/powerbi-trial-tenant.md` as section 9d, "Changed-only scans" (9c became the structure check). Do them after commits 2 and 3,
 before about Jan 3.
 
 1. In `governance/organization.yml` change `adapters.service_scanner: fixture` to `powerbi_admin_api`. Save without

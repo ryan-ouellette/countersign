@@ -2525,6 +2525,251 @@ def _():
     return f"{len(fixture)} fixture runs with keep_runs 1: the real tenant's newest complete and newest scans kept"
 
 
+# ---------------------------------------------------------------- connectors: changed-only scans (C2, commit 3)
+
+
+def _changing(name: str):
+    """A throwaway project whose fixture tenant a check can change between runs, and a scan at any moment on it."""
+    import datetime as dt
+    from countersign_core import service_scan as scan
+    project = _scan_project(name)
+    folder = project.root / scan.FIXTURE_DIR
+    t0 = dt.datetime(2026, 12, 14, 10, 0, 0, tzinfo=dt.timezone.utc)
+    on = {o: True for o in scan.OPTIONS}
+    filters = {f: True for f in scan.WORKSPACE_FILTERS}
+
+    def scanner(at, statuses=("NotStarted", scan.SUCCEEDED)):
+        return scan.FixtureScanner(folder, statuses=statuses, now=lambda: at)
+    return project, folder, t0, on, filters, scanner
+
+
+def _named(snapshot: dict, run_id: str) -> dict:
+    from countersign_core import scan_store
+    snapshot = json.loads(json.dumps(snapshot))
+    snapshot["run_id"] = run_id
+    scan_store._name_this_run(snapshot, run_id)
+    return snapshot
+
+
+@check("connectors", "a changed-only run never loses or alters a workspace it didn't rescan")
+def _():
+    import datetime as dt
+    from countersign_core import scan_changed as sc
+    from countersign_core import service_scan as scan
+    project, folder, t0, on, filters, scanner = _changing("changed_keeps_untouched")
+    base = _named(scan.run_scan(scanner(t0), on, filters), "R1")
+    fx = scanner(t0 + dt.timedelta(hours=2))
+    snap = sc.run_changed(fx, base, on, filters, full_every_hours=24)
+    rescanned = [i for name, args in fx.calls if name == "getInfo" for i in args[0]]
+    before = {w["id"]: w for w in base["result"]["workspaces"]}
+    after = {w["id"]: w for w in snap["result"]["workspaces"]}
+    assert set(after) == set(before), "a workspace was lost or added although the tenant's list didn't change"
+    untouched = [i for i in before if i not in rescanned]
+    assert untouched and all(after[i] == before[i] for i in untouched), "an untouched workspace was changed"
+    assert all(snap["freshness"][i]["scanned_in"] == "R1" for i in untouched), "an untouched workspace looks rescanned"
+    return (f"{len(rescanned)} of {len(before)} workspaces rescanned; the other {len(untouched)} kept exactly, "
+            "marked as scanned in the run before")
+
+
+@check("connectors", "a workspace whose rescan failed is never shown as fresh: stale, incomplete, no Service access")
+def _():
+    import datetime as dt
+    from countersign_core import scan_changed as sc
+    from countersign_core import service_scan as scan
+    project, folder, t0, on, filters, scanner = _changing("changed_stale")
+    base = _named(scan.run_scan(scanner(t0), on, filters), "R1")
+    snap = sc.run_changed(scanner(t0 + dt.timedelta(hours=2), statuses=(scan.FAILED,)), base, on, filters,
+                          full_every_hours=24)
+    stale = [i for i, f in snap["freshness"].items() if f.get("stale")]
+    assert stale and all(snap["freshness"][i]["scanned_in"] == "R1" and snap["freshness"][i].get("reason")
+                         for i in stale), "a failed rescan isn't marked stale with the run it came from and why"
+    assert snap["complete"] is False, "a snapshot with a stale workspace counts as complete"
+    assert snap["parts"]["workspaces"]["status"] == scan.PARTIAL, "the workspaces part is shown present"
+    assert scan.service_access(snap, "fixture").available == frozenset(), "a Service rule could read a stale snapshot"
+    assert sc.stale_lines(snap), "the summary and Status screen don't say it is stale"
+    nxt = sc.run_changed(scanner(t0 + dt.timedelta(hours=3)), _named(snap, "R2"), on, filters, full_every_hours=24)
+    assert nxt["complete"] and not any(f.get("stale") for f in nxt["freshness"].values()), \
+        "the next run didn't rescan the stale workspace"
+    return (f"{len(stale)} stale workspace kept from R1 with its reason; incomplete, no Service access, shown stale; "
+            "the next run rescanned it")
+
+
+@check("connectors", "people stay restricted in a merged snapshot, for every audience")
+def _():
+    import datetime as dt
+    from countersign_core import scan_changed as sc
+    from countersign_core import service_scan as scan
+    project, folder, t0, on, filters, scanner = _changing("changed_identities")
+    base = _named(scan.run_scan(scanner(t0), on, filters), "R1")
+    snap = sc.run_changed(scanner(t0 + dt.timedelta(hours=2)), base, on, filters, full_every_hours=24)
+    fresh = scan.run_scan(scanner(t0 + dt.timedelta(hours=2)), on, filters)
+    patterns = scan.identity_patterns()
+    for level in ("public", "internal", "confidential"):
+        merged = scan.pieces(snap["result"], level, patterns)
+        full = scan.pieces(fresh["result"], level, patterns)
+        restricted = sorted((p, t) for p, t, lvl in merged if lvl == scan.RESTRICTED)
+        assert restricted == sorted((p, t) for p, t, lvl in full if lvl == scan.RESTRICTED), \
+            f"{level}: the merged snapshot restricts different values from a full scan"
+        assert not [p for p, t, lvl in merged if lvl != scan.RESTRICTED and patterns.found_in(t)], \
+            f"{level}: a value with a person inside is not restricted"
+        assert all(lvl == scan.RESTRICTED for p, _, lvl in merged
+                   if set(p.split("/")) & (scan.PERSON_LISTS | scan.PERSON_KEYS)), f"{level}: a person field isn't restricted"
+    return (f"{len(restricted)} restricted values in the merged snapshot, the same as a full scan, "
+            "for public, internal and confidential")
+
+
+@check("connectors", "a top-level part Countersign doesn't know is kept but restricted for every audience, and never "
+                     "printed")
+def _():
+    import contextlib
+    import io
+    import scan_service
+    from countersign_core import scan_store
+    from countersign_core import service_scan as scan
+    project = _scan_project("unknown_part")
+    planted = ("zz-unknown-part-value-qx3", "Quillon Marsh", "Plain words a model could read")
+
+    class WithUnknownPart(scan.FixtureScanner):
+        def scan_result(self, scan_id):
+            result = super().scan_result(scan_id)
+            result["somethingNew"] = [{"id": planted[0], "owner": {"name": planted[1]}, "note": planted[2], "n": 3}]
+            result["anotherNewPart"] = planted[2]
+            return result
+    on = {o: True for o in scan.OPTIONS}
+    filters = {f: True for f in scan.WORKSPACE_FILTERS}
+    saved = scan.run_scan(WithUnknownPart(project.root / scan.FIXTURE_DIR), on, filters)
+    assert "somethingNew" in saved["result"] and "anotherNewPart" in saved["result"], "the unknown part was dropped"
+    scan_store.save(project, saved)
+    back = scan_store.load(project, saved["run_id"])
+    patterns = scan.identity_patterns()
+    for level in ("public", "internal", "confidential"):
+        unknown = [(p, lvl) for p, _, lvl in scan.pieces(back["result"], level, patterns)
+                   if p.split("/")[0] not in scan.KNOWN_PARTS]
+        assert len(unknown) == 4, f"{level}: not every value in the unknown parts was classified"
+        assert all(lvl == scan.RESTRICTED for _, lvl in unknown), f"{level}: a value in an unknown part isn't restricted"
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        lines = scan_service.summary(back, project)
+        lines += scan_service.identities_report(project, back["run_id"])
+        lines += scan_service.compare_report(project, back["run_id"])[0]
+    text = "\n".join(lines) + out.getvalue()
+    for value in planted:
+        assert value not in text, "a value from an unknown part was printed"
+    assert "somethingNew" not in text and "anotherNewPart" not in text, "an unknown part's name was printed"
+    return ("2 unknown parts kept through the scan and the store; their 4 text values restricted for public, internal "
+            "and confidential; the summary, --identities and --compare-fixture print none of them")
+
+
+@check("connectors", "a changed-only run never builds on the wrong scan: another tenant, adapter or format, other "
+                     "options, or too old, and each fallback is a full scan with its reason")
+def _():
+    import datetime as dt
+    from countersign_core import scan_changed as sc
+    from countersign_core import service_scan as scan
+    project, folder, t0, on, filters, scanner = _changing("changed_wrong_base")
+    base = _named(scan.run_scan(scanner(t0), on, filters), "R1")
+    key = base["tenant_key"]
+    wrong = {"another tenant": {**base, "tenant_key": "0" * 12}, "another adapter": {**base, "adapter": "powerbi_admin_api"},
+             "format 1": {**base, "scan_format": 1, "tenant_key": None},
+             "no Microsoft time": {**base, "server_started_at": None}}
+    for what, saved in wrong.items():
+        assert sc.find_base([saved], "fixture", key) is None, f"a scan of {what} was used as the base"
+    later = t0 + dt.timedelta(hours=2)
+    cases = {"no base": (None, on, later, 24), "other options": (base, {**on, "artifact_users": False}, later, 24),
+             "full scan due": (base, on, t0 + dt.timedelta(hours=24), 24),
+             "too old": (base, on, t0 + dt.timedelta(days=29, hours=23), 720)}
+    for what, (b, options, at, every) in cases.items():
+        fx = scanner(at)
+        snap = sc.run_changed(fx, b, options, filters, full_every_hours=every)
+        assert snap["kind"] == "full" and snap["kind_reason"], f"{what}: not a full scan with a reason"
+        assert not any(name == "modified" and len(args) > 2 for name, args in fx.calls), f"{what}: asked what changed"
+    return f"{len(wrong)} wrong bases refused; {len(cases)} fallbacks ran full with their reason"
+
+
+@check("connectors", "a workspace gone from the tenant leaves the merged snapshot, with the data sources only it used")
+def _():
+    import datetime as dt
+    from countersign_core import scan_changed as sc
+    from countersign_core import service_scan as scan
+    project, folder, t0, on, filters, scanner = _changing("changed_removals")
+    base = _named(scan.run_scan(scanner(t0), on, filters), "R1")
+    gone = "00000000-0000-4000-8000-000000000103"
+    modified = json.loads((folder / "modified.json").read_text(encoding="utf-8"))
+    (folder / "modified.json").write_text(json.dumps([w for w in modified if w["id"] != gone]), encoding="utf-8")
+    snap = sc.run_changed(scanner(t0 + dt.timedelta(hours=2)), base, on, filters, full_every_hours=24)
+    assert gone not in [w["id"] for w in snap["result"]["workspaces"]] and gone not in snap["freshness"], \
+        "a removed workspace stayed in the snapshot"
+
+    def used(workspaces) -> set:
+        return {u["datasourceInstanceId"] for w in workspaces for k in scan.ITEM_LISTS for i in w.get(k) or []
+                for u in i.get("datasourceUsages") or []}
+    only_it = used(w for w in base["result"]["workspaces"] if w["id"] == gone) - used(
+        w for w in base["result"]["workspaces"] if w["id"] != gone)
+    left = {d["datasourceId"] for d in snap["result"]["datasourceInstances"]}
+    assert only_it and not (only_it & left), "a data source only the removed workspace used was kept"
+    assert used(snap["result"]["workspaces"]) <= left, "a data source still in use was dropped"
+    assert snap["changes"]["dropped"] == 1 and snap["counts"]["workspaces"] == len(base["result"]["workspaces"]) - 1
+    return f"1 workspace dropped with the {len(only_it)} data sources only it used; {len(left)} still in use kept"
+
+
+@check("connectors", "a merged snapshot's counts and content fingerprint equal a full scan's of the same tenant")
+def _():
+    import datetime as dt
+    from countersign_core import scan_changed as sc
+    from countersign_core import service_scan as scan
+    project, folder, t0, on, filters, scanner = _changing("changed_fingerprint")
+    base = _named(scan.run_scan(scanner(t0), on, filters), "R1")
+    snap = sc.run_changed(scanner(t0 + dt.timedelta(hours=2)), base, on, filters, full_every_hours=24)
+    fresh = scan.run_scan(scanner(t0 + dt.timedelta(hours=2)), on, filters)
+    assert snap["kind"] == "changed", "the run wasn't changed-only"
+    assert snap["counts"] == fresh["counts"], "merged counts differ from a full scan's"
+    assert scan.content_fingerprint(snap) == scan.content_fingerprint(fresh), "the merged content differs"
+    again = sc.run_changed(scanner(t0 + dt.timedelta(hours=3)), _named(snap, "R2"), on, filters, full_every_hours=24)
+    assert scan.content_fingerprint(again) == scan.content_fingerprint(fresh), "a second merge moved the fingerprint"
+    return f"counts and fingerprint {scan.content_fingerprint(snap)} match a full scan, twice in a row"
+
+
+@check("connectors", "a live changed-only run takes its time from Microsoft's sign-in Date, never this computer's clock")
+def _():
+    import contextlib
+    import datetime as dt
+    import io
+    import os
+    from unittest import mock
+    import scan_service
+    from countersign_core import scan_store
+    from countersign_core import service_scan as scan
+    from countersign_core.project import ROOT_VARIABLE
+    fp = _fake_powerbi()
+    project = _scan_project("changed_microsoft_time")
+    settings_edit.set_value(project.root / "governance" / "organization.yml", "adapters.service_scanner",
+                            "powerbi_admin_api")
+    local = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    first, second = local - dt.timedelta(hours=5), local - dt.timedelta(hours=3)   # Microsoft's clock, behind ours
+
+    def run(*args, transport):
+        with fp.network_blocked(), \
+                mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err := io.StringIO()):
+            code = scan_service.main(list(args), transport=transport, env=fp.FAKE_ENV, clock=scan.SimulatedClock())
+        assert code == 0, err.getvalue()
+    run("--live", transport=fp.FakeTransport(server_time=first))
+    fake = fp.FakeTransport(server_time=second)
+    run("--changed", "--live", transport=fake)
+    asked = [r.url for r in fake.requests if fp.FakeTransport.identify(r) == "modified"]
+    since = (first - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+    assert fake.names()[0] == "token" and any(f"modifiedSince={since}" in u for u in asked), \
+        "modifiedSince wasn't the base's Microsoft start time less 30 minutes"
+    saved = [scan_store.load(project, r) for r in scan_store.runs(project)]
+    changed = [s for s in saved if s["kind"] == "changed"]
+    assert changed and changed[0]["server_started_at"] == scan.iso(second), "the run didn't save Microsoft's time"
+    nodate = fp.FakeTransport(server_time=second + dt.timedelta(hours=1), date_header=False)
+    run("--changed", "--live", transport=nodate)
+    assert not any("modifiedSince" in r.url for r in nodate.requests), "modifiedSince was sent without Microsoft's time"
+    return ("modifiedSince came from the base's Microsoft time (5 hours behind this computer); saved Microsoft's time; "
+            "with no Date: a full scan, no modifiedSince")
+
+
 @check("ci", "CI never reaches Power BI or Microsoft sign-in")
 def _():
     _, workflow = _workflow()

@@ -97,6 +97,11 @@ def _service_scan(status) -> None:
         return
     (st.write if section.complete or section.run_id is None else st.warning)(section.headline)
     if section.run_id:
+        st.caption(section.kind_line)
+        if section.changes_line:
+            st.caption(section.changes_line)
+        for line in section.stale_lines:
+            st.warning(line)
         st.write(f"Scanned {section.counts_line}")
         st.caption(f"People found: {section.people}, classified restricted and never sent to AI")
         st.caption(section.text_identities_line)

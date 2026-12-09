@@ -42,6 +42,7 @@ from .settings import IDENTITY_PATTERNS_BUILT_IN, load_setting
 ADAPTERS = ("none", "fixture", "powerbi_admin_api")
 FIXTURE_DIR = Path("fixtures") / "powerbi_service" / "contoso"
 
+THIS_RUN = "(this run)"                  # stands for the run's own ID until scan_store.save() gives it one (C2)
 SCAN_FORMAT = 2                          # 2 from Connectors C2: kind, tenant_key, server_started_at. Format 1 scans
                                          # (before C2) are read as full scans with no tenant_key (scan_kind, tenant_of)
 FIXTURE_TENANT = "contoso.example"       # what the fixture's tenant_key is made from
@@ -88,6 +89,9 @@ RESTRICTED = "restricted"
 LINEAGE_KEYS = ("upstreamDataflows", "upstreamDatasets", "upstreamDatamarts", "datasourceUsages",
                 "misconfiguredDatasourceUsages")
 ITEM_LISTS = ("datasets", "reports", "dashboards", "dataflows", "datamarts")
+# The top-level parts of a scan result Countersign knows (C2). Anything else Microsoft returns is kept in the saved scan
+# but restricted as a whole, for every audience: what it holds hasn't been looked at, so it may hold people.
+KNOWN_PARTS = ("workspaces", "datasourceInstances", "misconfiguredDatasourceInstances")
 
 
 class ScanError(Exception):
@@ -155,6 +159,10 @@ class FixtureScanner:
 
     def tenant_key(self) -> str:
         return tenant_key_of(FIXTURE_TENANT)
+
+    def server_now(self) -> dt.datetime:
+        """The fixture's "Microsoft's time" (C2)."""
+        return self.now()
 
     def modified_workspaces(self, exclude_personal: bool, exclude_inactive: bool,
                             since: dt.datetime | None = None) -> list[str]:
@@ -309,14 +317,26 @@ def _merge(into: dict, result: dict) -> None:
         have = into.setdefault(key, [])
         seen = {d.get("datasourceId") for d in have}
         have.extend(d for d in result[key] if d.get("datasourceId") not in seen)
+    # A top-level part Countersign doesn't know yet is kept, never dropped, so a changed-only run can see it can't
+    # merge it (scan_changed.merge: the snapshot is incomplete and the next run is full). Lists of each batch add up.
+    for key, value in result.items():
+        if key in ("workspaces", "datasourceInstances", "misconfiguredDatasourceInstances"):
+            continue
+        if isinstance(value, list) and isinstance(into.get(key), list):
+            into[key].extend(value)
+        elif key not in into:
+            into[key] = copy.deepcopy(value)
 
 
 def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clock: Clock | None = None,
              deadline_seconds: float = DEADLINE_SECONDS, poll_seconds: float = POLL_SECONDS,
              in_flight: int = MAX_IN_FLIGHT, unclassified_as: str = "confidential",
              started: dt.datetime | None = None, notify: Callable[[str], None] | None = None,
-             identity_pattern_names: Iterable[str] = tuple(IDENTITY_PATTERNS_BUILT_IN)) -> dict:
-    """One full scan: every workspace (after the filters), in batches of up to 100.
+             identity_pattern_names: Iterable[str] = tuple(IDENTITY_PATTERNS_BUILT_IN),
+             ids: list[str] | None = None, first_batch: int = 1) -> dict:
+    """One full scan: every workspace (after the filters), in batches of up to 100. With `ids`, only those workspaces
+    and no list call (a changed-only run, countersign_core/scan_changed.py, scans what changed this way and merges it);
+    `first_batch` numbers its batches after earlier ones.
 
     One thread keeps up to `in_flight` batches scanning (Microsoft: 16 at most; wait for a scan to finish before
     starting another), polls each every `poll_seconds`, and reads each result the moment its status is Succeeded
@@ -328,14 +348,19 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
     say = notify or (lambda _message: None)
     started = started or utc_now()
     in_flight = max(1, min(int(in_flight), MAX_IN_FLIGHT))
-    ids = scanner.modified_workspaces(filters["exclude_personal_workspaces"], filters["exclude_inactive_workspaces"])
+    listed = ids is None
+    if listed:
+        ids = scanner.modified_workspaces(filters["exclude_personal_workspaces"], filters["exclude_inactive_workspaces"])
+    ids = list(dict.fromkeys(ids))
     groups = batches(ids)
-    records: list[dict] = [{"batch": i + 1, "workspaces": len(g), "status": "failed"} for i, g in enumerate(groups)]
+    records: list[dict] = [{"batch": i + first_batch, "workspaces": len(g), "status": "failed"}
+                           for i, g in enumerate(groups)]
     results: dict[int, dict] = {}
     pending = list(range(len(groups)))
     running: dict[int, list] = {}            # batch index -> [scan_id, started (clock), next poll (clock)]
     if groups:
-        say(f"Listed {len(ids)} workspaces. {len(groups)} batch{'' if len(groups) == 1 else 'es'}, "
+        say(f"{'Listed' if listed else 'Scanning'} {len(ids)} workspaces. {len(groups)} "
+            f"batch{'' if len(groups) == 1 else 'es'}, "
             f"up to {in_flight} at a time.")
 
     def fail(i: int, reason: str, kind: str, tries: int = 1) -> None:
@@ -343,7 +368,7 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
         if tries > 1:
             records[i]["tries"] = tries
         running.pop(i, None)
-        say(f"Batch {i + 1} of {len(groups)} failed: {reason}")
+        say(f"Batch {i + first_batch} failed: {reason}")
 
     while pending or running:
         while pending and len(running) < in_flight:
@@ -391,6 +416,8 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
     record_responses = getattr(scanner, "responses_seen", None)     # the real client only (Connectors C2)
     extra = {"responses_seen": record_responses()} if record_responses else {}
     key_of = getattr(scanner, "tenant_key", None)
+    server_started = getattr(scanner, "server_started_at", None)
+    scanned_at = server_started or iso(started)
     return {
         "scan_format": SCAN_FORMAT,
         "adapter": scanner.name,
@@ -399,8 +426,16 @@ def run_scan(scanner, options: dict[str, bool], filters: dict[str, bool], *, clo
         "kind_reason": None,
         "tenant_key": key_of() if key_of else None,
         "started_at": iso(started),
-        "server_started_at": getattr(scanner, "server_started_at", None),   # Microsoft's time; None if unknown
+        "server_started_at": server_started,             # Microsoft's time; None if unknown
         "finished_at": iso(utc_now()),
+        "built_from": None,                              # changed-only runs: the snapshot they were merged into
+        "full_scan_run": THIS_RUN,                       # the last full scan in the chain, and when it started
+        "full_scan_started_at": scanned_at,
+        "modified_since": None,
+        "changes": None,
+        # Per workspace: which run last scanned it, when, and whether that copy is stale (C2). Rules read this.
+        "freshness": {w.get("id"): {"scanned_in": THIS_RUN, "scanned_at": scanned_at, "stale": False}
+                      for w in merged["workspaces"]},
         "options": {**{k: bool(options[k]) for k in OPTIONS}, **{k: bool(filters[k]) for k in WORKSPACE_FILTERS}},
         "complete": complete,
         "missing_workspaces": sum(r["workspaces"] for r in records if r["status"] != SUCCEEDED),
@@ -643,7 +678,8 @@ PERSONAL_WORKSPACE = "PersonalGroup"     # a person's own "My workspace": its na
 def pieces(result: dict, unclassified_as: str, patterns: IdentityPatterns) -> list[tuple[str, str, str]]:
     """(path, text, level) for every text value in a scan result: what a later step would have to hand the
     gateway, each with the level it must carry. Restricted by where a value sits (people, RLS filters, a personal
-    workspace's name) or by what it contains (an identity pattern matches anywhere in it: the whole value)."""
+    workspace's name, anything under a top-level part not in KNOWN_PARTS) or by what it contains (an identity pattern
+    matches anywhere in it: the whole value)."""
     return [(path, text, level) for path, text, level, _ in _classified(result, unclassified_as, patterns)]
 
 
@@ -653,6 +689,16 @@ def _classified(result: dict, unclassified_as: str, patterns: IdentityPatterns):
     out: list[tuple[str, str, str, tuple[str, ...]]] = []
 
     def walk(node: Any, path: tuple[str, ...]) -> None:
+        if path and path[0] not in KNOWN_PARTS:           # an unknown top-level part: restricted whatever it holds
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    walk(value, path + (str(key),))
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item, path)
+            elif isinstance(node, str):
+                out.append(("/".join(path), node, RESTRICTED, ()))
+            return
         if isinstance(node, dict):
             personal = node.get("type") == PERSONAL_WORKSPACE
             for key, value in node.items():

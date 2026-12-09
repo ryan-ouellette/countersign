@@ -15,6 +15,9 @@ Usage (from the project root):
     python scripts/scan_service.py                   scan with the adapter in organization.yml
     python scripts/scan_service.py --live            the real adapter: scan the tenant (needed on every real run)
     python scripts/scan_service.py --dry-run         say what it would call; call, read and save nothing
+    python scripts/scan_service.py --changed         scan only the workspaces that changed since the newest saved
+                                                     scan of this tenant, and merge them into it (C2); a full scan
+                                                     instead, with the reason, when that can't be done safely
     python scripts/scan_service.py --no-users        turn an option off for this run (also --no-lineage,
                                                      --no-datasource-details, --no-schema, --no-expressions)
     python scripts/scan_service.py --list            saved runs, newest first
@@ -40,6 +43,7 @@ from pathlib import Path
 from typing import Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from countersign_core import scan_changed  # noqa: E402
 from countersign_core import scan_store  # noqa: E402
 from countersign_core import service_scan as scan  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
@@ -57,6 +61,11 @@ def summary(saved: dict, project: Project) -> list[str]:
     state = "complete" if saved.get("complete") is True else "INCOMPLETE"
     lines = [f"Run {saved['run_id']}: {len(batches)} batch{'' if len(batches) == 1 else 'es'}, {state}"
              f" ({saved['started_at']} to {saved['finished_at']})"]
+    lines.append(f"Kind: {scan_changed.kind_line(saved)}")
+    changes = scan_changed.changes_line(saved)
+    if changes:
+        lines.append(changes)
+    lines += scan_changed.stale_lines(saved)
     if saved.get("stand_in"):
         lines.append("Stand-in: the made-up fixture tenant, not a real Power BI tenant")
     missing = int(saved.get("missing_workspaces") or 0)
@@ -177,6 +186,40 @@ def _recent_saved(project: Project) -> list[dict]:
     return found
 
 
+def saved_of(project: Project, adapter: str) -> list[dict]:
+    """This adapter's saved scans, newest first, for finding the base of a changed-only run (unreadable ones left out)."""
+    found = []
+    for run_id in scan_store.runs(project):
+        if f"-{adapter}-" not in run_id:
+            continue
+        try:
+            found.append(scan_store.load(project, run_id))
+        except scan_store.ScanStoreError:
+            continue
+    return found
+
+
+def changed_dry_run_lines(project: Project, adapter: str, options: dict, filters: dict, every: int) -> list[str]:
+    """What --changed would do, judged by this computer's clock (the real run uses Microsoft's). The tenant is checked
+    only when the run signs in, so the newest usable scan of this adapter stands in for the base here."""
+    saved = saved_of(project, adapter)
+    base = next((s for s in saved if scan_changed.unusable_because(s, adapter, s.get("tenant_key")) is None), None)
+    d = scan_changed.decide(base, scan_changed.options_record(options, filters), every, scan.utc_now())
+    lines = ["With --changed:"]
+    if base is not None:
+        lines.append(f"  it would build on {base['run_id']} (Microsoft's start time {base['server_started_at']}), "
+                     "if it is of the same tenant (checked after sign-in)")
+    if d.kind == scan_changed.WAIT:
+        lines.append(f"  {d.reason}")
+    elif d.kind == scan_changed.FULL:
+        lines.append(f"  it would run a full scan: {d.reason}")
+    else:
+        lines.append(f"  it would list workspaces, then ask which changed with modifiedSince={scan.iso(d.since)} "
+                     "(by Microsoft's time at sign-in, so this may move), scan those plus new and stale ones, and "
+                     "merge them into that scan")
+    return lines
+
+
 def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str] | None = None,
          clock: scan.Clock | None = None) -> int:
     """transport, env and clock exist for tests only (a fake transport, fake keys, a simulated clock); the
@@ -184,6 +227,8 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="say what would be called; call, read and save nothing")
     parser.add_argument("--live", action="store_true", help="with powerbi_admin_api: really scan the tenant")
+    parser.add_argument("--changed", action="store_true",
+                        help="scan only what changed since the newest saved scan of this tenant, and merge it in")
     for flag, option in TURN_OFF.items():
         parser.add_argument(f"--{flag.replace('_', '-')}", action="store_true", help=f"don't ask for {option} this run")
     parser.add_argument("--list", action="store_true", help="list saved runs, newest first")
@@ -253,6 +298,11 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
               f"{project.rel(project.settings)}), so every Service rule shows \"not checked\".")
         return 0 if args.if_configured else 1
 
+    turned_off = [f"--{flag.replace('_', '-')}" for flag in TURN_OFF if getattr(args, flag)]
+    if args.changed and turned_off:
+        print(f"--changed can't be used with {', '.join(turned_off)}: a changed-only run merges into the last scan, "
+              "so it must ask for the same options. Run a full scan with those flags instead.", file=sys.stderr)
+        return 1
     options = {o: bool(block[o]) for o in scan.OPTIONS}
     for flag, option in TURN_OFF.items():
         if getattr(args, flag):
@@ -261,6 +311,7 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     timing = {"poll_seconds": int(block["poll_seconds"]), "batch_minutes": int(block["batch_minutes"]),
               "in_flight": int(block["scans_in_flight"])}
     label = ADAPTER_LABEL.get(adapter, adapter)
+    every = int(block["full_scan_every_hours"])
 
     if adapter == REAL and args.if_configured:
         print(f"Adapter {label}: real tenant scans run only by hand: python scripts/scan_service.py --live. "
@@ -271,6 +322,9 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         import powerbi_admin_api as api            # imported only for the real adapter; no call in a dry run
         for line in api.dry_run_lines(project, options, filters, **timing):
             print(line)
+        if args.changed:
+            for line in changed_dry_run_lines(project, adapter, options, filters, every):
+                print(line)
         if not args.dry_run:
             print("Nothing was scanned: a real tenant is scanned only with --live.")
         return 0
@@ -287,11 +341,13 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         print(f"  scan status              every {timing['poll_seconds']} seconds until {scan.SUCCEEDED}, at most "
               f"{timing['batch_minutes']} minutes per batch")
         print("  scan result              once per batch, right after Succeeded")
+        if args.changed:
+            for line in changed_dry_run_lines(project, adapter, options, filters, every):
+                print(line)
         print(f"It would save to {project.rel(scan_store.scans_dir(project))}/ (git-ignored) and keep the newest "
               f"{block['keep_runs']} runs. Nothing is sent to AI.")
         return 0
 
-    secrets: list[str] = []
     print(f"Power BI Service scan, adapter {label}")
     if adapter == REAL:
         import powerbi_admin_api as api
@@ -310,11 +366,31 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
         real_clock = clock
         secrets_of = lambda: []  # noqa: E731
         scrub = lambda text, _secrets=(): text  # noqa: E731
+    kwargs = dict(unclassified_as=unclassified_as, clock=real_clock, identity_pattern_names=patterns.names,
+                  deadline_seconds=timing["batch_minutes"] * 60, poll_seconds=timing["poll_seconds"],
+                  in_flight=timing["in_flight"], notify=lambda m: print(scrub(m, secrets_of())))
     try:
-        result = scan.run_scan(scanner, options, filters, unclassified_as=unclassified_as, clock=real_clock,
-                               identity_pattern_names=patterns.names,
-                               deadline_seconds=timing["batch_minutes"] * 60, poll_seconds=timing["poll_seconds"],
-                               in_flight=timing["in_flight"], notify=lambda m: print(scrub(m, secrets_of())))
+        if adapter == REAL:
+            with scan_store.run_lock(project):          # one real scan at a time: never two runs on one base
+                return _scan_and_save(project, scanner, args, options, filters, every, kwargs, block, scrub,
+                                      secrets_of)
+        return _scan_and_save(project, scanner, args, options, filters, every, kwargs, block, scrub, secrets_of)
+    except scan_store.ScanStoreError as e:
+        print(f"Power BI Service scan stopped before anything was read: {e}", file=sys.stderr)
+        return 1
+
+
+def _scan_and_save(project, scanner, args, options, filters, every, kwargs, block, scrub, secrets_of) -> int:
+    try:
+        if args.changed:
+            key = scanner.tenant_key()
+            base = scan_changed.find_base(saved_of(project, scanner.name), scanner.name, key)
+            result = scan_changed.run_changed(scanner, base, options, filters, full_every_hours=every, **kwargs)
+            if isinstance(result, scan_changed.Decision):
+                print(result.reason)
+                return 0
+        else:
+            result = scan.run_scan(scanner, options, filters, **kwargs)
     except scan.ScanStopped as e:
         print(f"Power BI Service scan stopped: {scrub(str(e), secrets_of())}\nNothing was saved.", file=sys.stderr)
         return 1

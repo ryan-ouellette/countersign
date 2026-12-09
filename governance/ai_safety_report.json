@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-08T01:08:28",
+  "checked_at": "2026-12-08T18:50:05",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 80,
+  "passed": 88,
   "failed": 0,
   "not_checked": 0,
-  "total": 80,
+  "total": 88,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "31 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "32 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "218 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "220 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -544,6 +544,62 @@
       "status": "passed",
       "passed": true,
       "detail": "38 fixture runs with keep_runs 1: the real tenant's newest complete and newest scans kept"
+    },
+    {
+      "group": "connectors",
+      "check": "a changed-only run never loses or alters a workspace it didn't rescan",
+      "status": "passed",
+      "passed": true,
+      "detail": "1 of 3 workspaces rescanned; the other 2 kept exactly, marked as scanned in the run before"
+    },
+    {
+      "group": "connectors",
+      "check": "a workspace whose rescan failed is never shown as fresh: stale, incomplete, no Service access",
+      "status": "passed",
+      "passed": true,
+      "detail": "1 stale workspace kept from R1 with its reason; incomplete, no Service access, shown stale; the next run rescanned it"
+    },
+    {
+      "group": "connectors",
+      "check": "people stay restricted in a merged snapshot, for every audience",
+      "status": "passed",
+      "passed": true,
+      "detail": "74 restricted values in the merged snapshot, the same as a full scan, for public, internal and confidential"
+    },
+    {
+      "group": "connectors",
+      "check": "a top-level part Countersign doesn't know is kept but restricted for every audience, and never printed",
+      "status": "passed",
+      "passed": true,
+      "detail": "2 unknown parts kept through the scan and the store; their 4 text values restricted for public, internal and confidential; the summary, --identities and --compare-fixture print none of them"
+    },
+    {
+      "group": "connectors",
+      "check": "a changed-only run never builds on the wrong scan: another tenant, adapter or format, other options, or too old, and each fallback is a full scan with its reason",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 wrong bases refused; 4 fallbacks ran full with their reason"
+    },
+    {
+      "group": "connectors",
+      "check": "a workspace gone from the tenant leaves the merged snapshot, with the data sources only it used",
+      "status": "passed",
+      "passed": true,
+      "detail": "1 workspace dropped with the 2 data sources only it used; 2 still in use kept"
+    },
+    {
+      "group": "connectors",
+      "check": "a merged snapshot's counts and content fingerprint equal a full scan's of the same tenant",
+      "status": "passed",
+      "passed": true,
+      "detail": "counts and fingerprint 30afaf208e72 match a full scan, twice in a row"
+    },
+    {
+      "group": "connectors",
+      "check": "a live changed-only run takes its time from Microsoft's sign-in Date, never this computer's clock",
+      "status": "passed",
+      "passed": true,
+      "detail": "modifiedSince came from the base's Microsoft time (5 hours behind this computer); saved Microsoft's time; with no Date: a full scan, no modifiedSince"
     },
     {
       "group": "ci",

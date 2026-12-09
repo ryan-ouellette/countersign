@@ -137,7 +137,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/check_commit_identity.py` + `scripts/countersign_core/commit_identity.py` + `.githooks/pre-push` | Commit identity guard: `--history [--rev SHA]` checks every commit and annotated tag against its parent's `signers.yml`; `--configure [--signer ID]` (run by `setup.ps1`) sets the repo-level identity, `user.useConfigOnly` and `core.hooksPath` |
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `scripts/countersign_core/quiet_write.py` | Writes `report.json`, `ai_safety_report.json` and `ai_exposure_report.md` only when their content changes (timestamps left out of the comparison), as LF bytes, so a second pipeline run leaves git clean. A safety check proves it |
-| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a, C1b): the scanner interface and the fixture scanner, batches of 100, up to `scans_in_flight` at once, polling every `poll_seconds` (only `Succeeded` is done; an exact `Failed` fails the batch at once), the parts record (present, partial or missing, with why), counts, classification of identities (by where a value sits, and from C1c by what it contains: the identity patterns), `scan_service.py --identities`, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`; pruning keeps each adapter's and tenant's newest complete and newest scan, C2) |
+| `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a, C1b): the scanner interface and the fixture scanner, batches of 100, up to `scans_in_flight` at once, polling every `poll_seconds` (only `Succeeded` is done; an exact `Failed` fails the batch at once), the parts record (present, partial or missing, with why), counts, classification of identities (by where a value sits, and from C1c by what it contains: the identity patterns), `scan_service.py --identities`, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`; pruning keeps each adapter's and tenant's newest complete and newest scan, C2; one real scan at a time, `run_lock`) |
+| `scripts/countersign_core/scan_changed.py` | Changed-only scans (C2, `scan_service.py --changed`): the base (newest usable scan of the adapter and tenant), the decision (changed, full with its reason, or "nothing to do yet"), the merge (whole workspaces replaced, removals, data sources by who uses them, moved items), stale workspaces and the kind, changes and stale lines for the summary and Status screen |
 | `scripts/countersign_core/scan_shape.py` + `fixtures/powerbi_service/field_names.json` | The structure check (C2, Part A): a saved scan's shape against the fixture (`scan_service.py --compare-fixture`) and the shape of each answer a live run records (`responses_seen`). Field paths, types and counts only; a key or header name not in `field_names.json` shows as unlisted, so nothing from a tenant is printed |
 | `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run, and from C2 a record of each answer's shape (never a value). Tested only through `tests/fake_powerbi.py` with the network blocked |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
@@ -171,8 +172,16 @@ real one. **Commit 2 is built:** `service_scan.full_scan_every_hours` (1 to 720,
 modified call only (Microsoft's format, 30 minutes to 30 days before Microsoft's time, which comes from the sign-in
 answer's `Date`), `tenant_key` (a hash of the tenant ID), `scan_format` 2 (`kind`, `server_started_at`), the
 fixture's `changes.json`, and two documented dataset fields added to the vocabulary. The owner's comparison of the
-Dec 8 scan is recorded in the plan. Next: commit 3 (changed-only runs and the merge), then the fixture correction
-(commit 4, its own short plan). No rules run on the scan yet (C3).
+Dec 8 scan is recorded in the plan. **Commit 3 is built:** `scan_service.py --changed` (`countersign_core/scan_changed.py`)
+lists today's workspaces, asks which changed since the newest saved scan of the same adapter and tenant started (less
+30 minutes, by Microsoft's time), rescans those plus new and stale ones, and merges them into that scan, so every saved
+scan stays a complete snapshot (`kind`, `built_from`, `changes`, per-workspace `freshness`). Removed workspaces leave
+with the data sources only they used; a moved item gets one more round; a failed rescan keeps the old copy marked stale
+and the snapshot incomplete. Any doubt (no base, other options, due, too old, no Microsoft time, an unknown top-level
+part) is a full scan with its reason. An unknown top-level part is kept in the saved scan but restricted as a whole,
+for every audience, and never printed (`service_scan.KNOWN_PARTS`). One real scan at a time (`scans/service/.lock`). Next: the owner's changed-only
+tests on the trial tenant (setup section 9d), then the fixture correction (commit 4, its own short plan). No rules run
+on the scan yet (C3).
 
 ## Earlier: step 2, the review app
 

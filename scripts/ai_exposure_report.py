@@ -64,6 +64,7 @@ def service_scan_section(entries: list[dict]) -> list[str]:
     latest = scan_store.latest(project) if adapter != "none" else None
     if latest:
         state = "complete" if latest.get("complete") is True else "incomplete"
+        state += ", changed-only" if latest.get("kind") == "changed" else ", full scan"
         kind = ", a stand-in (the made-up fixture tenant)" if latest.get("stand_in") else ""
         # The content fingerprint, not the run ID: two scans of an unchanged tenant leave this report unchanged.
         # Run IDs stay in the scan store (python scripts/scan_service.py --list).

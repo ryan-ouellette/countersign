@@ -167,6 +167,62 @@ Paste the output into a Countersign session; the fixture is then corrected with 
 line shows `(unlisted key)`, you can look the field up in your own scan file and say its name: it is Microsoft's field
 name, not tenant data. Don't paste anything from the scan file itself.
 
+## 9d. Changed-only scans
+
+`--changed` scans only the workspaces that changed since the newest saved scan of this tenant, and merges them into
+it, so every saved scan is still a complete picture (Connectors C2). It uses Microsoft's time (the sign-in answer's
+`Date`), asks from that scan's start less 30 minutes, and lists every workspace each time so removed ones leave. When a
+changed-only run can't be done safely (no earlier scan of this tenant, other options, a full scan due after
+`service_scan.full_scan_every_hours`, an earlier scan close to 30 days old, no `Date` from Microsoft) it runs a full
+scan and says why. Within 30 minutes of the last scan it says "Nothing to do yet" and calls nothing. `--no-*` flags
+can't be combined with it. Only one real scan runs at a time (`scans/service/.lock`).
+
+Do these before about Jan 3 (the trial ends about Jan 5, the secret about Jan 7):
+
+1. In `governance/organization.yml` change `adapters.service_scanner: fixture` to `powerbi_admin_api`. Save without
+   formatting.
+2. Turn offline mode off for this window:
+
+   ```powershell
+   Remove-Item Env:COUNTERSIGN_OFFLINE -ErrorAction SilentlyContinue
+   ```
+
+3. **A new full scan.** A scan from before C2 records no tenant, so it can't be built on:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --live
+   ```
+
+   Expect: complete, 2 workspaces, `Kind: Full scan`.
+4. **Test 1, no change.** Wait at least 30 minutes and change nothing. First check what it would do, then run it:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --changed --dry-run
+   ```
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --changed --live
+   ```
+
+   Expect: `Kind: Changed-only`, "2 workspaces listed, 0 changed, 0 new, 0 rescanned, 0 dropped", complete, calls
+   sign-in 1 and modified 2, nothing else.
+5. **Test 2, one change.** In one shared workspace rename a report (or re-import the sample `.pbix`). Wait at least 30
+   minutes, then run `--changed --live` again. Expect: "1 changed", "1 rescanned", complete, getInfo 1. A description
+   edit may not count as a change; if it says 0 changed after one, repeat with a rename.
+6. **Test 3, an access change.** Create an **empty test security group** in the trial tenant (never the scanner's own
+   group, never a person) and give it Viewer access to one shared workspace. Wait 30 minutes, run `--changed --live`,
+   and note whether it says 0 or 1 changed. Then remove the group's access and delete the group.
+7. Run the structure check (section 9c) and paste its output into a Countersign session:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --compare-fixture
+   ```
+
+8. Change the adapter back to `fixture`, save without formatting, and check `git status` shows `organization.yml`
+   unmodified. Never commit the switch.
+
+Paste only the summary lines (kind, changes, counts, calls). They hold no names, IDs or values from the tenant.
+
 ## 10. When the trial ends
 
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter

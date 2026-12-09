@@ -61,6 +61,7 @@ def _without_title(markdown: str) -> str:
 
 from . import ledger
 from . import rules
+from . import scan_changed
 from . import scan_store
 from . import service_scan as scan
 from .dbt_state import dbt_access, stale_files
@@ -159,6 +160,9 @@ class ServiceScanSection:
     text_identities_line: str = ""      # values with a person inside their text (C1c), worked out with today's patterns
     parts: list[str] = field(default_factory=list)   # "Missing parts: ..." and "Partial parts: ..."
     missing_workspaces: int = 0           # workspaces an incomplete scan didn't cover
+    kind_line: str = ""                   # full or changed-only, and what it was built from (C2)
+    changes_line: str | None = None       # a changed-only run's counts: listed, changed, new, rescanned, dropped, kept
+    stale_lines: list[str] = field(default_factory=list)   # workspaces kept from an older run because a rescan failed
 
     @property
     def headline(self) -> str:
@@ -287,6 +291,9 @@ def _service_scan(project: Project) -> ServiceScanSection:
                                         + (e.problems[0] if e.problems else str(e)) + ")")
     section.parts = scan.parts_lines(saved.get("parts") or {})
     section.missing_workspaces = int(saved.get("missing_workspaces") or 0)
+    section.kind_line = scan_changed.kind_line(saved)
+    section.changes_line = scan_changed.changes_line(saved)
+    section.stale_lines = scan_changed.stale_lines(saved)
     return section
 
 

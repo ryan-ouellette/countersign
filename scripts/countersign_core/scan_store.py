@@ -12,6 +12,8 @@ doesn't ignore. A file is written whole (temporary file, then rename), so a cras
     latest(project)                the newest saved scan, or None
     prune(project, keep)           deletes all but the newest `keep` runs, never the newest complete run or the
                                    newest run of each adapter and tenant, and never a file whose name isn't a run ID
+    run_lock(project)              one real scan at a time (scans/service/.lock); a lock older than 2 hours is
+                                   left over from a crash and is taken over (C2)
 
 Counts shown anywhere come from a saved file's "counts", which service_scan.count() computed. Nothing here
 reaches the network or the AI side.
@@ -19,12 +21,14 @@ reaches the network or the AI side.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
 import re
 import secrets as _random
 import subprocess
+import time
 from pathlib import Path
 from typing import Iterable
 
@@ -86,6 +90,7 @@ def save(project: Project, scan: dict, secrets: Iterable[str] = ()) -> Path:
                              f"tenant's metadata and must never be committed. Add scans/ to .gitignore")
     record = {"scan_format": scan.get("scan_format", 1), "run_id": run_id,
               **{k: v for k, v in scan.items() if k not in ("scan_format", "run_id")}}
+    _name_this_run(record, run_id)
     text = json.dumps(record, indent=1, ensure_ascii=False) + "\n"
     problems = secret_problems(text, secrets)
     if problems:
@@ -95,7 +100,57 @@ def save(project: Project, scan: dict, secrets: Iterable[str] = ()) -> Path:
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, target)
     scan["run_id"] = run_id
+    _name_this_run(scan, run_id)
     return target
+
+
+THIS_RUN = "(this run)"          # service_scan.THIS_RUN: the run's own ID before it has one
+
+
+def _name_this_run(record: dict, run_id: str) -> None:
+    """Put the new run ID where a scan said "this run" (C2): each freshness entry it scanned, and full_scan_run when
+    it is a full scan."""
+    if record.get("full_scan_run") == THIS_RUN:
+        record["full_scan_run"] = run_id
+    for entry in (record.get("freshness") or {}).values():
+        if isinstance(entry, dict) and entry.get("scanned_in") == THIS_RUN:
+            entry["scanned_in"] = run_id
+
+
+LOCK_FILE = ".lock"
+LOCK_STALE_SECONDS = 2 * 3600
+
+
+@contextlib.contextmanager
+def run_lock(project: Project):
+    """Only one real scan of this project at a time, so two runs never build on the same base or race prune()."""
+    folder = scans_dir(project)
+    created = not folder.exists()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / LOCK_FILE
+    for _ in range(2):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                age = time.time() - path.stat().st_mtime
+            except FileNotFoundError:
+                continue
+            if age < LOCK_STALE_SECONDS:
+                raise ScanStoreError(f"another scan is running ({project.rel(path)} is {int(age // 60)} minutes old). "
+                                     "Wait for it to finish; if none is running, delete that file") from None
+            path.unlink(missing_ok=True)                  # left over from a crash
+    else:
+        raise ScanStoreError(f"couldn't take {project.rel(path)}; try again")
+    os.write(handle, b"a Countersign Service scan is running\n")
+    os.close(handle)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+        if created and not any(folder.iterdir()):      # a run that saved nothing leaves nothing behind
+            folder.rmdir()
 
 
 def runs(project: Project) -> list[str]:
