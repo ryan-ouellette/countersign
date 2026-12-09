@@ -1,5 +1,5 @@
-"""The Status screen: governance results, the ledger, the dbt build, signers, the Power BI Service scan and
-the AI safety checks.
+"""The Status screen: governance results, the ledger, the dbt build, signers, the Power BI Service scan, the
+Service rules and the AI safety checks.
 
 Every rubric and safety result is passed, failed or not checked; not checked is shown with its reason and
 never counted as passed.
@@ -109,6 +109,30 @@ def _service_scan(status) -> None:
             st.caption(line)
 
 
+def _service_rules(status) -> None:
+    section = status.service_rules
+    st.subheader("Service rules")
+    if section.problem:
+        st.error(f"Not run: {section.problem}")
+        return
+    st.caption(section.header)
+    for line in section.rule_lines:
+        st.write(line)
+    (st.success if section.overall == "passed" else st.error if section.overall == "failed" else st.warning)(
+        f"Tenant: {section.overall}")
+    for line in section.failed:
+        st.error(line)
+    for line in section.not_checked:
+        st.warning(f"{line} (never counts as passed)")
+    for line in section.notes:
+        st.caption(f"Note: {line}")
+    if section.rows:
+        with st.expander("Every result"):
+            st.dataframe(section.rows, hide_index=True, width="stretch")
+    st.caption("Worked out from the saved scan each time this screen is read. Findings never name a person, are never "
+               "sent to AI and are never written to the ledger.")
+
+
 def _safety(status) -> None:
     section = status.safety
     st.subheader("AI safety")
@@ -145,5 +169,6 @@ def render() -> None:
     _build(status)
     _signers(status)
     _service_scan(status)
+    _service_rules(status)
     _safety(status)
     st.caption(f"Read at {generated_at()}. This screen only displays information; nothing here changes a file.")

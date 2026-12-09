@@ -1,7 +1,7 @@
 # Plan: the Service rule runner and the first Service rules, row-level security (Connectors step C3)
 
 Status: **approved, with all ten recommendations under "Questions for me"**, and one change: `person_columns` matches
-the whole column name (section 7). Commit 1 is being built; commit 2 is not started.
+the whole column name (section 7). Commit 1 is built (ac245b5); commit 2 is built.
 
 **Build notes (commit 1):**
 - The switch is `enabled:`, not `on:` as first drafted: YAML 1.1, which PyYAML reads, takes a bare `on` key as the
@@ -10,6 +10,15 @@ the whole column name (section 7). Commit 1 is being built; commit 2 is not star
   on every R-076 and R-078 result; each finding past `full_scan_every_hours` still says it in its own reason.
 - Commit 1 has 58 new tests (639 in all) and 3 new safety checks (92 in all). The `person_columns` tests come with
   R-077 in commit 2.
+
+**Build notes (commit 2):**
+- R-077 reads filter text with a small tokenizer (strings, quoted tables, columns, comments, operators), not a DAX
+  parser: a quote, bracket or comment that doesn't close, or a character it doesn't expect, is "not checked".
+- A role's result keeps what couldn't be checked beside what failed (`rules.combine`), so a failed role can also list
+  "filter text for table T wasn't returned".
+- R-078 counts a principal of unknown type as an individual (fails closed), and counts each person once per right,
+  however many times they're listed. A model whose schema access is missing counts as one whose roles are unknown.
+- 38 new tests (96 in `test_service_rules.py`) and 3 new safety checks (95 in all).
 Parent plan: `docs/plans/connectors.md` (C3 row). Builds on `docs/plans/service_scan.md` (C1a/C1b),
 `service_scan_identities.md` (C1c), `service_scan_changed.md` (C2) and `service_scan_fixture.md` (C2, commit 4).
 Requirements: R-072 (every rule declares its access; can't run means "not checked"), R-075 to R-078 (RLS), R-037

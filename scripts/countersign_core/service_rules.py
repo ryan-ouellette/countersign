@@ -11,7 +11,9 @@ leaves the rest of the tenant checked.
     report_lines(report, where)   what scan_service.py --rules prints: counts, then findings
     expected_rows / differences   the results against fixtures/powerbi_service/contoso/expected_rules.json
 
-Rules built (commit 1): service.rls.has_role (R-075), service.rls.members_are_groups (R-076).
+Rules built: service.rls.has_role (R-075), service.rls.members_are_groups (R-076), service.rls.filters (R-077) and
+service.rls.bypass (R-078). R-077 reads DAX filter text with a small reader (no parser, nothing evaluated): it refuses
+to guess, and shows "not checked" when quotes or brackets don't balance. Filter text is restricted: no finding quotes it.
 
 Results are worked out each time they are read, never stored. A finding names workspaces, models and roles (and their
 counts, levels and member types) and never a person: no name, email, member ID, group name or filter text. A name with a
@@ -22,6 +24,7 @@ imports the AI side or writes the ledger: findings never reach AI or the ledger 
 from __future__ import annotations
 
 import datetime as dt
+import fnmatch
 import json
 import re
 from dataclasses import dataclass, field
@@ -33,13 +36,16 @@ from . import scan_changed
 from . import service_scan as scan
 from .project import Project
 from .rules import Access, AccessReport, Result, Rule
-from .settings import load_setting
+from .settings import IDENTITY_FUNCTIONS, MODEL_RIGHTS, WORKSPACE_RIGHTS, load_setting
 
 NOTHING = "nothing to check"                 # a rule with no subject here (a model with no roles): never passed
 HAS_ROLE = "service.rls.has_role"
 MEMBERS = "service.rls.members_are_groups"
-REQUIREMENT = {HAS_ROLE: "R-075", MEMBERS: "R-076"}
-SETTING = {HAS_ROLE: "service_rules.rls.has_role.enabled", MEMBERS: "service_rules.rls.members_are_groups.enabled"}
+FILTERS = "service.rls.filters"
+BYPASS = "service.rls.bypass"
+REQUIREMENT = {HAS_ROLE: "R-075", MEMBERS: "R-076", FILTERS: "R-077", BYPASS: "R-078"}
+SETTING = {HAS_ROLE: "service_rules.rls.has_role.enabled", MEMBERS: "service_rules.rls.members_are_groups.enabled",
+           FILTERS: "service_rules.rls.filters.enabled", BYPASS: "service_rules.rls.bypass.enabled"}
 EXPECTED_FILE = scan.FIXTURE_DIR / "expected_rules.json"
 
 MAX_NAME = 120
@@ -60,6 +66,14 @@ class Rulebook:
     levels_needing_role: tuple[str, ...]
     allowed_member_types: tuple[str, ...]    # lowercased
     patterns: scan.IdentityPatterns
+    identity_functions: tuple[str, ...] = ()           # upper case
+    other_identity_functions: str = "fail"
+    static_filters: str = "pass_with_note"
+    person_columns: re.Pattern = re.compile(r"(?!)")   # matched against the whole column name
+    access_rights: tuple[str, ...] = ()                 # lowercased
+    model_write_rights: tuple[str, ...] = ()            # lowercased
+    individuals: str = "fail"
+    owning_teams: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = ()   # (workspace patterns, groups), lowercased
 
 
 def load_rulebook(project: Project) -> Rulebook:
@@ -70,10 +84,21 @@ def load_rulebook(project: Project) -> Rulebook:
         labels={str(k).lower(): v for k, v in block["sensitivity_labels"].items()},
         unclassified_as=load_setting(project, "sensitivity.unclassified_as"),
         full_scan_every_hours=int(load_setting(project, "service_scan.full_scan_every_hours")),
-        enabled={HAS_ROLE: rls["has_role"]["enabled"], MEMBERS: rls["members_are_groups"]["enabled"]},
+        enabled={HAS_ROLE: rls["has_role"]["enabled"], MEMBERS: rls["members_are_groups"]["enabled"],
+                 FILTERS: rls["filters"]["enabled"], BYPASS: rls["bypass"]["enabled"]},
         levels_needing_role=tuple(rls["has_role"]["levels_needing_role"]),
         allowed_member_types=tuple(str(t).lower() for t in rls["members_are_groups"]["allowed_member_types"]),
         patterns=scan.identity_patterns_for(project),
+        identity_functions=tuple(str(f).upper() for f in rls["filters"]["identity_functions"]),
+        other_identity_functions=rls["filters"]["other_identity_functions"],
+        static_filters=rls["filters"]["static_filters"],
+        person_columns=re.compile(rls["filters"]["person_columns"]),
+        access_rights=tuple(str(r).lower() for r in rls["bypass"]["access_rights"]),
+        model_write_rights=tuple(str(r).lower() for r in rls["bypass"]["model_write_rights"]),
+        individuals=rls["bypass"]["individuals"],
+        owning_teams=tuple((tuple(str(w).lower() for w in team["workspaces"]),
+                            frozenset(str(g).strip().lower() for g in team["groups"]))
+                           for team in rls["bypass"]["owning_teams"]),
     )
 
 
@@ -87,6 +112,7 @@ class Subject:
     workspace: dict
     model: dict | None = None
     role: dict | None = None
+    info: dict = field(default_factory=dict)  # what the runner worked out for a workspace rule (R-078)
     codes: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     note_codes: list[str] = field(default_factory=list)
@@ -99,7 +125,7 @@ class Subject:
 @dataclass(frozen=True)
 class Finding:
     rule_id: str
-    kind: str                                # what the subject is: model or role
+    kind: str                                # what the subject is: model, role or workspace
     workspace: str                           # names already made safe to show
     model: str | None
     role: str | None
@@ -155,7 +181,7 @@ class RulesReport:
         return [f for f in self.findings if f.rule_id == rule_id]
 
 
-RULE_ORDER = (HAS_ROLE, MEMBERS)
+RULE_ORDER = (HAS_ROLE, MEMBERS, FILTERS, BYPASS)
 
 
 # ---------------------------------------------------------------- the scan: tenant gate, roles, levels, access
@@ -227,6 +253,12 @@ def level_of(model: dict, book: Rulebook) -> tuple[str, str | None]:
     return book.unclassified_as, None
 
 
+def _has_dax_text(model: dict) -> bool:
+    """The same test the scan's parts use (service_scan.work_out_parts): a table's query or a measure's DAX came back."""
+    return any("source" in t or any("expression" in m for m in t.get("measures") or [])
+               for t in model.get("tables") or [] if isinstance(t, dict))
+
+
 class Context:
     """One saved scan, read for rules: the parts, each workspace's freshness, and when access was last read in full."""
 
@@ -281,6 +313,11 @@ class Context:
             elif model.get("schemaMayNotBeUpToDate"):
                 lack(Access.SERVICE_SCAN_SCHEMA, "Microsoft says this model's schema may not be up to date",
                      "schema_outdated")
+
+        if (model is not None and Access.SERVICE_SCAN_EXPRESSIONS in available
+                and (self.parts.get("dataset_expressions") or {}).get("status") == scan.PARTIAL
+                and not _has_dax_text(model)):
+            lack(Access.SERVICE_SCAN_EXPRESSIONS, "this model came back without DAX text", "no_dax_text")
 
         if Access.SERVICE_SCAN_USERS in available:
             if "users" not in workspace:
@@ -351,12 +388,326 @@ def _members_are_groups(s: Subject) -> Result:
     return rules.from_problems(problems)
 
 
+def _outcome(problems: list[str], skipped: list[str]) -> Result:
+    """Failed when anything failed (with what couldn't be checked kept beside it), else not checked when anything
+    couldn't be, else passed: rules.combine decides."""
+    parts = ([rules.failed(*problems)] if problems else []) + ([rules.not_checked(*skipped)] if skipped else [])
+    return rules.combine(parts) if parts else rules.passed()
+
+
+# ---------------------------------------------------------------- R-077: reading DAX filters without a parser
+
+MAX_FILTER = 20_000                          # characters; longer filters are not checked rather than guessed at
+ALWAYS_TRUE = frozenset({"TRUE()", "TRUE", "1=1", "1", "NOT(FALSE())", "NOTFALSE()"})
+KNOWN_IDENTITY_FUNCTIONS = frozenset(IDENTITY_FUNCTIONS)
+GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+SIGN_IN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*\\[A-Za-z0-9._$-]+")      # DOMAIN\name
+_WORD_TOKEN = re.compile(r"[\w.]+")
+COMPARE = ("=", "==", "<>")
+
+
+class DaxUnreadable(Exception):
+    """The filter text can't be read safely (quotes, brackets or a comment don't close, or a character Countersign
+    doesn't expect). The rule then shows "not checked", never a guess."""
+
+
+def dax_tokens(text: str) -> list[tuple[str, str]]:
+    """(kind, text) tokens: S a string literal, T a quoted table name, C a [column], O an operator, P punctuation,
+    I a word (a function, table, keyword or number). Comments are dropped."""
+    out: list[tuple[str, str]] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c.isspace():
+            i += 1
+        elif text.startswith("//", i) or text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j + 1
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            if j < 0:
+                raise DaxUnreadable("a comment doesn't close")
+            i = j + 2
+        elif c in "\"'[":
+            close, kind = {'"': ('"', "S"), "'": ("'", "T"), "[": ("]", "C")}[c]
+            j, buf = i + 1, []
+            while True:
+                if j >= n:
+                    raise DaxUnreadable("a quote or bracket doesn't close")
+                if text[j] == close:
+                    if j + 1 < n and text[j + 1] == close:       # "" '' ]] stand for the character itself
+                        buf.append(close)
+                        j += 2
+                        continue
+                    break
+                buf.append(text[j])
+                j += 1
+            out.append((kind, "".join(buf)))
+            i = j + 1
+        elif text[i:i + 2] in ("==", "<>", ">=", "<=", "&&", "||"):
+            out.append(("O", text[i:i + 2]))
+            i += 2
+        elif c in "=<>&+-*/^":
+            out.append(("O", c))
+            i += 1
+        elif c in "(){},;":
+            out.append(("P", c))
+            i += 1
+        elif (m := _WORD_TOKEN.match(text, i)):
+            out.append(("I", m.group()))
+            i = m.end()
+        else:
+            raise DaxUnreadable("an unexpected character")
+    for opening, closing in (("(", ")"), ("{", "}")):
+        depth = 0
+        for kind, value in out:
+            if kind == "P":
+                depth += (value == opening) - (value == closing)
+                if depth < 0:
+                    raise DaxUnreadable("brackets don't balance")
+        if depth:
+            raise DaxUnreadable("brackets don't balance")
+    return out
+
+
+def dax_functions(tokens: list[tuple[str, str]]) -> set[str]:
+    return {v.upper() for (k, v), nxt in zip(tokens, tokens[1:] + [("", "")]) if k == "I" and nxt == ("P", "(")}
+
+
+def always_true(tokens: list[tuple[str, str]]) -> bool:
+    return "".join(v for k, v in tokens if k != "S").upper() in ALWAYS_TRUE and not any(k == "S" for k, _ in tokens)
+
+
+def compared_column(tokens: list[tuple[str, str]], at: int) -> str | None:
+    """The column a string literal is compared with: [Col] = "x", "x" = 'T'[Col], or [Col] IN {"x", "y"}."""
+    j = at - 1
+    while j >= 0 and (tokens[j] == ("P", ",") or tokens[j][0] == "S"):
+        j -= 1
+    if j >= 0 and tokens[j] == ("P", "{"):
+        j = j - 2 if j >= 1 and tokens[j - 1][0] == "I" and tokens[j - 1][1].upper() == "IN" else -1
+    elif j >= 0 and tokens[j][0] == "O" and tokens[j][1] in COMPARE:
+        j -= 1
+    else:
+        j = -1
+    if j >= 0 and tokens[j][0] == "C":
+        return tokens[j][1]
+    k = at + 1
+    if k < len(tokens) and tokens[k][0] == "O" and tokens[k][1] in COMPARE:
+        k += 1
+        if k + 1 < len(tokens) and tokens[k][0] in ("T", "I") and tokens[k + 1][0] == "C":
+            k += 1
+        if k < len(tokens) and tokens[k][0] == "C":
+            return tokens[k][1]
+    return None
+
+
+def hard_coded(literal: str, column: str | None, book: Rulebook) -> tuple[str, str] | None:
+    """(what, code) when a string literal is a person: an identity pattern matches it (C1c's, the organization's
+    included), it is an object ID or a DOMAIN\\name, or it is compared with a person column (the whole column name
+    matches service_rules.rls.filters.person_columns). Never the value itself."""
+    text = literal.strip()
+    found = book.patterns.found_in(literal)
+    if found:
+        if "email" in found:
+            return "a hard-coded address", "hardcoded_address"
+        return f"a hard-coded person ({found[0]} pattern)", "hardcoded_person"
+    if GUID.fullmatch(text):
+        return "a hard-coded object ID", "hardcoded_object_id"
+    if SIGN_IN_NAME.fullmatch(text):
+        return "a hard-coded sign-in name", "hardcoded_sign_in"
+    if text and column is not None and book.person_columns.fullmatch(column.strip()):
+        return "a hard-coded user name", "hardcoded_user_name"
+    return None
+
+
+def _filters(s: Subject) -> Result:
+    """R-077, for one role: it filters something, with approved identity functions, and holds no hard-coded person.
+    Filter text never leaves this function; findings name the table only."""
+    book = s.book
+    perms = s.role.get("tablePermissions")
+    if not isinstance(perms, list) or not perms:
+        s.codes.append("filters_nothing")
+        return rules.failed("filters nothing (no table permissions)")
+    problems: list[str] = []
+    skipped: list[str] = []
+    filtering, identity_used, static_tables = 0, set(), []
+    for perm in perms:
+        if not isinstance(perm, dict):
+            skipped.append("a table permission came back in a form Countersign doesn't read")
+            s.codes.append("filter_unreadable")
+            continue
+        table = safe_name(perm.get("name"), book)
+        text = perm.get("filterExpression")
+        if not isinstance(text, str):
+            skipped.append(f"filter text for table {table} wasn't returned")
+            s.codes.append("filter_missing")
+            continue
+        try:
+            if len(text) > MAX_FILTER:
+                raise DaxUnreadable("too long")
+            tokens = dax_tokens(text)
+        except DaxUnreadable:
+            skipped.append(f"couldn't read the filter on table {table}")
+            s.codes.append("filter_unreadable")
+            continue
+        if not tokens or always_true(tokens):
+            continue
+        filtering += 1
+        used = dax_functions(tokens) & KNOWN_IDENTITY_FUNCTIONS
+        identity_used |= used
+        if not used:
+            static_tables.append(table)
+        for fn in sorted(used - set(book.identity_functions)):
+            what = f"filter on table {table} uses {fn}(), not on the approved list"
+            if book.other_identity_functions == "fail":
+                problems.append(what)
+                s.codes.append("unapproved_function")
+            else:
+                s.note(what, "unapproved_function")
+        kinds = []
+        for i, (kind, value) in enumerate(tokens):
+            if kind == "S" and (found := hard_coded(value, compared_column(tokens, i), book)) and found not in kinds:
+                kinds.append(found)
+        for what, code in kinds:
+            problems.append(f"filter on table {table} holds {what}")
+            s.codes.append(code)
+    if not filtering:
+        if skipped:
+            return rules.not_checked(*skipped)
+        s.codes.append("filters_nothing")
+        return rules.failed("filters nothing (every filter is blank or always true)")
+    if static_tables and not identity_used:
+        what = f"static filter on table{'s' if len(static_tables) > 1 else ''} {', '.join(static_tables)} (no identity function)"
+        if book.static_filters == "fail":
+            problems.append(what)
+            s.codes.append("static_filter")
+        elif not problems:
+            s.note(what, "static_filter")
+    return _outcome(problems, skipped)
+
+
+# ---------------------------------------------------------------- R-078: who can skip RLS
+
+KIND_ORDER = ("guest", "individual", "app", "group")
+KIND_WORDS_078 = {"guest": ("guest user", "guest users"), "individual": ("individual", "individuals"),
+                  "app": ("app", "apps"), "group": ("group outside the owning team", "groups outside the owning team")}
+_RIGHT = {r.lower(): r for r in (*WORKSPACE_RIGHTS, *MODEL_RIGHTS)}
+
+
+def principal_kind(user: dict) -> str:
+    """guest, individual, app or group. A principal of no known type counts as an individual (fails closed)."""
+    p = str(user.get("principalType") or "").strip().lower()
+    if p == "group":
+        return "group"
+    if p == "app":
+        return "app"
+    if str(user.get("userType") or "").strip().lower() == "guest":
+        return "guest"
+    return "individual"
+
+
+def principal_keys(user: dict) -> set[str]:
+    return {str(user.get(k)).strip().lower() for k in ("displayName", "identifier", "graphId", "emailAddress")
+            if isinstance(user.get(k), str) and user.get(k).strip()}
+
+
+def owners_of(workspace_name: Any, book: Rulebook) -> frozenset[str] | None:
+    """The owning groups of a workspace: every owning_teams entry whose pattern matches its name. None: no entry does."""
+    name = str(workspace_name or "").strip().lower()
+    found = [groups for patterns, groups in book.owning_teams if any(fnmatch.fnmatchcase(name, p) for p in patterns)]
+    return frozenset().union(*found) if found else None
+
+
+def _n(count: int, kind: str) -> str:
+    word, words = KIND_WORDS_078[kind]
+    return f"{count} {word if count == 1 else words}"
+
+
+def _bypass(s: Subject) -> Result:
+    """R-078, for one workspace holding RLS models: nobody outside the owning team holds a right that skips RLS
+    (workspace Admin, Member or Contributor, or Write on an RLS model). People are counted, never named."""
+    book, info = s.book, s.info
+    skipped = []
+    if not info["rls"]:
+        unknown = info["unknown"]
+        names = ", ".join(unknown[:5]) + (f" and {len(unknown) - 5} more" if len(unknown) > 5 else "")
+        skipped.append(f"{len(unknown)} semantic model{'' if len(unknown) == 1 else 's'}' roles are unknown ({names})"
+                       if len(unknown) > 1 else f"1 semantic model's roles are unknown ({names})")
+        s.codes.append("roles_unknown")
+    owners = info["owners"]
+    if owners is None:
+        skipped.append("no owning team configured for this workspace (service_rules.rls.bypass.owning_teams)")
+        s.codes.append("no_owning_team")
+    if skipped:
+        return rules.not_checked(*skipped)
+
+    access: dict[tuple[str, str], set[str]] = {}          # (kind, right) -> people, by key
+    write: dict[str, dict[str, set[str]]] = {}            # kind -> person -> model names
+    for user in s.workspace.get("users") or []:
+        if not isinstance(user, dict):
+            continue
+        right = str(user.get("groupUserAccessRight") or "").lower()
+        if right not in book.access_rights:
+            continue
+        kind, keys = principal_kind(user), principal_keys(user)
+        if kind == "group" and keys & owners:
+            continue
+        access.setdefault((kind, _RIGHT.get(right, right)), set()).add(min(keys) if keys else f"#{id(user)}")
+    for model_name, model in info["rls"]:
+        for user in model.get("users") or []:
+            if not isinstance(user, dict) or str(user.get("datasetUserAccessRight") or "").lower() not in book.model_write_rights:
+                continue
+            kind, keys = principal_kind(user), principal_keys(user)
+            if kind == "group" and keys & owners:
+                continue
+            write.setdefault(kind, {}).setdefault(min(keys) if keys else f"#{id(user)}", set()).add(model_name)
+
+    problems = []
+    rights_order = {r: i for i, r in enumerate(WORKSPACE_RIGHTS)}
+    for kind in KIND_ORDER:
+        for (k, right), people in sorted(access.items(), key=lambda kv: rights_order.get(kv[0][1], 99)):
+            if k != kind:
+                continue
+            what = f"{_n(len(people), kind)} with {right} access"
+            _judge(s, kind, what, problems, skipped, "access")
+    for kind in KIND_ORDER:
+        people = write.get(kind)
+        if not people:
+            continue
+        models = sorted(set().union(*people.values()))
+        what = (f"{_n(len(people), kind)} with write permission on {len(models)} semantic model"
+                f"{'' if len(models) == 1 else 's'} ({', '.join(models)})")
+        _judge(s, kind, what, problems, skipped, "write")
+    return _outcome(problems, skipped)
+
+
+def _judge(s: Subject, kind: str, what: str, problems: list[str], skipped: list[str], where: str) -> None:
+    if kind == "guest":
+        problems.append(f"{what} (guests are always flagged)")
+    elif kind == "group":
+        problems.append(what)
+    elif s.book.individuals == "fail":
+        problems.append(f"{what} (access should come through an owning group)")
+    else:
+        skipped.append(f"can't tell whether the owning team includes {what} (group membership isn't in the scan)")
+        s.codes.append("individual_unknown_team")
+        return
+    s.codes.append(f"{'other_group' if kind == 'group' else kind}_{where}")
+
+
 RULES = {
     HAS_ROLE: Rule(HAS_ROLE, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA}), _has_role,
                    description="R-075: models at a level that needs RLS (confidential by default) have at least one role"),
     MEMBERS: Rule(MEMBERS, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA, Access.SERVICE_SCAN_USERS}),
                   _members_are_groups,
                   description="R-076: no empty roles, and every member is a group, not an individual"),
+    FILTERS: Rule(FILTERS, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA,
+                                      Access.SERVICE_SCAN_EXPRESSIONS}), _filters,
+                  description="R-077: every role filters something, with approved identity functions and no "
+                              "hard-coded person"),
+    BYPASS: Rule(BYPASS, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA, Access.SERVICE_SCAN_USERS}),
+                 _bypass,
+                 description="R-078: nobody outside a workspace's owning team holds rights that skip RLS"),
 }
 
 
@@ -405,6 +756,8 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
     report.access_as_of = ctx.access_as_of
     for wi, w in enumerate((saved.get("result") or {}).get("workspaces") or []):
         w_name = PERSONAL if w.get("type") == scan.PERSONAL_WORKSPACE else safe_name(w.get("name"), book)
+        rls: list[tuple[str, dict]] = []          # the workspace's models with roles, for R-078
+        unknown: list[str] = []                   # models whose roles can't be known
         for di, model in enumerate(w.get("datasets") or []):
             access, codes = ctx.access(w, model)
             m_name = safe_name(model.get("name"), book)
@@ -413,7 +766,7 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
             def add(rule_id: str, kind: str, result: Result | None, codes_: list[str], s: Subject | None = None,
                     role: str | None = None, at: str = where) -> None:
                 report.findings.append(Finding(
-                    rule_id, kind, w_name, m_name, role, result, tuple(codes_),
+                    rule_id, kind, w_name, m_name, role, result, tuple(dict.fromkeys(codes_)),
                     tuple(s.notes) if s else (), tuple(s.note_codes) if s else (), at))
 
             s = Subject(book, w, model)
@@ -422,23 +775,42 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
             if access.lacking(RULES[HAS_ROLE].needs) == [] and roles_state(model)[3] == "roles_unreported":
                 report.roles_unreported += 1
 
-            # R-076 runs on each role; the model is the subject only when there are no roles to look at.
-            rule = RULES[MEMBERS]
             state, roles, why, code = roles_state(model)
-            if not book.enabled[MEMBERS]:
-                add(MEMBERS, "model", *_run_one(rule, access, codes, Subject(book, w, model)))
-            elif access.lacking(rule.needs):
-                add(MEMBERS, "model", *_not_checked_by_access(rule, access, codes))
-            elif state == UNKNOWN:
-                add(MEMBERS, "model", rules.not_checked(why), [code])
-            elif state == NO_ROLES:
-                add(MEMBERS, "model", None, [])
-            else:
-                for ri, role in enumerate(roles):
-                    role = role if isinstance(role, dict) else {}
-                    rs = Subject(book, w, model, role)
-                    result, found = _run_one(rule, access, codes, rs)
-                    add(MEMBERS, "role", result, found, rs, safe_name(role.get("name"), book), f"{where}.roles[{ri}]")
+            if access.lacking({Access.SERVICE_SCAN_SCHEMA}) or state == UNKNOWN:
+                unknown.append(m_name)
+            elif state == LISTED:
+                rls.append((m_name, model))
+
+            # R-076 and R-077 run on each role; the model is the subject only when there are no roles to look at.
+            for rule_id in (MEMBERS, FILTERS):
+                rule = RULES[rule_id]
+                if not book.enabled[rule_id]:
+                    add(rule_id, "model", *_run_one(rule, access, codes, Subject(book, w, model)))
+                elif access.lacking(rule.needs):
+                    add(rule_id, "model", *_not_checked_by_access(rule, access, codes))
+                elif state == UNKNOWN:
+                    add(rule_id, "model", rules.not_checked(why), [code])
+                elif state == NO_ROLES:
+                    add(rule_id, "model", None, [])
+                else:
+                    for ri, role in enumerate(roles):
+                        role = role if isinstance(role, dict) else {}
+                        rs = Subject(book, w, model, role)
+                        result, found = _run_one(rule, access, codes, rs)
+                        add(rule_id, "role", result, found, rs, safe_name(role.get("name"), book),
+                            f"{where}.roles[{ri}]")
+
+        # R-078 runs on the workspace, when it holds an RLS model (or might: a model whose roles are unknown).
+        access, codes = ctx.access(w, None)
+        rule = RULES[BYPASS]
+        ws = Subject(book, w, info={"rls": rls, "unknown": unknown, "owners": owners_of(w.get("name"), book)})
+        if book.enabled[BYPASS] and not access.lacking(rule.needs) and not rls and not unknown:
+            result, found = None, []
+        else:
+            result, found = _run_one(rule, access, codes, ws)
+        report.findings.append(Finding(BYPASS, "workspace", w_name, None, None, result,
+                                       tuple(dict.fromkeys(found)), tuple(ws.notes), tuple(ws.note_codes),
+                                       f"result.workspaces[{wi}]"))
     return report
 
 
@@ -458,7 +830,7 @@ def run(project: Project, run_id: str | None = None, now: dt.datetime | None = N
 
 # ---------------------------------------------------------------- lines for the command and the Status screen
 
-KIND_WORDS = {"model": ("model", "models"), "role": ("role", "roles")}
+KIND_WORDS = {"model": ("model", "models"), "role": ("role", "roles"), "workspace": ("workspace", "workspaces")}
 
 
 def rule_line(report: RulesReport, rule_id: str) -> str:
@@ -470,7 +842,7 @@ def rule_line(report: RulesReport, rule_id: str) -> str:
     if not found:
         return f"{label}: nothing to check (no semantic models)"
     chunks = []
-    for kind in ("role", "model"):
+    for kind in ("role", "model", "workspace"):
         of_kind = [f for f in found if f.kind == kind]
         if not of_kind:
             continue

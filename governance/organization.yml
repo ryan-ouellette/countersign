@@ -89,6 +89,25 @@ service_rules:                             # Service governance rules on the lat
     members_are_groups:                    # service.rls.members_are_groups (R-076): no empty roles; members are groups
       enabled: true
       allowed_member_types: [Group]        # never User; never empty
+    filters:                               # service.rls.filters (R-077): every role filters something, with approved
+                                           # identity functions and no hard-coded person
+      enabled: true
+      identity_functions: [USERPRINCIPALNAME, USEROBJECTID, CUSTOMDATA]   # from these and USERNAME; may be []
+      other_identity_functions: fail       # an identity function not on the list: fail | note
+      static_filters: pass_with_note       # a filter with no identity function: pass_with_note | fail
+      person_columns: '(?i)(e-?mail|e-?mail address|user ?e-?mail|upn|user ?principal ?name|user ?name|user ?id|login|login ?name|owner)'
+                                           # matched against the WHOLE column name: a quoted word compared with one of
+                                           # these columns is a hard-coded person
+    bypass:                                # service.rls.bypass (R-078): nobody outside a workspace's owning team holds
+                                           # rights that skip RLS, on workspaces holding RLS models
+      enabled: true
+      access_rights: [Admin, Member, Contributor]        # always these three (Microsoft: they skip RLS); may add Viewer
+      model_write_rights: [ReadWrite, ReadWriteReshare, ReadWriteExplore, ReadWriteReshareExplore]   # always all four
+      individuals: fail                    # a person (not a group) holding one of those rights: fail | not_checked
+      owning_teams:                        # which groups own which workspaces (* and ? wildcards, ignoring case).
+                                           # Made-up names in this demo file only
+        - {workspaces: ["Sales*"], groups: ["Sales Team"]}
+        - {workspaces: ["Finance"], groups: ["Finance Team"]}
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

@@ -542,6 +542,78 @@ def _member_types(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+IDENTITY_FUNCTIONS = ("USERPRINCIPALNAME", "USEROBJECTID", "USERNAME", "CUSTOMDATA")   # the DAX identity functions
+OTHER_FUNCTION_CHOICES = ("fail", "note")
+STATIC_FILTER_CHOICES = ("pass_with_note", "fail")
+INDIVIDUAL_CHOICES = ("fail", "not_checked")
+WORKSPACE_RIGHTS = ("Admin", "Member", "Contributor", "Viewer")                       # GroupUserAccessRight
+BYPASS_RIGHTS_FLOOR = ("Admin", "Member", "Contributor")                              # Microsoft: these skip RLS
+MODEL_RIGHTS = ("Read", "ReadWrite", "ReadReshare", "ReadWriteReshare", "ReadExplore", "ReadReshareExplore",
+                "ReadWriteExplore", "ReadWriteReshareExplore")                         # DatasetUserAccessRight
+MODEL_WRITE_FLOOR = tuple(r for r in MODEL_RIGHTS if "Write" in r)                    # Microsoft: Write skips RLS
+MAX_OWNING_TEAMS = 500
+
+
+def _one_of(choices: tuple[str, ...]) -> Check:
+    def check(key: str, value: Any, _: Project | None) -> list[str]:
+        if value in choices:
+            return []
+        return [f"{key}: must be one of {', '.join(choices)}, found {_shown_value(value) if isinstance(value, str) else _kind(value)}"]
+    return check
+
+
+def _words_from(known: tuple[str, ...], floor: tuple[str, ...], what: str, may_be_empty: bool) -> Check:
+    """A list of words from a closed list, compared ignoring case, without repeats, holding at least `floor`."""
+    def check(key: str, value: Any, _: Project | None) -> list[str]:
+        if not isinstance(value, list) or (not value and not may_be_empty):
+            return [f"{key}: must be a {'' if may_be_empty else 'non-empty '}list of {what}, found {_kind(value)}"]
+        lowered = {k.lower(): k for k in known}
+        problems = [f"{key}[{i}]: unknown {what[:-1] if what.endswith('s') else what} "
+                    f"{_shown_value(v) if isinstance(v, str) else _kind(v)}; choose from {', '.join(known)}"
+                    for i, v in enumerate(value) if not isinstance(v, str) or v.lower() not in lowered]
+        words = [str(v).lower() for v in value]
+        if len(words) != len(set(words)):
+            problems.append(f"{key}: lists one more than once")
+        missing = [f for f in floor if f.lower() not in words]
+        if missing:
+            problems.append(f"{key}: must include {', '.join(floor)} (Microsoft: they skip or define RLS); missing "
+                            f"{', '.join(missing)}")
+        return problems
+    return check
+
+
+def _person_columns(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, str) or not value:
+        return [f"{key}: must be a regular expression as text, found {_kind(value)}"]
+    if len(value) > IDENTITY_PATTERN_MAX:
+        return [f"{key}: longer than {IDENTITY_PATTERN_MAX} characters"]
+    try:
+        compiled = re.compile(value)
+    except re.error as e:
+        return [f"{key}: not a valid regular expression ({e})"]
+    if compiled.fullmatch(""):
+        return [f"{key}: matches an empty column name"]
+    return []
+
+
+def _owning_teams(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of {{workspaces: [...], groups: [...]}} ([] for none), found {_kind(value)}"]
+    if len(value) > MAX_OWNING_TEAMS:
+        return [f"{key}: lists {len(value)} teams; at most {MAX_OWNING_TEAMS}"]
+    problems = []
+    for i, team in enumerate(value):
+        where = f"{key}[{i}]"
+        if not isinstance(team, dict) or set(team) != {"workspaces", "groups"}:
+            problems.append(f"{where}: must have exactly workspaces and groups")
+            continue
+        for part in ("workspaces", "groups"):
+            items = team[part]
+            if not isinstance(items, list) or not items or not all(isinstance(t, str) and t.strip() for t in items):
+                problems.append(f"{where}.{part}: must be a non-empty list of names")
+    return problems
+
+
 RECORDED = "recorded only"
 
 # Rules across one block's keys, run after each key's own rule: {block name: check(block name, value, project)}.
@@ -607,6 +679,23 @@ SHAPE: dict = {
             "members_are_groups": {
                 "enabled": Leaf(_flag, "built; service.rls.members_are_groups (R-076); off shows not checked"),
                 "allowed_member_types": Leaf(_member_types, "built; never User"),
+            },
+            "filters": {
+                "enabled": Leaf(_flag, "built; service.rls.filters (R-077); off shows not checked"),
+                "identity_functions": Leaf(_words_from(IDENTITY_FUNCTIONS, (), "identity functions", True),
+                                           "built; approved from " + ", ".join(IDENTITY_FUNCTIONS) + "; may be []"),
+                "other_identity_functions": Leaf(_one_of(OTHER_FUNCTION_CHOICES), "built; fail or note"),
+                "static_filters": Leaf(_one_of(STATIC_FILTER_CHOICES), "built; pass_with_note or fail"),
+                "person_columns": Leaf(_person_columns, "built; matched against the whole column name"),
+            },
+            "bypass": {
+                "enabled": Leaf(_flag, "built; service.rls.bypass (R-078); off shows not checked"),
+                "access_rights": Leaf(_words_from(WORKSPACE_RIGHTS, BYPASS_RIGHTS_FLOOR, "access rights", False),
+                                      "built; always Admin, Member, Contributor"),
+                "model_write_rights": Leaf(_words_from(MODEL_RIGHTS, MODEL_WRITE_FLOOR, "model rights", False),
+                                           "built; always the four Write rights"),
+                "individuals": Leaf(_one_of(INDIVIDUAL_CHOICES), "built; fail or not_checked"),
+                "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces"),
             },
         },
     },

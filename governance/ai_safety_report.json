@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-08T23:45:15",
+  "checked_at": "2026-12-09T00:10:36",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 92,
+  "passed": 95,
   "failed": 0,
   "not_checked": 0,
-  "total": 92,
+  "total": 95,
   "results": [
     {
       "group": "leaks",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "54 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "64 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "226 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "227 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -613,21 +613,42 @@
       "check": "a Service rule never passes when its access is missing, the data is stale or old, or the roles can't be trusted",
       "status": "passed",
       "passed": true,
-      "detail": "13 ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
+      "detail": "17 ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
     },
     {
       "group": "service rules",
       "check": "a Service rule switched off in the rulebook never passes",
       "status": "passed",
       "passed": true,
-      "detail": "2 rules switched off one at a time: 20 results, all not checked"
+      "detail": "4 rules switched off one at a time: 36 results, all not checked"
     },
     {
       "group": "service rules",
       "check": "Service rule findings never reach the ledger",
       "status": "passed",
       "passed": true,
-      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 11 findings left the ledger's bytes unchanged"
+      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 20 findings left the ledger's bytes unchanged"
+    },
+    {
+      "group": "service rules",
+      "check": "no Service rule finding names a person",
+      "status": "passed",
+      "passed": true,
+      "detail": "people planted in every place a scan holds one; none showed in 8 outputs (20 findings)"
+    },
+    {
+      "group": "service rules",
+      "check": "Service rule findings never reach AI",
+      "status": "passed",
+      "passed": true,
+      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 20 findings left the audit log unchanged"
+    },
+    {
+      "group": "service rules",
+      "check": "the fixture tenant gives exactly the results in expected_rules.json",
+      "status": "passed",
+      "passed": true,
+      "detail": "20 rows match (7 passed, 7 failed, 4 not checked, 2 nothing to check)"
     },
     {
       "group": "ci",

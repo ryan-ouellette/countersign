@@ -14,6 +14,9 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 off, and each signer with their role (no email addresses)
     service_scan  the Power BI Service scan: adapter, latest saved run, complete or not, counts (from the saved
                 file), and parts missing or partial. Counts only: never a person's name or address
+    service_rules the Service rules (C3) on the newest saved scan of the configured adapter: one line of counts per
+                rule, the tenant result, then failed and not checked findings and notes. Worked out on read, never
+                stored; findings name workspaces, models, roles and tables, never a person
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -63,6 +66,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
+from . import service_rules
 from . import service_scan as scan
 from .dbt_state import dbt_access, stale_files
 from .governance import evaluate
@@ -178,6 +182,18 @@ class ServiceScanSection:
 
 
 @dataclass
+class ServiceRulesSection:
+    problem: str | None = None            # why the rules couldn't run at all (the rulebook or the scan can't be read)
+    header: str = ""
+    rule_lines: list[str] = field(default_factory=list)
+    overall: str = rules.NOT_CHECKED
+    failed: list[str] = field(default_factory=list)
+    not_checked: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    rows: list[dict] = field(default_factory=list)   # every result, for the expander
+
+
+@dataclass
 class Status:
     who: Who
     models: list[dict]
@@ -193,6 +209,7 @@ class Status:
     allowed_roles_from: str = ""         # the file allowed_roles is read from
     signing_problems: list[str] = field(default_factory=list)   # settings or leftover problems: signing is off
     service_scan: ServiceScanSection = field(default_factory=ServiceScanSection)
+    service_rules: ServiceRulesSection = field(default_factory=ServiceRulesSection)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -297,6 +314,31 @@ def _service_scan(project: Project) -> ServiceScanSection:
     return section
 
 
+def _service_rules(project: Project, now: dt.datetime | None = None) -> ServiceRulesSection:
+    section = ServiceRulesSection()
+    try:
+        report = service_rules.run(project, now=now)
+    except SettingsError as e:
+        section.problem = "the rulebook can't be read: " + (e.problems[0] if e.problems else str(e))
+        return section
+    except scan_store.ScanStoreError as e:
+        section.problem = str(e)
+        return section
+    section.header = service_rules.header(report)
+    section.rule_lines = [service_rules.rule_line(report, r) for r in service_rules.RULE_ORDER]
+    section.overall = report.overall.status
+    for f in report.findings:
+        for line in f.lines():
+            if f.status == rules.FAILED and ": not checked: " not in line:
+                section.failed.append(f"{f.rule_id}  {line}")
+            elif f.status != rules.PASSED and ": not checked: " in line:
+                section.not_checked.append(f"{f.rule_id}  {line}")
+        section.notes += [f"{f.rule_id}  {f.subject}: {n}" for n in f.notes]
+        section.rows.append({"rule": f.rule_id, "requirement": f.requirement, "subject": f.subject, "result": f.status,
+                             "reasons": "; ".join(f.result.reasons) if f.result is not None else ""})
+    return section
+
+
 def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:
     project = project or Project()
     dbt = dbt_access(project)
@@ -321,7 +363,7 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
         signing_problems.insert(0, str(e))
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
-                  project.rel(project.settings), signing_problems, _service_scan(project))
+                  project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project))
 
 
 def generated_at() -> str:

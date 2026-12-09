@@ -225,10 +225,69 @@ Do these before about Jan 3 (the trial ends about Jan 5, the secret about Jan 7)
 
 Paste only the summary lines (kind, changes, counts, calls). They hold no names, IDs or values from the tenant.
 
+## 9e. Service rules (RLS)
+
+The four row-level security rules (`docs/service_rules.md`) run on the newest saved scan. Every command below prints
+counts, statuses, rule IDs and workspace and model names only. Run them yourself; Countersign never runs them on a
+real tenant, and the pipeline skips them when the adapter is `powerbi_admin_api`.
+
+**a) As the tenant is (2 models, no roles, no labels).**
+
+1. Set `adapters.service_scanner` to `powerbi_admin_api` in `governance/organization.yml` (save without formatting).
+2. Run a fresh full scan (older scans are too old for the access rules, and the Dec 8 one predates scan format 2):
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --live
+   ```
+
+3. Run the rules:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --rules
+   ```
+
+4. Expect, when both models' RLS flag is false (the output counts "Models whose RLS flag says roles exist but the scan
+   listed none"):
+   - R-075: **2 failed** ("no RLS role (level confidential)": a model with no label counts as confidential);
+   - R-076 and R-077: **nothing to check** (no roles);
+   - R-078: **nothing to check** (no workspace holds an RLS model, so the owning team doesn't matter yet).
+
+   If a model's flag is true or missing, its R-075 is **not checked** instead: Microsoft said it has roles but listed
+   none. Report the counts.
+
+**b) A small RLS test (about 30 minutes, before the trial ends).** The fixture proves the rules; only a real scan
+proves real roles, members and filters come back in the shape the fixture assumes.
+
+1. In the Entra admin center: Groups, New group, type **Security**, named for example "RLS Test Group", with your test
+   user as a member. (Microsoft 365 groups can't be RLS members.)
+2. In Power BI Desktop, open the Retail Analysis sample you uploaded before. Modeling, Manage roles, New: role
+   **Static Test**, table `Store`, filter `[Territory] = "PA"` (in the DAX editor). New: role **UPN Test**, table
+   `Store`, filter `[DM] = USERPRINCIPALNAME()`. It shows no rows for anyone, which is fine here. Save. Don't add
+   object-level security: the scanner can't read models with it.
+3. Publish to **Sales Demo**, replacing the model.
+4. In the Service: Sales Demo, the semantic model, More options (…), **Security**. Add **RLS Test Group** to Static
+   Test and your **test user** to UPN Test. Save.
+5. Locally (never committed), add an owning team for Sales Demo under `service_rules.rls.bypass.owning_teams`:
+   `- {workspaces: ["Sales Demo"], groups: ["RLS Test Group"]}`.
+6. Wait 30 minutes (Microsoft's delay), then run a **full** scan with `--live` (not `--changed`: a member change may
+   not mark the workspace modified), then `--rules`, then `--compare-fixture` and check `roles` now shows in both.
+7. Expect: R-075 **1 passed** (Retail Analysis) and **1 failed** (the other model); R-076 roles **1 passed** (Static
+   Test: a group) and **1 failed** (UPN Test: 1 individual member); R-077 roles **2 passed**, one with the note
+   "static filter on table Store (no identity function)"; R-078 Sales Demo **failed** (you, as an individual Admin,
+   and the model's owner with write permission), or **not checked** with `individuals: not_checked`. Without step 5,
+   R-078 is **not checked** (no owning team). If roles show 0 and R-075 is not checked with "Power BI says this
+   model has RLS roles", that is Microsoft's empty-roles issue: report it.
+8. Remove it afterwards: in Desktop delete both roles and publish again, delete RLS Test Group in Entra, remove the
+   local owning-team lines, and run a full scan again so the latest scan matches the tenant.
+
+**c) Switch back:** set the adapter back to `fixture` (save without formatting). Never commit the switch or the
+owning-team lines; `git status` should show `organization.yml` unchanged.
+
 ## 10. When the trial ends
 
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter
-back to `fixture` or `none`, and delete the saved scans in `scans/service/`.
+back to `fixture` or `none`, and delete the saved scans in `scans/service/`. If you ran the RLS test (9e b), remove its
+roles and the test group, and any owning-team lines in your local `organization.yml`.
 
 ## Later: stronger than a secret
 

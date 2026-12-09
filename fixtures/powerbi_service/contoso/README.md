@@ -18,6 +18,7 @@ Microsoft's documented shapes, not recordings.
 | `scan_result.json` | the whole tenant as `GET admin/workspaces/scanResult` would return it with every option on |
 | `tenant_settings.json` | which admin API tenant settings this tenant has on |
 | `../field_names.json` | the only words `scan_service.py --compare-fixture` may print as a field or header name (Microsoft's documented names plus this fixture's keys); anything else shows as `(unlisted key)` |
+| `expected_rules.json` | what the row-level security rules (Connectors C3, R-075 to R-078) must give on this tenant with the default settings, one row per result; the pipeline (`scan_service.py --rules --expect-fixture`), the tests and a safety check compare against it |
 | `api/responses.json` | recorded responses for the real client's tests (Connectors C1b): sign-in, modified, getInfo, each scan status, scanResult (headers as the trial tenant sent them: `RequestId` and `Date`), and the errors (401, 403, 429 with and without Retry-After, 503, an expired result, a refused secret). Fake tokens, made-up request IDs; used only by `tests/fake_powerbi.py` with the network blocked |
 
 It carries things later rules must catch: an individual (not a group) as an RLS role member, a role with no
@@ -25,4 +26,5 @@ members or filter, a hard-coded address in an RLS filter, an ID column summarize
 schema couldn't be read, a contractor with Member access, and a personal and a deleted workspace that the
 default options leave out. It also carries a CSV uploaded in the browser (Connectors C1c): the file lives in the
 uploader's OneDrive, so their username sits inside the data source's URL and the table's query
-(`/personal/jordan_contoso_example/`), as the first live scan showed. Both values must come back restricted.
+(`/personal/jordan_contoso_example/`), as the first live scan showed. Both values must come back restricted. The RLS
+rules' expected results on this tenant are in `expected_rules.json` (C3).

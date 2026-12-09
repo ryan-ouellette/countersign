@@ -139,6 +139,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/runtime.py` | What "in CI", "offline" and "stand-ins allowed" mean, for the gateway and `dbt_state` |
 | `scripts/countersign_core/quiet_write.py` | Writes `report.json`, `ai_safety_report.json` and `ai_exposure_report.md` only when their content changes (timestamps left out of the comparison), as LF bytes, so a second pipeline run leaves git clean. A safety check proves it |
 | `scripts/scan_service.py` + `countersign_core/service_scan.py` + `countersign_core/scan_store.py` | The Power BI Service scan (Connectors C1a, C1b): the scanner interface and the fixture scanner, batches of 100, up to `scans_in_flight` at once, polling every `poll_seconds` (only `Succeeded` is done; an exact `Failed` fails the batch at once), the parts record (present, partial or missing, with why), counts, classification of identities (by where a value sits, and from C1c by what it contains: the identity patterns), `scan_service.py --identities`, `service_access()` for rules; and the store of saved scans in `scans/service/` (git-ignored, `service_scan.keep_runs`; pruning keeps each adapter's and tenant's newest complete and newest scan, C2; one real scan at a time, `run_lock`) |
+| `scripts/countersign_core/service_rules.py` + `docs/service_rules.md` | The Service rules (C3): the rulebook (`service_rules` in `organization.yml`), access per workspace and model, R-075 to R-078 (row-level security), the report `scan_service.py --rules` prints and the Status screen shows, and the comparison with the fixture's `expected_rules.json`. Findings never name a person and never reach AI or the ledger; the doc explains each rule for a Power BI admin |
 | `scripts/countersign_core/scan_changed.py` | Changed-only scans (C2, `scan_service.py --changed`): the base (newest usable scan of the adapter and tenant), the decision (changed, full with its reason, or "nothing to do yet"), the merge (whole workspaces replaced, removals, data sources by who uses them, moved items), stale workspaces and the kind, changes and stale lines for the summary and Status screen |
 | `scripts/countersign_core/scan_shape.py` + `fixtures/powerbi_service/field_names.json` | The structure check (C2, Part A): a saved scan's shape against the fixture (`scan_service.py --compare-fixture`) and the shape of each answer a live run records (`responses_seen`). Field paths, types and counts only; a key or header name not in `field_names.json` shows as unlisted, so nothing from a tenant is printed |
 | `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run, and from C2 a record of each answer's shape (never a value). Tested only through `tests/fake_powerbi.py` with the network blocked |
@@ -149,7 +150,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C2 (check the fixture, then changed workspaces only)
+## Current work: Connectors phase, step C3 (Service rules, first set: row-level security)
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -187,8 +188,22 @@ IDs, `userType`, dataset users, `datamarts`, a calculated column, the effective-
 `responses.json` has `RequestId` and `Date` on every successful Power BI answer; a safety check proves every person-ID
 field is restricted wherever it sits; `--changed --dry-run` lists the `modifiedSince` call with the others; and
 `docs/changed_only_scans.md` explains changed-only scans for an admin. The scanner returned no `summarizeBy` (0 of 69
-columns), so R-074's ID-column check moves to C5 (PBIP/TMDL). C2 is done. Next: C3's plan. No rules run on the scan
-yet (C3).
+columns), so R-074's ID-column check moves to C5 (PBIP/TMDL). C2 is done.
+
+C3 is `docs/plans/service_rules_rls.md` (approved, two commits, both built). `countersign_core/service_rules.py`
+runs automatic rules on the newest saved scan of the configured adapter (`scan_service.py --rules`, `--where`; the
+pipeline adds `--expect-fixture` and compares with `fixtures/powerbi_service/contoso/expected_rules.json`; a real tenant
+runs only by hand). Access is worked out per workspace and model: a stale workspace, a model Microsoft couldn't read, or
+access data older than `service_scan.full_scan_every_hours` is not checked, never passed. The rules, each switched by
+`service_rules.rls.<rule>.enabled`: R-075 `has_role` (confidential and restricted models have a role; the level comes
+from `service_rules.sensitivity_labels`, unlabelled counts as `sensitivity.unclassified_as`; roles missing while the RLS
+flag is true or missing are not checked), R-076 `members_are_groups`, R-077 `filters` (filters something, approved
+identity functions, no hard-coded person; `person_columns` matches the whole column name; filter text is read by a
+small tokenizer, never run, never shown) and R-078 `bypass` (nobody outside the workspace's `owning_teams` holds Admin,
+Member, Contributor or model Write on a workspace with an RLS model; guests always fail). Findings count people and
+never name one, and never reach AI or the ledger (safety checks). The Status screen has a Service rules section;
+`docs/service_rules.md` explains the rules for an admin; the owner's real-tenant test is section 9e of
+`docs/setup/powerbi-trial-tenant.md`. Next: C4's plan.
 
 ## Earlier: step 2, the review app
 

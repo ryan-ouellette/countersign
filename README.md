@@ -70,6 +70,7 @@ Then look around:
 .\.venv\Scripts\Activate.ps1
 python scripts\sign.py status                 # what is signed, and by whom
 python scripts\sign.py verify                 # check the ledger's hash chain
+python scripts\scan_service.py --rules        # the row-level security rules on the made-up Power BI tenant
 cd fec_semantic
 $env:PYTHONUTF8 = "1"
 mf query --metrics total_independent_expenditures --group-by candidate__party --decimals 2
@@ -80,9 +81,10 @@ powershell -ExecutionPolicy Bypass -File .\run_app.ps1    # review app at http:/
 ## Status and roadmap
 
 A working reference implementation on public FEC data: the sign-off ledger, the rubric, the AI gateway, an MCP
-server, the review app (Status screen) and a read-only Power BI Service scan against a made-up tenant.
+server, the review app (Status screen), a read-only Power BI Service scan against a made-up tenant, and the first
+rules on that scan: row-level security ([docs/service_rules.md](docs/service_rules.md)).
 
-Next: the review app's Inbox and Review screens, rules on the Power BI scan, a Power BI model (PBIP/TMDL) checker,
+Next: the review app's Inbox and Review screens, more rules on the Power BI scan, a Power BI model (PBIP/TMDL) checker,
 and connectors to source systems and a data catalog, all read-only toward source data.
 
 ## License

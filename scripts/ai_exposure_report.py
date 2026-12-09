@@ -42,6 +42,7 @@ def table(headers: list[str], rows: list[list]) -> str:
 
 GENERATED = "Generated "                     # the line that changes on every run; left out when comparing
 SCAN_SOURCES = ("powerbi", "service_scan")   # source types a Service scan's pieces would carry
+RULE_SOURCES = ("service_rules",)            # source type Service rule findings would carry (C3); nothing sends any
 
 
 def service_scan_section(entries: list[dict]) -> list[str]:
@@ -82,6 +83,10 @@ def service_scan_section(entries: list[dict]) -> list[str]:
                for source, n in (e.get("sent_by_source_type") or {}).items() if str(source).startswith(SCAN_SOURCES))
     out.append(f"Pieces from a Service scan delivered to AI: **{sent}** (counted from the audit log). "
                "Nothing in Countersign sends scan content to AI yet.")
+    findings = sum(n for e in entries if e.get("direction") != "inbound"
+                   for source, n in (e.get("sent_by_source_type") or {}).items() if str(source).startswith(RULE_SOURCES))
+    out.append(f"Service rule findings delivered to AI: **{findings}** (counted from the audit log). Nothing in "
+               "Countersign sends findings to AI.")
     return out
 
 

@@ -11,6 +11,15 @@
     {"rule": "service.rls.has_role", "workspace": "Marketing Sandbox", "model": "Marketing Model", "role": null, "status": "not checked", "codes": ["schema_error"], "notes": []},
     {"rule": "service.rls.members_are_groups", "workspace": "Marketing Sandbox", "model": "Marketing Model", "role": null, "status": "not checked", "codes": ["schema_error"], "notes": []},
     {"rule": "service.rls.has_role", "workspace": "Marketing Sandbox", "model": "Campaign Spend Upload", "role": null, "status": "failed", "codes": ["no_role"], "notes": []},
-    {"rule": "service.rls.members_are_groups", "workspace": "Marketing Sandbox", "model": "Campaign Spend Upload", "role": null, "status": "nothing to check", "codes": [], "notes": []}
+    {"rule": "service.rls.members_are_groups", "workspace": "Marketing Sandbox", "model": "Campaign Spend Upload", "role": null, "status": "nothing to check", "codes": [], "notes": []},
+    {"rule": "service.rls.filters", "workspace": "Sales Analytics", "model": "Finance Model", "role": "Region Managers", "status": "passed", "codes": [], "notes": ["static_filter"]},
+    {"rule": "service.rls.filters", "workspace": "Sales Analytics", "model": "Finance Model", "role": "Empty Role", "status": "failed", "codes": ["filters_nothing"], "notes": []},
+    {"rule": "service.rls.filters", "workspace": "Sales Analytics", "model": "Sales Model", "role": "All Sales", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.rls.filters", "workspace": "Finance", "model": "Budget Model", "role": "Cost Centre", "status": "failed", "codes": ["hardcoded_address"], "notes": []},
+    {"rule": "service.rls.filters", "workspace": "Marketing Sandbox", "model": "Marketing Model", "role": null, "status": "not checked", "codes": ["schema_error"], "notes": []},
+    {"rule": "service.rls.filters", "workspace": "Marketing Sandbox", "model": "Campaign Spend Upload", "role": null, "status": "nothing to check", "codes": [], "notes": []},
+    {"rule": "service.rls.bypass", "workspace": "Sales Analytics", "model": null, "role": null, "status": "failed", "codes": ["guest_access", "individual_access", "individual_write"], "notes": []},
+    {"rule": "service.rls.bypass", "workspace": "Finance", "model": null, "role": null, "status": "failed", "codes": ["individual_access", "individual_write"], "notes": []},
+    {"rule": "service.rls.bypass", "workspace": "Marketing Sandbox", "model": null, "role": null, "status": "not checked", "codes": ["no_owning_team", "roles_unknown"], "notes": []}
   ]
 }

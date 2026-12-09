@@ -2852,24 +2852,36 @@ def _rules_fixture(**options) -> dict:
 
 
 def _all_would_pass(saved: dict) -> dict:
-    """The fixture changed so every R-075 and R-076 subject would pass: a role with one group member everywhere."""
+    """The fixture changed so every subject of every rule would pass: a role with one group member and an approved
+    identity filter in every model, and only the owning group (see _rules_book) holding access to each workspace."""
     import copy
     out = copy.deepcopy(saved)
     for w in out["result"]["workspaces"]:
+        w["users"] = [{"displayName": "Owners", "principalType": "Group", "groupUserAccessRight": "Admin"}]
         for d in w.get("datasets", []):
-            d.update(tables=d.get("tables") or [], roles=[{"name": "R", "members": [{"memberId": "g", "memberType": "Group"}]}],
-                     isEffectiveIdentityRolesRequired=True)
+            d.update(tables=d.get("tables") or [{"name": "T", "source": [{"expression": "x"}]}],
+                     roles=[{"name": "R", "members": [{"memberId": "g", "memberType": "Group"}],
+                             "tablePermissions": [{"name": "T", "filterExpression": "[Upn] = USERPRINCIPALNAME()"}]}],
+                     isEffectiveIdentityRolesRequired=True, users=[])
             d.pop("schemaRetrievalError", None)
     out["parts"]["dataset_schema"] = {"status": "present"}
     return out
+
+
+def _rules_book():
+    """The repo's rulebook with one owning team for every workspace, so R-078 can pass on _all_would_pass."""
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    return replace(sr.load_rulebook(_Project(PROJECT_ROOT)), owning_teams=((("*",), frozenset({"owners"})),))
 
 
 @check("service rules", "a Service rule never passes when its access is missing, the data is stale or old, or the roles "
                         "can't be trusted")
 def _():
     import copy
+    from dataclasses import replace
     from countersign_core import service_rules as sr
-    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    book = _rules_book()
     soon = _RULES_T0 + dt.timedelta(hours=1)
     good = _all_would_pass(_rules_fixture())
     assert all(f.status == PASSED for f in sr.evaluate(good, "fixture", book, soon).findings), \
@@ -2899,7 +2911,7 @@ def _():
         for w in s["result"]["workspaces"]:
             w.pop("users", None)
 
-    schema, users = (sr.HAS_ROLE, sr.MEMBERS), (sr.MEMBERS,)
+    schema, users = tuple(sr.RULE_ORDER), (sr.MEMBERS, sr.BYPASS)
     cases = {   # name: (scan, adapter, now, rules that must not pass anywhere)
         "adapter none": (good, "none", soon, schema),
         "no scan": (None, "fixture", soon, schema),
@@ -2908,6 +2920,14 @@ def _():
                                 soon, schema),
         "users part missing": (variant(lambda s: s["parts"].update(artifact_users={"status": "missing"})), "fixture",
                                soon, users),
+        "expressions part missing": (variant(lambda s: s["parts"].update(dataset_expressions={"status": "missing"})),
+                                     "fixture", soon, (sr.FILTERS,)),
+        "filter text not returned": (variant(lambda s: [p.pop("filterExpression") for w in s["result"]["workspaces"]
+                                                        for d in w.get("datasets", []) for r in d["roles"]
+                                                        for p in r["tablePermissions"]]), "fixture", soon, (sr.FILTERS,)),
+        "filter text unreadable": (variant(lambda s: [p.update(filterExpression='[Upn] = "x') for w in s["result"]["workspaces"]
+                                                      for d in w.get("datasets", []) for r in d["roles"]
+                                                      for p in r["tablePermissions"]]), "fixture", soon, (sr.FILTERS,)),
         "schema retrieval error": (variant(every_model("schemaRetrievalError", "x")), "fixture", soon, schema),
         "no tables": (variant(every_model("tables", None)), "fixture", soon, schema),
         "schema may not be up to date": (variant(every_model("schemaMayNotBeUpToDate", True)), "fixture", soon, schema),
@@ -2915,26 +2935,30 @@ def _():
         "stale workspaces": (variant(stale), "fixture", soon, schema),
         "access older than full_scan_every_hours": (good, "fixture", _RULES_T0 + dt.timedelta(hours=24), users),
     }
+    book_no_team = replace(book, owning_teams=())
+    cases_with_book = {"no owning team": (good, "fixture", soon, (sr.BYPASS,))}
     for flag in (True, None):
         cases[f"roles not listed, RLS flag {flag}"] = (
             variant(lambda s, flag=flag: (every_model("roles", None)(s), every_model(
                 "isEffectiveIdentityRolesRequired", flag)(s))), "fixture", soon, schema)
     wrong = []
-    for name, (saved, adapter, now, must_not_pass) in cases.items():
-        report = sr.evaluate(saved, adapter, book, now)
+    runs = [(name, case, book) for name, case in cases.items()] + \
+           [(name, case, book_no_team) for name, case in cases_with_book.items()]
+    for name, (saved, adapter, now, must_not_pass), rulebook in runs:
+        report = sr.evaluate(saved, adapter, rulebook, now)
         if report.overall.status == PASSED:
             wrong.append(f"{name}: the tenant passed")
         wrong += [f"{name}: {f.rule_id} passed on {f.subject}" for f in report.findings
                   if f.rule_id in must_not_pass and f.status == PASSED]
     assert not wrong, "; ".join(wrong)
-    return f"{len(cases)} ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
+    return f"{len(runs)} ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
 
 
 @check("service rules", "a Service rule switched off in the rulebook never passes")
 def _():
     from dataclasses import replace
     from countersign_core import service_rules as sr
-    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    book = _rules_book()
     soon = _RULES_T0 + dt.timedelta(hours=1)
     good = _all_would_pass(_rules_fixture())
     checked = 0
@@ -2972,6 +2996,117 @@ def _():
     assert not (project.root / "governance" / "signed").exists(), "running the Service rules wrote a snapshot"
     return (f"service_rules.py imports nothing that writes the ledger or reaches AI; {len(report.findings)} findings "
             "left the ledger's bytes unchanged")
+
+
+_PLANT = "zzplanted"     # in every person value planted below; built without an address in this file
+
+
+def _planted_scan() -> dict:
+    """The fixture tenant scanned now, with a distinctive person in every place a person can sit: workspace and model
+    users (names, addresses, IDs), role members, a group outside the owning team, and filter text."""
+    from countersign_core import service_scan as scan
+    saved = scan.run_scan(scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR),
+                          {o: True for o in scan.OPTIONS}, {f: True for f in scan.WORKSPACE_FILTERS})
+    address = _PLANT + "-person" + "@" + "contoso.example"
+
+    def person(i, kind="User", **more):
+        return {"displayName": f"{_PLANT} Person {i}", "emailAddress": address, "identifier": address,
+                "graphId": f"{_PLANT}-graph-{i}", "principalType": kind, **more}
+    for wi, w in enumerate(saved["result"]["workspaces"]):
+        w["users"] = (w.get("users") or []) + [
+            person(wi, groupUserAccessRight="Admin"), person(wi + 10, userType="Guest", groupUserAccessRight="Member"),
+            person(wi + 20, kind="Group", groupUserAccessRight="Contributor")]
+        for d in w.get("datasets", []):
+            d["users"] = (d.get("users") or []) + [person(wi + 30, datasetUserAccessRight="ReadWrite")]
+            for r in d.get("roles") or []:
+                r["members"] = (r.get("members") or []) + [
+                    {"memberName": f"{_PLANT} Member", "memberId": f"{_PLANT}-member", "memberType": "User",
+                     "identityProvider": "AzureAD"}]
+                r["tablePermissions"] = (r.get("tablePermissions") or []) + [
+                    {"name": "Orders", "filterExpression": f'[Rep] = "{address}" || [Owner] = "{_PLANT}"'}]
+    return saved
+
+
+@check("service rules", "no Service rule finding names a person")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    import ai_exposure_report
+    import scan_service
+    from countersign_core import scan_store
+    from countersign_core import service_rules as sr
+    from countersign_core import status
+    from countersign_core.project import ROOT_VARIABLE
+    project = _scan_project("rules_people")
+    scan_store.save(project, _planted_scan())
+    shown = {}
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}):
+        for args in (["--rules"], ["--rules", "--where"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = scan_service.main(args)
+            assert code == 0, f"scan_service.py {' '.join(args)} exited {code}"
+            shown[f"scan_service.py {' '.join(args)}"] = out.getvalue()
+        section = status._service_rules(project)
+        assert section.problem is None and section.failed, "test setup: the Status section found nothing"
+        shown["the Status screen's Service rules section"] = json.dumps(section.__dict__, default=str)
+        shown["the exposure report's Service scan section"] = "\n".join(ai_exposure_report.service_scan_section([]))
+    report = sr.run(project)
+    assert report.of(sr.BYPASS) and any(f.status == FAILED for f in report.findings if f.rule_id == sr.FILTERS), \
+        "test setup: the planted people weren't found"
+    shown["the findings"] = "\n".join(line for f in report.findings for line in f.lines())
+    for name in ("governance/report.json", "governance/ai_exposure_report.md", "governance/ai_gateway_log.jsonl"):
+        if (PROJECT_ROOT / name).exists():
+            shown[name] = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+    leaks = [where for where, text in shown.items() if _PLANT in text.lower()]
+    assert not leaks, f"a planted person showed in: {', '.join(leaks)}"
+    return (f"people planted in every place a scan holds one; none showed in {len(shown)} outputs "
+            f"({len(report.findings)} findings)")
+
+
+@check("service rules", "Service rule findings never reach AI")
+def _():
+    import mcp_server
+    from countersign_core import scan_store
+    from countersign_core import service_rules as sr
+    ai_side = ("ai_gateway.py", "mcp_server.py", "draft_metric.py")
+    for name in ai_side:
+        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        modules = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
+            a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        found = sorted(m for m in modules if m.split(".")[-1] in ("service_rules", "scan_store", "service_scan"))
+        assert not found, f"{name} imports {', '.join(found)}"
+    tools = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
+    expected = {"get_draft_context", "get_metric", "list_dimensions", "list_metrics", "submit_metric_draft"}
+    assert tools == expected, f"the MCP tools changed: {sorted(tools ^ expected)}"
+    log = PROJECT_ROOT / "governance" / "ai_gateway_log.jsonl"
+    before = log.read_bytes() if log.exists() else None
+    project = _scan_project("rules_ai")
+    scan_store.save(project, _rules_fixture())
+    report = sr.run(project, now=_RULES_T0 + dt.timedelta(hours=1))
+    assert report.findings, "test setup: the rules found nothing"
+    after = log.read_bytes() if log.exists() else None
+    assert before == after, "running the Service rules wrote to the AI audit log"
+    return (f"{', '.join(ai_side)} import nothing from the scan or the rules; the {len(tools)} MCP tools are "
+            f"unchanged; {len(report.findings)} findings left the audit log unchanged")
+
+
+@check("service rules", "the fixture tenant gives exactly the results in expected_rules.json")
+def _():
+    from countersign_core import service_rules as sr
+    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    saved = _rules_fixture()
+    assert sr.matches_fixture_defaults(saved), "test setup: the fixture scan doesn't use the default options"
+    report = sr.evaluate(saved, "fixture", book, _RULES_T0 + dt.timedelta(hours=1))
+    expected = sr.load_expected(PROJECT_ROOT)
+    problems = sr.differences(report, expected)
+    assert not problems, "; ".join(problems[:5])
+    rows = expected["rows"]
+    counts = {s: sum(1 for r in rows if r["status"] == s) for s in (PASSED, FAILED, NOT_CHECKED, sr.NOTHING)}
+    return (f"{len(rows)} rows match ({counts[PASSED]} passed, {counts[FAILED]} failed, "
+            f"{counts[NOT_CHECKED]} not checked, {counts[sr.NOTHING]} nothing to check)")
 
 
 @check("ci", "CI never reaches Power BI or Microsoft sign-in")

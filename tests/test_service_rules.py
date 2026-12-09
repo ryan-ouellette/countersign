@@ -1,4 +1,4 @@
-"""The Service rule runner and the RLS rules (Connectors C3, commit 1: R-075 and R-076). All offline: the fixture tenant,
+"""The Service rule runner and the RLS rules (Connectors C3: R-075 to R-078). All offline: the fixture tenant,
 copies of it changed in memory, and a stubbed clock. No real scan is ever read."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ ALL_ON = {o: True for o in scan.OPTIONS}
 FILTERS_ON = {f: True for f in scan.WORKSPACE_FILTERS}
 T0 = dt.datetime(2026, 12, 14, 10, 0, 0, tzinfo=dt.timezone.utc)
 SOON = T0 + dt.timedelta(hours=1)
-HAS, MEM = sr.HAS_ROLE, sr.MEMBERS
+HAS, MEM, FIL, BYP = sr.HAS_ROLE, sr.MEMBERS, sr.FILTERS, sr.BYPASS
 BOOK = sr.load_rulebook(Project(ROOT))
 
 
@@ -75,7 +75,7 @@ class ExpectedTable(unittest.TestCase):
     def test_fixture_matches_expected_rules_json(self):
         expected = sr.load_expected(ROOT)
         self.assertEqual(sr.differences(evaluate(), expected), [])
-        self.assertEqual(len(expected["rows"]), 11)
+        self.assertEqual(len(expected["rows"]), 20)
 
     def test_r075_rows(self):
         r = evaluate()
@@ -107,6 +107,9 @@ class ExpectedTable(unittest.TestCase):
         self.assertEqual(sr.rule_line(r, HAS), "service.rls.has_role (R-075): models: 3 passed, 1 failed, 1 not checked")
         self.assertEqual(sr.rule_line(r, MEM), "service.rls.members_are_groups (R-076): roles: 2 passed, 2 failed; "
                                                "models: 1 not checked, 1 nothing to check")
+        self.assertEqual(sr.rule_line(r, FIL), "service.rls.filters (R-077): roles: 2 passed, 2 failed; "
+                                               "models: 1 not checked, 1 nothing to check")
+        self.assertEqual(sr.rule_line(r, BYP), "service.rls.bypass (R-078): workspaces: 2 failed, 1 not checked")
         self.assertEqual(r.overall.status, rules.FAILED)
         self.assertEqual(r.access_as_of, "2026-12-14T10:00:00Z")
 
@@ -228,7 +231,7 @@ class NotChecked(unittest.TestCase):
         self.assertEqual(r.overall.status, rules.FAILED)
 
     def test_switched_off(self):
-        r = evaluate(enabled={HAS: False, MEM: False})
+        r = evaluate(enabled={HAS: False, MEM: False, FIL: False, BYP: False})
         self.assertTrue(r.findings)
         for f in r.findings:
             self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("switched_off",)))
@@ -401,10 +404,259 @@ class Names(unittest.TestCase):
                 for item in node:
                     walk(item, inside)
         walk(FIXTURE["result"])
+        values |= {p["filterExpression"] for w in FIXTURE["result"]["workspaces"] for d in w.get("datasets", [])
+                   for role in d.get("roles", []) for p in role.get("tablePermissions", []) if "filterExpression" in p}
         self.assertGreater(len(values), 15)
         text = "\n".join(sr.report_lines(evaluate(), where=True))
         for v in values:
             self.assertNotIn(v, text)
+
+
+class Filters(unittest.TestCase):
+    """R-077: every role filters something, with approved identity functions and no hard-coded person."""
+
+    def role_case(self, perms, **changes) -> sr.Finding:
+        def change(s):
+            role = model(s, "Sales Model")["roles"][0]
+            if perms is None:
+                role.pop("tablePermissions")
+            else:
+                role["tablePermissions"] = perms
+        return find(evaluate(edited(change), **changes), FIL, "Sales Model", "All Sales")
+
+    def one(self, text, **changes) -> sr.Finding:
+        return self.role_case([{"name": "Orders", "filterExpression": text}], **changes)
+
+    def test_no_table_permissions_filters_nothing(self):
+        for perms in (None, []):
+            f = self.role_case(perms)
+            self.assertEqual((f.status, f.codes), (rules.FAILED, ("filters_nothing",)))
+            self.assertEqual(f.result.problems, ("filters nothing (no table permissions)",))
+
+    def test_blank_and_always_true_filters_nothing(self):
+        for text in ("", "   ", "TRUE()", "true", "1=1", "1 = 1", "1", "NOT(FALSE())", "NOT FALSE()",
+                     "// just a comment", "TRUE() -- always"):
+            f = self.one(text)
+            self.assertEqual((f.status, f.codes), (rules.FAILED, ("filters_nothing",)), text)
+            self.assertEqual(f.result.problems, ("filters nothing (every filter is blank or always true)",))
+
+    def test_one_real_filter_among_always_true_ones_filters_something(self):
+        f = self.role_case([{"name": "Orders", "filterExpression": "TRUE()"},
+                            {"name": "Product", "filterExpression": "[Owner Email] = USERPRINCIPALNAME()"}])
+        self.assertEqual(f.status, rules.PASSED)
+
+    def test_approved_functions_pass(self):
+        for text in ("[Sales Rep Email] = USERPRINCIPALNAME()", "[Object] = userobjectid()",
+                     "[Key] = CUSTOMDATA()", "PATHCONTAINS([Path], LOOKUPVALUE(Staff[Id], Staff[Upn], USERPRINCIPALNAME()))"):
+            self.assertEqual(self.one(text).status, rules.PASSED, text)
+
+    def test_username_fails_by_default_and_can_be_a_note_or_approved(self):
+        f = self.one("[Login] = USERNAME()")
+        self.assertEqual((f.status, f.codes), (rules.FAILED, ("unapproved_function",)))
+        self.assertEqual(f.result.problems, ("filter on table Orders uses USERNAME(), not on the approved list",))
+        f = self.one("[Login] = USERNAME()", other_identity_functions="note")
+        self.assertEqual((f.status, f.note_codes), (rules.PASSED, ("unapproved_function",)))
+        approved = ("USERPRINCIPALNAME", "USERNAME")
+        self.assertEqual(self.one("[Login] = USERNAME()", identity_functions=approved).status, rules.PASSED)
+
+    def test_empty_approved_list_fails_every_dynamic_filter(self):
+        f = self.one("[Sales Rep Email] = USERPRINCIPALNAME()", identity_functions=())
+        self.assertEqual(f.codes, ("unapproved_function",))
+        self.assertEqual(self.one('[Region] = "West"', identity_functions=()).status, rules.PASSED)   # static: a note
+
+    def test_static_filter_passes_with_a_note_or_fails(self):
+        f = self.one('[Region] = "West"')
+        self.assertEqual((f.status, f.note_codes), (rules.PASSED, ("static_filter",)))
+        self.assertEqual(f.notes, ("static filter on table Orders (no identity function)",))
+        f = self.one('[Region] = "West"', static_filters="fail")
+        self.assertEqual((f.status, f.codes), (rules.FAILED, ("static_filter",)))
+
+    def test_hard_coded_kinds(self):
+        cases = {
+            '[Rep] = "zz-planted-person@contoso.example"': "hardcoded_address",
+            '[Path] = "C:\\Users\\zzplanted\\x"': "hardcoded_person",
+            '[Object] = "00000000-0000-4000-8000-00000000dead"': "hardcoded_object_id",
+            '[Account] = "CONTOSO\\zzplanted"': "hardcoded_sign_in",
+            '[Region] IN {"West", "zz-planted-person@contoso.example"}': "hardcoded_address",
+            '"zz-planted-person@contoso.example" = \'Orders\'[Rep]': "hardcoded_address",
+        }
+        for text, code in cases.items():
+            f = self.one(text)
+            self.assertEqual((f.status, f.codes), (rules.FAILED, (code,)), text)
+            shown = "\n".join(f.lines())
+            self.assertNotIn("zz", shown)
+            self.assertNotIn("dead", shown)
+        self.assertEqual(self.one('[Rep] = "zz-planted-person@contoso.example"').result.problems,
+                         ("filter on table Orders holds a hard-coded address",))
+
+    # The owner's change at approval: person_columns matches the WHOLE column name.
+    def test_person_columns_account_type_is_not_flagged(self):
+        self.assertEqual(self.one('[Account Type] = "Premium"').codes, ())
+
+    def test_person_columns_user_region_is_not_flagged(self):
+        self.assertEqual(self.one('[User Region] = "West"').codes, ())
+
+    def test_person_columns_manager_level_is_not_flagged(self):
+        self.assertEqual(self.one('[Manager Level] = "Senior"').codes, ())
+
+    def test_person_columns_owner_is_flagged(self):
+        f = self.one('[Owner] = "jsmith"')
+        self.assertEqual((f.status, f.codes), (rules.FAILED, ("hardcoded_user_name",)))
+        self.assertEqual(f.result.problems, ("filter on table Orders holds a hard-coded user name",))
+        self.assertNotIn("jsmith", "\n".join(f.lines()))
+
+    def test_person_columns_user_email_is_flagged(self):
+        f = self.one('[User Email] = "x"')
+        self.assertEqual((f.status, f.codes), (rules.FAILED, ("hardcoded_user_name",)))
+
+    def test_person_columns_on_a_table_qualified_column_and_any_case(self):
+        self.assertEqual(self.one('"jsmith" = \'Staff\'[OWNER]').codes, ("hardcoded_user_name",))
+        self.assertEqual(self.one('Staff[user name] = "jsmith"').codes, ("hardcoded_user_name",))
+
+    def test_comments_and_escaped_quotes_are_read(self):
+        self.assertEqual(self.one('[Region] = "West ""side""" /* a "comment" */ // more').status, rules.PASSED)
+        self.assertEqual(self.one('-- [Rep] = "zz-planted-person@contoso.example"\n[Region] = "West"').codes, ())
+
+    def test_unreadable_filters_are_not_checked(self):
+        for text in ('[Region] = "West', "[Region = 1", "([Region] = 1", "[Region] = 1)", "/* open", "[A] = 1 ! 2",
+                     "'Orders[Region] = 1"):
+            f = self.one(text)
+            self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("filter_unreadable",)), text)
+            self.assertEqual(f.result.not_checked, ("couldn't read the filter on table Orders",))
+        f = self.one("[A] = 1 && " * 2000 + "TRUE()")
+        self.assertEqual(f.codes, ("filter_unreadable",))
+
+    def test_missing_filter_text_is_not_checked(self):
+        f = self.role_case([{"name": "Orders"}])
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("filter_missing",)))
+        f = self.role_case([{"name": "Orders"}, {"name": "Product", "filterExpression": "[Owner] = \"x\""}])
+        self.assertEqual(f.status, rules.FAILED)                     # a problem wins, the gap is still listed
+        self.assertIn("filter text for table Orders wasn't returned", f.result.not_checked)
+
+    def test_expressions_off_or_partial(self):
+        r = evaluate(fixture_scan(dataset_expressions=False))
+        f = find(r, FIL, "Sales Model")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("part_missing_dataset_expressions",)))
+
+        def partial(s):
+            s["parts"]["dataset_expressions"] = {"status": scan.PARTIAL, "reason": "1 of 4"}
+            for t_ in model(s, "Sales Model")["tables"]:
+                t_.pop("source", None)
+                for m in t_.get("measures", []):
+                    m.pop("expression", None)
+        r = evaluate(edited(partial))
+        self.assertEqual(find(r, FIL, "Sales Model").codes, ("no_dax_text",))
+        self.assertEqual(find(r, FIL, "Budget Model", "Cost Centre").status, rules.FAILED)
+        self.assertEqual(find(r, MEM, "Sales Model", "All Sales").status, rules.PASSED)   # R-076 doesn't need DAX
+
+    def test_dax_reader(self):
+        toks = sr.dax_tokens("'Sales Table'[Rep] = \"a\"\"b\" && f(1)")
+        self.assertEqual(toks, [("T", "Sales Table"), ("C", "Rep"), ("O", "="), ("S", 'a"b'), ("O", "&&"),
+                                ("I", "f"), ("P", "("), ("I", "1"), ("P", ")")])
+        self.assertEqual(sr.dax_functions(toks), {"F"})
+
+
+class Bypass(unittest.TestCase):
+    """R-078: nobody outside a workspace's owning team holds rights that skip RLS."""
+
+    def ws(self, saved=None, name="Sales Analytics", **changes) -> sr.Finding:
+        r = evaluate(saved, **changes)
+        return next(f for f in r.findings if f.rule_id == BYP and f.workspace == name)
+
+    def users(self, *users, name="Sales Analytics", model_users=None) -> dict:
+        def change(s):
+            w = workspace(s, name)
+            w["users"] = list(users)
+            for d in w["datasets"]:
+                d["users"] = list(model_users or [])
+        return edited(change)
+
+    def test_owning_group_passes(self):
+        saved = self.users({"displayName": "Sales Team", "principalType": "Group", "groupUserAccessRight": "Admin"},
+                           {"displayName": "Readers", "principalType": "Group", "groupUserAccessRight": "Viewer"})
+        f = self.ws(saved)
+        self.assertEqual(f.status, rules.PASSED)
+
+    def test_owning_group_matched_by_object_id_and_any_case(self):
+        teams = ((("sales*",), frozenset({"00000000-0000-4000-8000-000000000999"})),)
+        saved = self.users({"displayName": "x", "graphId": "00000000-0000-4000-8000-000000000999",
+                            "principalType": "GROUP", "groupUserAccessRight": "member"})
+        self.assertEqual(self.ws(saved, owning_teams=teams).status, rules.PASSED)
+
+    def test_other_group_fails(self):
+        saved = self.users({"displayName": "Planted Group Name", "principalType": "Group", "groupUserAccessRight": "Contributor"})
+        f = self.ws(saved)
+        self.assertEqual(f.result.problems, ("1 group outside the owning team with Contributor access",))
+        self.assertEqual(f.codes, ("other_group_access",))
+        self.assertNotIn("Planted", "\n".join(f.lines()))
+
+    def test_guest_always_fails_even_with_individuals_not_checked(self):
+        guest = {"displayName": "G", "principalType": "User", "userType": "Guest", "groupUserAccessRight": "Member"}
+        f = self.ws(self.users(guest), individuals="not_checked")
+        self.assertEqual((f.status, f.codes), (rules.FAILED, ("guest_access",)))
+        self.assertEqual(f.result.problems, ("1 guest user with Member access (guests are always flagged)",))
+
+    def test_individuals_fail_or_not_checked(self):
+        person = {"displayName": "P", "graphId": "p1", "principalType": "User", "groupUserAccessRight": "Admin"}
+        f = self.ws(self.users(person))
+        self.assertEqual(f.result.problems, ("1 individual with Admin access (access should come through an owning group)",))
+        f = self.ws(self.users(person), individuals="not_checked")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("individual_unknown_team",)))
+        self.assertIn("group membership isn't in the scan", f.result.not_checked[0])
+
+    def test_app_counts_as_an_individual(self):
+        app = {"displayName": "Pipeline App", "principalType": "App", "groupUserAccessRight": "Admin"}
+        self.assertEqual(self.ws(self.users(app)).codes, ("app_access",))
+
+    def test_viewer_is_ignored_unless_added(self):
+        viewer = {"displayName": "V", "principalType": "User", "groupUserAccessRight": "Viewer"}
+        self.assertEqual(self.ws(self.users(viewer)).status, rules.PASSED)
+        f = self.ws(self.users(viewer), access_rights=("admin", "member", "contributor", "viewer"))
+        self.assertEqual(f.codes, ("individual_access",))
+
+    def test_model_write_users(self):
+        writer = {"displayName": "W", "graphId": "w1", "principalType": "User", "datasetUserAccessRight": "ReadWrite"}
+        reader = {"displayName": "R", "graphId": "r1", "principalType": "User", "datasetUserAccessRight": "ReadReshareExplore"}
+        f = self.ws(self.users(model_users=[writer, reader]))
+        self.assertEqual(f.result.problems, ("1 individual with write permission on 2 semantic models "
+                                             "(Finance Model, Sales Model) (access should come through an owning group)",))
+
+    def test_people_counted_once(self):
+        a = {"displayName": "A", "graphId": "a1", "principalType": "User", "groupUserAccessRight": "Admin"}
+        b = {"displayName": "B", "graphId": "b1", "principalType": "User", "groupUserAccessRight": "Admin"}
+        f = self.ws(self.users(a, dict(a), b))
+        self.assertEqual(f.result.problems[0], "2 individuals with Admin access (access should come through an owning group)")
+
+    def test_no_owning_team_is_not_checked(self):
+        f = self.ws(owning_teams=())
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("no_owning_team",)))
+
+    def test_two_matching_entries_add_up(self):
+        teams = ((("sales*",), frozenset({"sales team"})), (("*analytics",), frozenset({"planted group name"})))
+        saved = self.users({"displayName": "Sales Team", "principalType": "Group", "groupUserAccessRight": "Admin"},
+                           {"displayName": "Planted Group Name", "principalType": "Group", "groupUserAccessRight": "Member"})
+        self.assertEqual(self.ws(saved, owning_teams=teams).status, rules.PASSED)
+
+    def test_workspace_without_rls_models_has_nothing_to_check(self):
+        def change(s):
+            for d in workspace(s, "Finance")["datasets"]:
+                d.update(roles=[], isEffectiveIdentityRolesRequired=False)
+        self.assertEqual(self.ws(edited(change), name="Finance").status, sr.NOTHING)
+
+    def test_known_rls_model_beats_an_unknown_one(self):
+        def change(s):
+            model(s, "Campaign Spend Upload").update(roles=[{"name": "R", "members": []}])
+        f = self.ws(edited(change), name="Marketing Sandbox")
+        self.assertEqual(f.codes, ("no_owning_team",))
+
+    def test_stale_and_old_access(self):
+        def stale(s):
+            s["complete"] = False
+            s["freshness"][workspace(s, "Finance")["id"]].update(stale=True, reason="throttled")
+        self.assertEqual(self.ws(edited(stale), name="Finance").codes, ("stale",))
+        f = self.ws(now=T0 + dt.timedelta(hours=24))
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("old_access",)))
+
 
 
 class Settings(ScanProject):
@@ -461,6 +713,38 @@ class Settings(ScanProject):
 
     def test_enabled_must_be_true_or_false(self):
         self.assertIn("must be true or false", self.problems("service_rules.rls.has_role.enabled", "no")[0])
+
+    def test_filters_and_bypass_refusals(self):
+        f, b = "service_rules.rls.filters.", "service_rules.rls.bypass."
+        cases = [
+            (f + "identity_functions", ["USERPRINCIPALNAME", "ME"], "unknown identity function"),
+            (f + "identity_functions", ["USERNAME", "username"], "more than once"),
+            (f + "other_identity_functions", "warn", "must be one of fail, note"),
+            (f + "static_filters", "pass", "must be one of pass_with_note, fail"),
+            (f + "person_columns", "(", "not a valid regular expression"),
+            (f + "person_columns", "(?i)(owner)?", "matches an empty column name"),
+            (f + "person_columns", "x" * 301, "longer than 300"),
+            (b + "access_rights", ["Admin", "Member"], "must include Admin, Member, Contributor"),
+            (b + "model_write_rights", ["ReadWrite", "ReadWriteReshare", "ReadWriteReshareExplore"], "missing ReadWriteExplore"),
+            (b + "individuals", "pass", "must be one of fail, not_checked"),
+            (b + "owning_teams", [{"workspaces": ["a"]}], "exactly workspaces and groups"),
+            (b + "owning_teams", [{"workspaces": [], "groups": ["g"]}], "non-empty list of names"),
+        ]
+        original = self.project.settings.read_bytes()
+        for dotted, value, words in cases:
+            self.project.settings.write_bytes(original)
+            found = [p for p in self.problems(dotted, value) if p.startswith(dotted)]
+            self.assertTrue(found and words in found[0], (dotted, value, found))
+        for dotted, value in ((f + "identity_functions", []),
+                              (b + "access_rights", ["Admin", "Member", "Contributor", "Viewer"])):
+            self.project.settings.write_bytes(original)
+            self.assertEqual(self.problems(dotted, value), [])
+
+    def test_demo_owning_teams_and_template_has_none(self):
+        self.assertEqual(len(load_setting(self.project, "service_rules.rls.bypass.owning_teams")), 2)
+        import shutil
+        shutil.copy2(self.project.settings_template, self.project.settings)
+        self.assertEqual(load_setting(self.project, "service_rules.rls.bypass.owning_teams"), [])
 
     def test_a_missing_key_is_refused_and_rules_dont_run(self):
         support.settings_edit.remove_key(self.project.settings, "service_rules.rls.members_are_groups")
@@ -554,6 +838,33 @@ class Command(ScanProject):
         self.run_main("--rules", "--where", "--expect-fixture")
         after = {p: p.read_bytes() for p in self.project.root.rglob("*") if p.is_file() and ".git" not in p.parts}
         self.assertEqual(before, after)
+
+
+    def test_status_screen_section(self):
+        from countersign_core import status
+        self.run_main()
+        section = status._service_rules(self.project)
+        self.assertIsNone(section.problem)
+        self.assertEqual(section.overall, rules.FAILED)
+        self.assertEqual(len(section.rule_lines), 4)
+        self.assertEqual(len(section.failed), 10)
+        self.assertEqual(len(section.not_checked), 5)
+        self.assertEqual(len(section.notes), 1)
+        self.assertEqual(len(section.rows), 20)
+        self.assertTrue(all(line.endswith(")") or ":" in line for line in section.failed))
+
+    def test_status_screen_section_with_a_broken_rulebook(self):
+        from countersign_core import status
+        support.settings_edit.set_value(self.project.settings, "service_rules.rls.bypass.individuals", "pass")
+        self.assertIn("the rulebook can't be read", status._service_rules(self.project).problem)
+
+    def test_exposure_report_counts_findings_sent_to_ai(self):
+        import ai_exposure_report as report
+        lines = report.service_scan_section([])
+        self.assertIn("Service rule findings delivered to AI: **0** (counted from the audit log). Nothing in "
+                      "Countersign sends findings to AI.", lines)
+        lines = report.service_scan_section([{"sent_by_source_type": {"service_rules": 2}}])
+        self.assertTrue(any("Service rule findings delivered to AI: **2**" in line for line in lines))
 
 
 if __name__ == "__main__":
