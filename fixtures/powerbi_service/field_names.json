@@ -38,7 +38,9 @@
     "workspaces/datasets/tables/columns/formatString",
     "workspaces/datasets/tables/columns/summarizeBy (0 of 69 real columns; the uploaded CSV's model in the fixture has none either)",
     "workspaces/datasets/tables/measures/description",
-    "workspaces/reports/datasetWorkspaceId"
+    "workspaces/reports/datasetWorkspaceId",
+    "workspaces/reports/endorsementDetails",
+    "workspaces/reports/sensitivityLabel"
    ]
   },
   "links": "docs/plans/service_scan_changed.md, 'Field names added in commit 2'; docs/plans/service_scan_fixture.md, the fixture correction (no real host may be written under fixtures/)",

@@ -24,7 +24,7 @@ ALL_ON = {o: True for o in scan.OPTIONS}
 FILTERS_ON = {f: True for f in scan.WORKSPACE_FILTERS}
 NOW = dt.datetime(2026, 12, 14, 10, 0, 0, tzinfo=dt.timezone.utc)
 BASE = "https://api.powerbi.com/v1.0/myorg/admin/workspaces/modified"
-SALES, FINANCE, MARKETING = (f"00000000-0000-4000-8000-00000000010{i}" for i in (1, 2, 3))
+SALES, FINANCE, MARKETING, REPORTS = (f"00000000-0000-4000-8000-00000000010{i}" for i in (1, 2, 3, 6))
 
 
 def since_url(moment: dt.datetime, extra: str = "") -> str:
@@ -186,7 +186,9 @@ class Fixture(unittest.TestCase):
         self.assertEqual(fixture.modified_workspaces(True, True, since=NOW - dt.timedelta(hours=1)), [FINANCE])
         self.assertEqual(fixture.modified_workspaces(True, True, since=NOW - dt.timedelta(days=5)), [FINANCE, MARKETING])
         self.assertEqual(fixture.modified_workspaces(True, True, since=NOW - dt.timedelta(minutes=40)), [])
-        self.assertEqual(fixture.modified_workspaces(True, True), [SALES, FINANCE, MARKETING])
+        self.assertEqual(fixture.modified_workspaces(True, True), [SALES, FINANCE, MARKETING, REPORTS])
+        self.assertEqual(fixture.modified_workspaces(True, True, since=NOW - dt.timedelta(days=20)),
+                         [SALES, FINANCE, MARKETING, REPORTS])
 
     def test_like_microsoft_it_refuses_outside_the_window(self):
         for ago in (dt.timedelta(minutes=10), dt.timedelta(days=31)):
@@ -198,7 +200,7 @@ class Fixture(unittest.TestCase):
         self.assertEqual((saved["scan_format"], saved["kind"], saved["kind_reason"]), (2, "full", None))
         self.assertEqual(saved["tenant_key"], scan.tenant_key_of("contoso.example"))
         self.assertEqual(saved["server_started_at"], "2026-12-14T10:00:00Z")
-        self.assertEqual(saved["counts"]["workspaces"], 3)
+        self.assertEqual(saved["counts"]["workspaces"], 4)
 
     def test_format_1_scans_read_as_full_with_no_tenant(self):
         old = {"scan_format": 1, "adapter": "powerbi_admin_api", "complete": True}

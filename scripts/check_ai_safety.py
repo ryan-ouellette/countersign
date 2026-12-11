@@ -2884,8 +2884,8 @@ def _():
     book = _rules_book()
     soon = _RULES_T0 + dt.timedelta(hours=1)
     good = _all_would_pass(_rules_fixture())
-    assert all(f.status == PASSED for f in sr.evaluate(good, "fixture", book, soon).findings), \
-        "test setup: the all-passing copy doesn't pass"
+    assert all(f.status == PASSED for f in sr.evaluate(good, "fixture", book, soon).findings
+               if f.rule_id in sr.RLS_RULES and f.result is not None), "test setup: the all-passing copy doesn't pass"
 
     def variant(change) -> dict:
         out = copy.deepcopy(good)
@@ -2911,7 +2911,7 @@ def _():
         for w in s["result"]["workspaces"]:
             w.pop("users", None)
 
-    schema, users = tuple(sr.RULE_ORDER), (sr.MEMBERS, sr.BYPASS)
+    schema, users = tuple(sr.RLS_RULES), (sr.MEMBERS, sr.BYPASS)    # the RLS rules; R-079 and R-080 below
     cases = {   # name: (scan, adapter, now, rules that must not pass anywhere)
         "adapter none": (good, "none", soon, schema),
         "no scan": (None, "fixture", soon, schema),
@@ -2951,7 +2951,190 @@ def _():
         wrong += [f"{name}: {f.rule_id} passed on {f.subject}" for f in report.findings
                   if f.rule_id in must_not_pass and f.status == PASSED]
     assert not wrong, "; ".join(wrong)
-    return f"{len(runs)} ways a rule can't run, on a copy where every rule would otherwise pass: none passed"
+    return f"{len(runs)} ways an RLS rule can't run, on a copy where every RLS rule would otherwise pass: none passed"
+
+
+def _sources_would_pass(saved: dict) -> dict:
+    """The fixture changed so R-079 and R-080 would pass everywhere (with _sources_book): every model certified, and
+    every data source on a production server, none in personal storage."""
+    import copy
+    out = copy.deepcopy(saved)
+    for w in out["result"]["workspaces"]:
+        for d in w.get("datasets", []):
+            d["endorsementDetails"] = {"endorsement": "Certified"}
+    for i, instance in enumerate(out["result"]["datasourceInstances"]):
+        instance.update(datasourceType="Sql", connectionDetails={"server": f"sql0{i}.contoso.example", "database": "DW"})
+    return out
+
+
+def _sources_book():
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    return replace(sr.load_rulebook(_Project(PROJECT_ROOT)),
+                   environments=(("production", ({"server": "sql0?.contoso.example"},)),))
+
+
+@check("service rules", "a data source or certified model rule never passes when the scan can't show it, the data is "
+                        "stale, there is no environment map or the endorsement is unknown")
+def _():
+    import copy
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    book = _sources_book()
+    soon = _RULES_T0 + dt.timedelta(hours=1)
+    good = _sources_would_pass(_rules_fixture())
+    target = (sr.ENVIRONMENT, sr.PRODUCTION_ONLY)
+    found = [f for f in sr.evaluate(good, "fixture", book, soon).findings if f.rule_id in target]
+    assert found and all(f.status == PASSED for f in found), "test setup: the all-passing copy doesn't pass"
+
+    def variant(change) -> dict:
+        out = copy.deepcopy(good)
+        change(out)
+        return out
+
+    def every_model(change_one):
+        def change(s):
+            for w in s["result"]["workspaces"]:
+                for d in w.get("datasets", []):
+                    change_one(d)
+        return change
+
+    def stale(s):
+        s["complete"] = False
+        for f in s["freshness"].values():
+            f.update(stale=True, reason="throttled")
+
+    both, prod = target, (sr.PRODUCTION_ONLY,)
+    cases = {   # name: (scan, adapter, rulebook, rules that must not pass anywhere)
+        "adapter none": (good, "none", book, both),
+        "no scan": (None, "fixture", book, both),
+        "incomplete scan": (variant(lambda s: s.update(complete=False, missing_workspaces=1)), "fixture", book, both),
+        "datasource_details part missing": (variant(lambda s: s["parts"].update(
+            datasource_details={"status": "missing"})), "fixture", book, both),
+        "lineage part missing": (variant(lambda s: s["parts"].update(lineage={"status": "missing"})), "fixture", book,
+                                 prod),
+        "stale workspaces": (variant(stale), "fixture", book, both),
+        "no environment map": (good, "fixture", replace(book, environments=()), both),
+        "unknown endorsement": (variant(every_model(lambda d: d.update(endorsementDetails={"endorsement": "Gold"}))),
+                                "fixture", book, prod),
+        "no data sources listed": (variant(every_model(lambda d: d.update(datasourceUsages=[], upstreamDataflows=[]))),
+                                   "fixture", book, prod),
+        "data source not described": (variant(every_model(lambda d: d.update(
+            datasourceUsages=[{"datasourceInstanceId": "not-in-the-scan"}]))), "fixture", book, prod),
+        "upstream semantic model": (variant(every_model(lambda d: d.update(
+            upstreamDatasets=[{"targetDatasetId": "x"}]))), "fixture", book, prod),
+        "upstream dataflow not in the scan": (variant(every_model(lambda d: d.update(
+            upstreamDataflows=[{"targetDataflowId": "x"}]))), "fixture", book, prod),
+        "misconfigured data source": (variant(every_model(lambda d: d.update(
+            misconfiguredDatasourceUsages=[{"datasourceInstanceId": "x"}]))), "fixture", book, prod),
+    }
+    wrong = []
+    for name, (saved, adapter, rulebook, must_not_pass) in cases.items():
+        report = sr.evaluate(saved, adapter, rulebook, soon)
+        if report.overall.status == PASSED:
+            wrong.append(f"{name}: the tenant passed")
+        wrong += [f"{name}: {f.rule_id} passed on {f.subject}" for f in report.findings
+                  if f.rule_id in must_not_pass and f.status == PASSED]
+    assert not wrong, "; ".join(wrong)
+    return (f"{len(cases)} ways R-079 or R-080 can't judge, on a copy where both would otherwise pass "
+            f"({len(found)} results): none passed")
+
+
+@check("service rules", "the environment map can't mark everything production or hide a missing map")
+def _():
+    from countersign_core import service_rules as sr
+    from countersign_core.settings import settings_problems
+    project = _scan_project("rules_environments")
+    settings = project.root / "governance" / "organization.yml"
+    original = settings.read_bytes()
+    c = "service_rules.connections."
+    refused = {
+        "a production source of only wildcards": (c + "environments", [{"name": "production",
+                                                                        "sources": [{"server": "*", "path": "?*"}]}]),
+        "a production source naming only a database": (c + "environments", [{"name": "production",
+                                                                              "sources": [{"database": "DW"}]}]),
+        "a source of type alone": (c + "environments", [{"name": "test", "sources": [{"type": "Sql"}]}]),
+        "no production environment": (c + "production", []),
+        "production naming an environment not in the map": (c + "production", ["everything"]),
+        "R-080 without Certified": (c + "production_only.endorsements_checked", ["Promoted"]),
+    }
+    wrong = []
+    for name, (dotted, value) in refused.items():
+        settings.write_bytes(original)
+        settings_edit.set_value(settings, dotted, value)
+        if not [p for p in settings_problems(settings, project) if p.startswith("service_rules.connections")]:
+            wrong.append(f"{name} was accepted")
+    settings.write_bytes(original)
+    settings_edit.set_value(settings, c + "environments", [])
+    assert not settings_problems(settings, project), "test setup: an empty map should be a valid setting"
+    report = sr.evaluate(_rules_fixture(), "fixture", sr.load_rulebook(project), _RULES_T0 + dt.timedelta(hours=1))
+    passed = [f.subject for f in report.findings if f.rule_id in (sr.ENVIRONMENT, sr.PRODUCTION_ONLY)
+              and f.status == PASSED]
+    if passed:
+        wrong.append(f"with no environment map, {len(passed)} results passed")
+    assert not wrong, "; ".join(wrong)
+    return f"{len(refused)} loose maps refused; with no map, R-079 and R-080 show not checked or failed, never passed"
+
+
+@check("service rules", "a data source finding never shows a path, a URL past its host or a person, and one source has "
+                        "one key")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    import scan_service
+    from countersign_core import scan_store
+    from countersign_core import service_rules as sr
+    from countersign_core import source_key
+    from countersign_core import status
+    from countersign_core.project import ROOT_VARIABLE
+    plant = "zzplantedsource"
+    project = _scan_project("rules_sources")
+    address = plant + "-source" + "@" + "contoso.example"
+    planted = [
+        {"datasourceType": "Web", "connectionDetails": {
+            "url": f"https://contoso-my.sharepoint.example/personal/{plant}_contoso_example/Documents/x.csv"}},
+        {"datasourceType": "File", "connectionDetails": {"path": r"\\files.contoso.example\home" + "\\" + plant + r"\x.csv"}},
+        {"datasourceType": "Sql", "connectionDetails": {"server": address, "database": "DW"}},
+        {"datasourceType": "Sql", "connectionDetails": {"server": "sql01.contoso.example", "database": address}},
+        {"datasourceType": "Web", "connectionDetails": {"url": f"https://api.contoso.example/{plant}/data?key={plant}"}},
+        {"datasourceType": "File", "connectionDetails": {"path": "D:\\" + plant + "\\x.csv"}},
+    ]
+    saved = _rules_fixture()
+    patterns = sr.load_rulebook(project).patterns
+    wrong = []
+    for i, instance in enumerate(planted):
+        ref = source_key.source_of(instance, patterns)
+        if plant in ref.shown.lower():
+            wrong.append(f"planted source {i} showed its value")
+        if i < 4 and not ref.restricted:
+            wrong.append(f"planted source {i} wasn't restricted")
+        instance["datasourceId"] = f"00000000-0000-4000-8000-0000000007{90 + i}"
+        saved["result"]["datasourceInstances"].append(instance)
+        saved["result"]["workspaces"][0]["datasets"][0]["datasourceUsages"].append(
+            {"datasourceInstanceId": instance["datasourceId"]})
+    scan_store.save(project, saved)
+    shown = {}
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}):
+        for args in (["--rules"], ["--rules", "--where"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = scan_service.main(args)
+            assert code == 0, f"scan_service.py {' '.join(args)} exited {code}"
+            shown[f"scan_service.py {' '.join(args)}"] = out.getvalue()
+        shown["the Status screen's Service rules section"] = json.dumps(status._service_rules(project).__dict__,
+                                                                        default=str)
+    wrong += [f"a planted value showed in {where}" for where, text in shown.items() if plant in text.lower()]
+    a = source_key.source_of({"datasourceType": "Sql", "connectionDetails": {"server": "tcp:SQL01.Contoso.Example,1433",
+                                                                             "database": "FinanceDW"}}, patterns)
+    b = source_key.source_of({"datasourceType": "sql", "connectionDetails": {"server": "sql01.contoso.example",
+                                                                             "database": "financedw"}}, patterns)
+    if a.key != b.key:
+        wrong.append("two spellings of one source got different keys")
+    assert not wrong, "; ".join(wrong)
+    return (f"{len(planted)} planted data sources (OneDrive, home share, addresses, a URL path and query, a local drive): "
+            f"none showed in {len(shown)} outputs; two spellings of one source share a key")
 
 
 @check("service rules", "a Service rule switched off in the rulebook never passes")

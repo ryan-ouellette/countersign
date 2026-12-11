@@ -130,7 +130,8 @@
                           "memberType": "Group", "identityProvider": "AzureAD"}],
              "tablePermissions": [{"name": "Orders", "filterExpression": "[Sales Rep Email] = USERPRINCIPALNAME()"}]}
           ],
-          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000702"}]
+          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000702"}],
+          "endorsementDetails": {"endorsement": "Promoted"}
         }
       ],
       "reports": [
@@ -138,6 +139,7 @@
          "datasetId": "00000000-0000-4000-8000-000000000201", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
          "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901",
          "createdDateTime": "2026-10-02T10:00:00Z", "modifiedDateTime": "2026-11-20T15:30:00Z",
+         "sensitivityLabel": {"labelId": "00000000-0000-4000-8000-000000000801"},
          "users": [{"displayName": "Analyst One", "emailAddress": "analyst1@contoso.example", "identifier": "analyst1@contoso.example",
                     "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "reportUserAccessRight": "Owner"}]},
         {"id": "00000000-0000-4000-8000-000000000302", "name": "Orders Detail", "reportType": "PowerBIReport", "format": "PBIRLegacy",
@@ -213,13 +215,16 @@
                           "memberType": "Group", "identityProvider": "AzureAD"}],
              "tablePermissions": [{"name": "CostCentre", "filterExpression": "[Owner] = \"budget.owner@contoso.example\""}]}
           ],
-          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000701"}]
+          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000701"},
+                               {"datasourceInstanceId": "00000000-0000-4000-8000-000000000705"}],
+          "endorsementDetails": {"endorsement": "Certified"}
         }
       ],
       "reports": [
         {"id": "00000000-0000-4000-8000-000000000303", "name": "Budget vs Actual", "reportType": "PowerBIReport", "format": "PBIR",
          "datasetId": "00000000-0000-4000-8000-000000000203", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000102",
-         "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904"},
+         "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904",
+         "sensitivityLabel": {"labelId": "00000000-0000-4000-8000-000000000802"}},
         {"id": "00000000-0000-4000-8000-000000000304", "name": "Monthly Statement", "reportType": "PaginatedReport", "format": "RDL",
          "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904"}
       ],
@@ -248,7 +253,8 @@
           "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
           "schemaRetrievalError": "The schema of this semantic model could not be read.",
-          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000703"}]
+          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000703"}],
+          "endorsementDetails": {"endorsement": "Certified"}
         },
         {
           "id": "00000000-0000-4000-8000-000000000206",
@@ -277,13 +283,44 @@
               ]
             }
           ],
-          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000704"}]
+          "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000704"}],
+          "endorsementDetails": {"endorsement": "Certified"}
         }
       ],
       "reports": [
         {"id": "00000000-0000-4000-8000-000000000305", "name": "Campaigns", "reportType": "PowerBIReport", "format": "PBIR",
          "datasetId": "00000000-0000-4000-8000-000000000204", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000103",
          "createdBy": "developer1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000905", "modifiedBy": "developer1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000905"}
+      ],
+      "dashboards": [],
+      "dataflows": [],
+      "datamarts": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "Finance - Reports",
+      "description": "Made up: thin reports on the Finance models.",
+      "type": "Workspace",
+      "state": "Active",
+      "isOnDedicatedCapacity": false,
+      "users": [
+        {"displayName": "Finance Admins", "identifier": "00000000-0000-4000-8000-000000000954",
+         "graphId": "00000000-0000-4000-8000-000000000954", "principalType": "Group", "groupUserAccessRight": "Admin"},
+        {"displayName": "Finance Team", "identifier": "00000000-0000-4000-8000-000000000953",
+         "graphId": "00000000-0000-4000-8000-000000000953", "principalType": "Group", "groupUserAccessRight": "Admin"},
+        {"displayName": "Report Builders", "identifier": "00000000-0000-4000-8000-000000000955",
+         "graphId": "00000000-0000-4000-8000-000000000955", "principalType": "Group", "groupUserAccessRight": "Contributor"}
+      ],
+      "datasets": [],
+      "reports": [
+        {"id": "00000000-0000-4000-8000-000000000306", "name": "Budget Summary", "reportType": "PowerBIReport", "format": "PBIR",
+         "datasetId": "00000000-0000-4000-8000-000000000203", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000102",
+         "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904",
+         "endorsementDetails": {"endorsement": "Promoted"},
+         "sensitivityLabel": {"labelId": "00000000-0000-4000-8000-000000000801"}},
+        {"id": "00000000-0000-4000-8000-000000000307", "name": "Partner Revenue", "reportType": "PowerBIReport", "format": "PBIR",
+         "datasetId": "00000000-0000-4000-8000-000000000299", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000199",
+         "createdBy": "finance.lead@contoso.example", "createdById": "00000000-0000-4000-8000-000000000904", "modifiedBy": "finance.lead@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000904"}
       ],
       "dashboards": [],
       "dataflows": [],
@@ -348,7 +385,9 @@
      "datasourceId": "00000000-0000-4000-8000-000000000703"},
     {"datasourceType": "Web",
      "connectionDetails": {"url": "https://contoso-my.sharepoint.example/personal/jordan_contoso_example/Documents/fec_ie_2024.csv"},
-     "datasourceId": "00000000-0000-4000-8000-000000000704"}
+     "datasourceId": "00000000-0000-4000-8000-000000000704"},
+    {"datasourceType": "Sql", "connectionDetails": {"server": "sql-test.contoso.example", "database": "FinanceDW"},
+     "datasourceId": "00000000-0000-4000-8000-000000000705", "gatewayId": "00000000-0000-4000-8000-000000000601"}
   ],
   "misconfiguredDatasourceInstances": []
 }

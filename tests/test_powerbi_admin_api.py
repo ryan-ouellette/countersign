@@ -297,8 +297,8 @@ class Retries(Blocked):
         saved = self.scan_with(FakeTransport(script={"getInfo": ["error_503"] * 4}))
         batch = saved["batches"][0]
         self.assertEqual((batch["status"], batch["kind"], batch["tries"]), ("failed", "server_error", 4))
-        self.assertEqual(len(batch["workspace_ids"]), 3)
-        self.assertEqual(saved["missing_workspaces"], 3)
+        self.assertEqual(len(batch["workspace_ids"]), 4)
+        self.assertEqual(saved["missing_workspaces"], 4)
 
     def test_timeouts_exhausted_fail_the_batch(self):
         saved = self.scan_with(FakeTransport(script={"scanStatus": ["timeout"] * 4}))
@@ -392,7 +392,7 @@ class Limits(Blocked):
     def test_a_full_scan_matches_the_fixture(self):
         saved = self.scan_with(FakeTransport())
         self.assertTrue(saved["complete"])
-        self.assertEqual(saved["counts"]["workspaces"], 3)
+        self.assertEqual(saved["counts"]["workspaces"], 4)
         self.assertEqual(saved["counts"], scan.run_scan(scan.FixtureScanner(FIXTURE), ALL_ON, FILTERS_ON)["counts"])
         self.assertEqual(saved["calls"]["counts"], {"getInfo": 1, "modified": 1, "scanResult": 1, "scanStatus": 2,
                                                      "token": 1})

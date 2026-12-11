@@ -544,7 +544,7 @@ class Command(ScanProject):
         self.assertEqual((saved["kind"], saved["server_started_at"]),
                          ("changed", scan.iso(start + dt.timedelta(hours=2))))
         self.assertEqual(saved["changes"]["rescanned_ids"], [FINANCE])
-        self.assertIn("Changes: 3 workspaces listed, 1 changed", out)
+        self.assertIn("Changes: 4 workspaces listed, 1 changed", out)
         self.assertFalse((scan_store.scans_dir(self.project) / scan_store.LOCK_FILE).exists())
 
     def test_a_held_lock_stops_a_real_run_before_any_call(self):

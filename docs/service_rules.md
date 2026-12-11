@@ -71,8 +71,8 @@ role rather than guessing.
 
 RLS limits only Viewers. Workspace Admins, Members and Contributors see every row, and so does anyone with Write
 permission on the model itself. So for each workspace that holds an RLS model, Countersign lists who holds those
-rights, leaving out the workspace's owning groups (`owning_teams`: workspace name patterns with `*` and `?`, and the
-groups that own them).
+rights, leaving out the workspace's owning groups (`service_rules.owning_teams`: workspace name patterns with `*` and
+`?`, and the groups that own them; the later workspace and report rules use the same list).
 
 - Passes: only the group "Sales Team" is a Member of "Sales Analytics", and it owns that workspace.
 - Fails: "1 guest user with Member access (guests are always flagged)", "1 individual with Admin access (access should

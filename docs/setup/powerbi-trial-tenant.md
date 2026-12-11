@@ -268,7 +268,8 @@ proves real roles, members and filters come back in the shape the fixture assume
 4. In the Service: Sales Demo, the semantic model, More options (…), **Security**. Add **RLS Test Group** to Static
    Test. Add your **test user directly to UPN Test**: type their email address on the Security page. Adding them
    to the group isn't the same thing, because R-076 sees only a role's direct members. Save.
-5. Locally (never committed), add an owning team for Sales Demo under `service_rules.rls.bypass.owning_teams`:
+5. Locally (never committed), add an owning team for Sales Demo under `service_rules.owning_teams` (before C4a it
+   sat under `service_rules.rls.bypass.owning_teams`):
    `- {workspaces: ["Sales Demo"], groups: ["RLS Test Group"]}`.
 6. Run a **full** scan with `--live`, then `--rules`, then `--compare-fixture`, and check that `roles` now shows in
    both. A full scan sees role and member changes right away (within a minute or two on the trial tenant). The

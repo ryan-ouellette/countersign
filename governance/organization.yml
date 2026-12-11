@@ -82,6 +82,11 @@ service_rules:                             # Service governance rules on the lat
     '00000000-0000-4000-8000-000000000801': confidential   # made-up label IDs
     '00000000-0000-4000-8000-000000000802': internal
     '00000000-0000-4000-8000-000000000803': public
+  owning_teams:                            # which groups own which workspaces (* and ? wildcards, ignoring case). Used
+                                           # by service.rls.bypass, and later the workspace and report rules. Made-up
+                                           # names in this demo file only
+    - {workspaces: ["Sales*"], groups: ["Sales Team"]}
+    - {workspaces: ["Finance*"], groups: ["Finance Team", "Finance Admins"]}
   rls:                                     # row-level security
     has_role:                              # service.rls.has_role (R-075): models at these levels have an RLS role
       enabled: true
@@ -104,10 +109,27 @@ service_rules:                             # Service governance rules on the lat
       access_rights: [Admin, Member, Contributor]        # always these three (Microsoft: they skip RLS); may add Viewer
       model_write_rights: [ReadWrite, ReadWriteReshare, ReadWriteExplore, ReadWriteReshareExplore]   # always all four
       individuals: fail                    # a person (not a group) holding one of those rights: fail | not_checked
-      owning_teams:                        # which groups own which workspaces (* and ? wildcards, ignoring case).
-                                           # Made-up names in this demo file only
-        - {workspaces: ["Sales*"], groups: ["Sales Team"]}
-        - {workspaces: ["Finance"], groups: ["Finance Team"]}
+  connections:                             # what each data source points at (C4a: R-079, R-080)
+    environments:                          # first matching environment wins, in this order. Each source may give type,
+                                           # server, database, host and path (* and ? wildcards, ignoring case); every
+                                           # field given must match, and at least one of server, database, host, path
+      - name: production
+        sources: [{type: Sql, server: "sql0?.contoso.example"}]    # made-up servers
+      - name: test
+        sources: [{type: Sql, server: "*-test.contoso.example"}]
+      - name: development
+        sources: [{type: Sql, server: "*-dev.contoso.example"}]
+    production: [production]               # which environments count as production; never empty
+    environment:                           # service.connections.environment (R-079): every data source is in a known
+                                           # environment; personal storage (OneDrive, user folders) is checked first
+      enabled: true
+      unknown: fail                        # a source matching no environment: fail | note
+      personal_storage: fail               # a source in personal storage: fail | note
+    production_only:                       # service.connections.production_only (R-080): certified models read only
+                                           # production sources (unknown and personal storage are never production)
+      enabled: true
+      endorsements_checked: [Certified]    # always Certified; may add Promoted
+      no_sources: not_checked              # a checked model with no listed sources: not_checked | pass_with_note
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

@@ -27,4 +27,7 @@ schema couldn't be read, a contractor with Member access, and a personal and a d
 default options leave out. It also carries a CSV uploaded in the browser (Connectors C1c): the file lives in the
 uploader's OneDrive, so their username sits inside the data source's URL and the table's query
 (`/personal/jordan_contoso_example/`), as the first live scan showed. Both values must come back restricted. The RLS
-rules' expected results on this tenant are in `expected_rules.json` (C3).
+rules' expected results on this tenant are in `expected_rules.json` (C3). From C4a it also carries certified models
+reading production, test, unknown and personal sources (a test server, `sql-test.contoso.example`, was added), a
+promoted model, labels on two reports (one lower than its model's level), and a fourth workspace, "Finance -
+Reports", holding thin reports only (groups as users, one report whose model isn't in the scan).

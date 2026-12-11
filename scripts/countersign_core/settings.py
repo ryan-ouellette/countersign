@@ -562,7 +562,8 @@ def _one_of(choices: tuple[str, ...]) -> Check:
     return check
 
 
-def _words_from(known: tuple[str, ...], floor: tuple[str, ...], what: str, may_be_empty: bool) -> Check:
+def _words_from(known: tuple[str, ...], floor: tuple[str, ...], what: str, may_be_empty: bool,
+                why: str = "Microsoft: they skip or define RLS") -> Check:
     """A list of words from a closed list, compared ignoring case, without repeats, holding at least `floor`."""
     def check(key: str, value: Any, _: Project | None) -> list[str]:
         if not isinstance(value, list) or (not value and not may_be_empty):
@@ -576,8 +577,7 @@ def _words_from(known: tuple[str, ...], floor: tuple[str, ...], what: str, may_b
             problems.append(f"{key}: lists one more than once")
         missing = [f for f in floor if f.lower() not in words]
         if missing:
-            problems.append(f"{key}: must include {', '.join(floor)} (Microsoft: they skip or define RLS); missing "
-                            f"{', '.join(missing)}")
+            problems.append(f"{key}: must include {', '.join(floor)} ({why}); missing {', '.join(missing)}")
         return problems
     return check
 
@@ -611,6 +611,100 @@ def _owning_teams(key: str, value: Any, _: Project | None) -> list[str]:
             items = team[part]
             if not isinstance(items, list) or not items or not all(isinstance(t, str) and t.strip() for t in items):
                 problems.append(f"{where}.{part}: must be a non-empty list of names")
+    return problems
+
+
+# ---------------------------------------------------------------- data sources and environments (Connectors C4a)
+
+ENDORSEMENTS = ("Certified", "Promoted")                                                # Microsoft's endorsement values
+ENDORSEMENTS_FLOOR = ("Certified",)
+ENVIRONMENT_FIELDS = ("type", "server", "database", "host", "path")                  # source_key.FIELDS
+ADDRESS_FIELDS = ("server", "database", "host", "path")
+MAX_ENVIRONMENTS = 100
+MAX_SOURCES = 500
+MAX_PATTERN = 200
+UNKNOWN_SOURCE_CHOICES = ("fail", "note")
+NO_SOURCES_CHOICES = ("not_checked", "pass_with_note")
+
+
+def _only_wildcards(text: str) -> bool:
+    return not text.replace("*", "").replace("?", "").strip()
+
+
+def _environments(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of {{name: ..., sources: [...]}} ([] for no map), found {_kind(value)}"]
+    if len(value) > MAX_ENVIRONMENTS:
+        return [f"{key}: lists {len(value)} environments; at most {MAX_ENVIRONMENTS}"]
+    problems, names, total = [], set(), 0
+    for i, env in enumerate(value):
+        where = f"{key}[{i}]"
+        if not isinstance(env, dict) or set(env) != {"name", "sources"}:
+            problems.append(f"{where}: must have exactly name and sources")
+            continue
+        name = env["name"]
+        if not isinstance(name, str) or not _WORD.fullmatch(name):
+            problems.append(f"{where}.name: must be a plain word (letters, digits and _), found {_kind(name)}")
+        elif name.lower() in names:
+            problems.append(f"{where}.name: {name} is listed twice")
+        else:
+            names.add(name.lower())
+        sources = env["sources"]
+        if not isinstance(sources, list) or not sources:
+            problems.append(f"{where}.sources: must be a non-empty list of sources")
+            continue
+        total += len(sources)
+        for j, source in enumerate(sources):
+            at = f"{where}.sources[{j}]"
+            if not isinstance(source, dict) or not source:
+                problems.append(f"{at}: must be a map of {', '.join(ENVIRONMENT_FIELDS)}")
+                continue
+            extra = sorted(str(k) for k in source if k not in ENVIRONMENT_FIELDS)
+            if extra:
+                problems.append(f"{at}: unknown key {', '.join(extra)}; choose from {', '.join(ENVIRONMENT_FIELDS)}")
+            for field, pattern in source.items():
+                if field in ENVIRONMENT_FIELDS and (not isinstance(pattern, str) or not pattern.strip()
+                                                    or len(pattern) > MAX_PATTERN):
+                    problems.append(f"{at}.{field}: must be a pattern of 1 to {MAX_PATTERN} characters")
+            if not any(f in source for f in ADDRESS_FIELDS):
+                problems.append(f"{at}: must give at least one of {', '.join(ADDRESS_FIELDS)} (type alone would match "
+                                "every source of that type)")
+    if total > MAX_SOURCES:
+        problems.append(f"{key}: lists {total} sources; at most {MAX_SOURCES}")
+    return problems
+
+
+def _production(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list) or not value:
+        return [f"{key}: must be a non-empty list of environment names, found {_kind(value)}"]
+    problems = [f"{key}[{i}]: must be a plain word, found {_kind(v)}" for i, v in enumerate(value)
+                if not isinstance(v, str) or not _WORD.fullmatch(v)]
+    words = [str(v).lower() for v in value]
+    if len(words) != len(set(words)):
+        problems.append(f"{key}: lists one more than once")
+    return problems
+
+
+def _connections_block(key: str, value: dict, _: Project | None) -> list[str]:
+    """Across keys: every production name is an environment in the map (when there is a map), and no production
+    source is so loose that it marks everything production."""
+    envs = value.get("environments")
+    production = value.get("production")
+    if not isinstance(envs, list) or not isinstance(production, list) or not envs:
+        return []
+    known = {str(e.get("name")).lower(): e for e in envs if isinstance(e, dict)}
+    problems = [f"{key}.production: {p} isn't an environment in {key}.environments"
+                for p in production if isinstance(p, str) and p.lower() not in known]
+    for p in production:
+        env = known.get(str(p).lower())
+        for j, source in enumerate((env or {}).get("sources") or []):
+            if not isinstance(source, dict):
+                continue
+            pinned = [f for f in ("server", "host", "path")
+                      if isinstance(source.get(f), str) and not _only_wildcards(source[f])]
+            if not pinned:
+                problems.append(f"{key}.environments ({p}).sources[{j}]: a production source must name a server, host "
+                                "or path that isn't only * and ? (it would mark every source production)")
     return problems
 
 
@@ -671,6 +765,8 @@ SHAPE: dict = {
     },
     "service_rules": {
         "sensitivity_labels": Leaf(_label_map, "built; Power BI label ID -> level, for the Service rules (C3)"),
+        "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces (service.rls.bypass, later the "
+                                            "workspace and report rules)"),
         "rls": {
             "has_role": {
                 "enabled": Leaf(_flag, "built; service.rls.has_role (R-075); off shows not checked"),
@@ -695,7 +791,25 @@ SHAPE: dict = {
                 "model_write_rights": Leaf(_words_from(MODEL_RIGHTS, MODEL_WRITE_FLOOR, "model rights", False),
                                            "built; always the four Write rights"),
                 "individuals": Leaf(_one_of(INDIVIDUAL_CHOICES), "built; fail or not_checked"),
-                "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces"),
+            },
+        },
+        "connections": {
+            "environments": Leaf(_environments, "built; which environment each data source is in, first match wins "
+                                                "([] = no map: R-079 and R-080 not checked)"),
+            "production": Leaf(_production, "built; which environments count as production; never empty"),
+            "environment": {
+                "enabled": Leaf(_flag, "built; service.connections.environment (R-079); off shows not checked"),
+                "unknown": Leaf(_one_of(UNKNOWN_SOURCE_CHOICES), "built; a source matching no environment: fail or note"),
+                "personal_storage": Leaf(_one_of(UNKNOWN_SOURCE_CHOICES), "built; a source in personal storage: fail "
+                                                                          "or note"),
+            },
+            "production_only": {
+                "enabled": Leaf(_flag, "built; service.connections.production_only (R-080); off shows not checked"),
+                "endorsements_checked": Leaf(_words_from(ENDORSEMENTS, ENDORSEMENTS_FLOOR, "endorsements", False,
+                                                         "R-080 is about certified models"),
+                                             "built; always Certified; may add Promoted"),
+                "no_sources": Leaf(_one_of(NO_SOURCES_CHOICES), "built; a checked model with no listed sources: "
+                                                                "not_checked or pass_with_note"),
             },
         },
     },
@@ -728,6 +842,7 @@ SHAPE: dict = {
 
 
 BLOCK_RULES["sensitivity"] = _sensitivity_block
+BLOCK_RULES["service_rules.connections"] = _connections_block
 
 
 # ---------------------------------------------------------------- walking the file against the shape

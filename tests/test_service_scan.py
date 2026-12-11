@@ -22,8 +22,8 @@ ALL_ON = {o: True for o in scan.OPTIONS}
 FILTERS_ON = {f: True for f in scan.WORKSPACE_FILTERS}
 # Counted by hand from fixtures/powerbi_service/contoso/scan_result.json, default options (personal and deleted
 # workspaces left out).
-HAND_COUNT = {"workspaces": 3, "semantic_models": 5, "tables": 8, "columns": 28, "measures": 8, "roles": 4,
-              "reports": 5, "dashboards": 1, "dataflows": 1, "data_sources": 4, "people": 6}
+HAND_COUNT = {"workspaces": 4, "semantic_models": 5, "tables": 8, "columns": 28, "measures": 8, "roles": 4,
+              "reports": 7, "dashboards": 1, "dataflows": 1, "data_sources": 5, "people": 6}
 # The uploaded CSV (Connectors C1c): its OneDrive path names the uploader in these two values.
 ONEDRIVE_PATHS = ["workspaces/datasets/tables/source/expression", "datasourceInstances/connectionDetails/url"]
 BUILT_IN = scan.identity_patterns()
@@ -85,11 +85,11 @@ class FixtureScan(ScanProject):
 
     def test_personal_and_deleted_workspaces_are_left_out_by_default(self):
         names = [w["name"] for w in self.do_scan()["result"]["workspaces"]]
-        self.assertEqual(names, ["Sales Analytics", "Finance", "Marketing Sandbox"])
+        self.assertEqual(names, ["Sales Analytics", "Finance", "Marketing Sandbox", "Finance - Reports"])
 
     def test_turning_the_filters_off_includes_them(self):
         saved = self.do_scan(filters={"exclude_personal_workspaces": False, "exclude_inactive_workspaces": False})
-        self.assertEqual(saved["counts"]["workspaces"], 5)
+        self.assertEqual(saved["counts"]["workspaces"], 6)
         self.assertEqual(saved["counts"]["semantic_models"], 6)
         self.assertEqual(saved["counts"]["people"], 7)            # the deleted workspace's former admin
 
@@ -142,7 +142,7 @@ class FixtureScan(ScanProject):
         saved = self.do_scan(scanner=Refusing(self.fixture_dir))
         self.assertFalse(saved["complete"])
         self.assertEqual(saved["batches"][0]["status"], "failed")
-        self.assertEqual(len(saved["batches"][0]["workspace_ids"]), 3)
+        self.assertEqual(len(saved["batches"][0]["workspace_ids"]), 4)
         self.assertIn("refused", saved["batches"][0]["reason"])
         self.assertEqual(saved["parts"]["workspaces"]["status"], scan.PARTIAL)
 
@@ -155,7 +155,7 @@ class FixtureScan(ScanProject):
         self.assertLessEqual(clock.elapsed, scan.DEADLINE_SECONDS)
         self.assertEqual(set(clock.waits), {scan.POLL_SECONDS})          # every 30 seconds (Microsoft: 30 to 60)
         self.assertEqual(saved["counts"]["workspaces"], 0)
-        self.assertEqual(saved["missing_workspaces"], 3)
+        self.assertEqual(saved["missing_workspaces"], 4)
 
     # ---- C1b: the scheduler, an exact Failed, and why models have no tables
     def test_an_exact_failed_status_fails_that_batch_at_once(self):
@@ -164,7 +164,7 @@ class FixtureScan(ScanProject):
         self.assertFalse(saved["complete"])
         batch = saved["batches"][0]
         self.assertEqual((batch["status"], batch["kind"]), ("failed", "failed_status"))
-        self.assertEqual(len(batch["workspace_ids"]), 3)
+        self.assertEqual(len(batch["workspace_ids"]), 4)
         self.assertLess(clock.elapsed, scan.DEADLINE_SECONDS / 2)          # didn't poll to the limit
 
     def test_failed_and_unknown_statuses_in_one_run_other_batches_carry_on(self):

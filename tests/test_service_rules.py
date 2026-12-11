@@ -1,4 +1,4 @@
-"""The Service rule runner and the RLS rules (Connectors C3: R-075 to R-078). All offline: the fixture tenant,
+"""The Service rule runner and its rules (Connectors C3: R-075 to R-078; C4a: R-079, R-080). All offline: the fixture tenant,
 copies of it changed in memory, and a stubbed clock. No real scan is ever read."""
 
 from __future__ import annotations
@@ -75,7 +75,9 @@ class ExpectedTable(unittest.TestCase):
     def test_fixture_matches_expected_rules_json(self):
         expected = sr.load_expected(ROOT)
         self.assertEqual(sr.differences(evaluate(), expected), [])
-        self.assertEqual(len(expected["rows"]), 20)
+        self.assertEqual(len(expected["rows"]), 31)
+        c3 = [r for r in expected["rows"] if r["rule"] in sr.RLS_RULES]
+        self.assertEqual(len(c3), 21)              # C3's 20 rows, plus R-078 on Finance - Reports (no models)
 
     def test_r075_rows(self):
         r = evaluate()
@@ -100,7 +102,8 @@ class ExpectedTable(unittest.TestCase):
 
     def test_personal_and_deleted_workspaces_are_left_out_by_default(self):
         names = {f.workspace for f in evaluate().findings}
-        self.assertEqual(names, {"Sales Analytics", "Finance", "Marketing Sandbox"})
+        self.assertEqual(names, {"Sales Analytics", "Finance", "Marketing Sandbox", "Finance - Reports",
+                                 sr.DATA_SOURCES})
 
     def test_tenant_lines(self):
         r = evaluate()
@@ -109,7 +112,12 @@ class ExpectedTable(unittest.TestCase):
                                                "models: 1 not checked, 1 nothing to check")
         self.assertEqual(sr.rule_line(r, FIL), "service.rls.filters (R-077): roles: 2 passed, 2 failed; "
                                                "models: 1 not checked, 1 nothing to check")
-        self.assertEqual(sr.rule_line(r, BYP), "service.rls.bypass (R-078): workspaces: 2 failed, 1 not checked")
+        self.assertEqual(sr.rule_line(r, BYP), "service.rls.bypass (R-078): workspaces: 2 failed, 1 not checked, "
+                                               "1 nothing to check")
+        self.assertEqual(sr.rule_line(r, sr.ENVIRONMENT), "service.connections.environment (R-079): data sources: "
+                                                          "3 passed, 2 failed")
+        self.assertEqual(sr.rule_line(r, sr.PRODUCTION_ONLY), "service.connections.production_only (R-080): models: "
+                                                              "1 passed, 3 failed, 1 nothing to check")
         self.assertEqual(r.overall.status, rules.FAILED)
         self.assertEqual(r.access_as_of, "2026-12-14T10:00:00Z")
 
@@ -172,8 +180,12 @@ class NotChecked(unittest.TestCase):
 
     def test_dataset_schema_off(self):
         r = evaluate(fixture_scan(dataset_schema=False))
-        self.assert_none_passed(r)
-        self.assertTrue(all("part_missing_dataset_schema" in f.codes for f in r.findings))
+        rls = [f for f in r.findings if f.rule_id in sr.RLS_RULES]
+        for f in rls:
+            self.assertNotEqual(f.status, rules.PASSED, f.subject)
+        self.assertTrue(all("part_missing_dataset_schema" in f.codes for f in rls))
+        # R-079 and R-080 don't need the schema: data sources and lineage are separate parts.
+        self.assertEqual(find(r, sr.PRODUCTION_ONLY, "Finance Model").status, rules.PASSED)
 
     def test_model_without_tables(self):
         r = evaluate(edited(lambda s: model(s, "Sales Model").pop("tables")))
@@ -231,7 +243,7 @@ class NotChecked(unittest.TestCase):
         self.assertEqual(r.overall.status, rules.FAILED)
 
     def test_switched_off(self):
-        r = evaluate(enabled={HAS: False, MEM: False, FIL: False, BYP: False})
+        r = evaluate(enabled={rule: False for rule in sr.RULE_ORDER})
         self.assertTrue(r.findings)
         for f in r.findings:
             self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("switched_off",)))
@@ -727,8 +739,8 @@ class Settings(ScanProject):
             (b + "access_rights", ["Admin", "Member"], "must include Admin, Member, Contributor"),
             (b + "model_write_rights", ["ReadWrite", "ReadWriteReshare", "ReadWriteReshareExplore"], "missing ReadWriteExplore"),
             (b + "individuals", "pass", "must be one of fail, not_checked"),
-            (b + "owning_teams", [{"workspaces": ["a"]}], "exactly workspaces and groups"),
-            (b + "owning_teams", [{"workspaces": [], "groups": ["g"]}], "non-empty list of names"),
+            ("service_rules.owning_teams", [{"workspaces": ["a"]}], "exactly workspaces and groups"),
+            ("service_rules.owning_teams", [{"workspaces": [], "groups": ["g"]}], "non-empty list of names"),
         ]
         original = self.project.settings.read_bytes()
         for dotted, value, words in cases:
@@ -741,15 +753,297 @@ class Settings(ScanProject):
             self.assertEqual(self.problems(dotted, value), [])
 
     def test_demo_owning_teams_and_template_has_none(self):
-        self.assertEqual(len(load_setting(self.project, "service_rules.rls.bypass.owning_teams")), 2)
+        self.assertEqual(len(load_setting(self.project, "service_rules.owning_teams")), 2)
+        self.assertNotIn("owning_teams", load_setting(self.project, "service_rules.rls.bypass"))
         import shutil
         shutil.copy2(self.project.settings_template, self.project.settings)
-        self.assertEqual(load_setting(self.project, "service_rules.rls.bypass.owning_teams"), [])
+        self.assertEqual(load_setting(self.project, "service_rules.owning_teams"), [])
 
     def test_a_missing_key_is_refused_and_rules_dont_run(self):
         support.settings_edit.remove_key(self.project.settings, "service_rules.rls.members_are_groups")
         with self.assertRaises(SettingsError):
             sr.load_rulebook(self.project)
+
+
+ENV, PROD = sr.ENVIRONMENT, sr.PRODUCTION_ONLY
+
+
+def source_finding(report: sr.RulesReport, shown_start: str) -> sr.Finding:
+    return next(f for f in report.findings if f.rule_id == ENV and (f.item or "").startswith(shown_start))
+
+
+def instance(saved: dict, source_id_end: str) -> dict:
+    return next(i for i in saved["result"]["datasourceInstances"] if i["datasourceId"].endswith(source_id_end))
+
+
+class DataSources(unittest.TestCase):
+    """R-079 (properties half): which environment each data source is in (plan section 3)."""
+
+    def test_expected_rows(self):
+        r = evaluate()
+        self.assertEqual(source_finding(r, "Sql sql01").status, rules.PASSED)
+        self.assertEqual(source_finding(r, "Sql sql-test").status, rules.PASSED)        # test is a known environment
+        f = source_finding(r, "Web api")
+        self.assertEqual((f.status, f.result.problems),
+                         (rules.FAILED, ("matches no environment in service_rules.connections.environments",)))
+        f = source_finding(r, "Web contoso-my")
+        self.assertEqual((f.status, f.result.problems), (rules.FAILED, ("points at personal storage",)))
+        self.assertEqual(f.subject, "(data sources) / Web contoso-my.sharepoint.example (personal storage; path not "
+                                    "shown)")
+
+    def test_unknown_and_personal_can_be_notes(self):
+        r = evaluate(unknown_sources="note", personal_storage="note")
+        for start, code in (("Web api", "unknown_environment"), ("Web contoso-my", "personal_storage")):
+            f = source_finding(r, start)
+            self.assertEqual((f.status, f.note_codes), (rules.PASSED, (code,)))
+
+    def test_personal_storage_is_checked_before_the_map(self):
+        everything = (("production", ({"host": "contoso-my.sharepoint.example"}, {"type": "sql", "server": "*"})),)
+        r = evaluate(environments=everything)
+        self.assertEqual(source_finding(r, "Web contoso-my").status, rules.FAILED)
+
+    def test_first_matching_environment_wins(self):
+        envs = (("test", ({"server": "sql01.contoso.example"},)), ("production", ({"server": "sql0?.contoso.example"},)))
+        r = evaluate(environments=envs)
+        self.assertIn(("Sql sql01.contoso.example / FinanceDW", "test", "result.datasourceInstances[0]"),
+                      r.environments)
+        self.assertEqual(find(r, PROD, "Finance Model").status, rules.FAILED)
+
+    def test_no_environment_map_is_not_checked_except_personal_storage(self):
+        r = evaluate(environments=())
+        f = source_finding(r, "Sql sql01")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("no_environment_map",)))
+        self.assertEqual(f.result.not_checked,
+                         ("no environment map (service_rules.connections.environments is empty)",))
+        self.assertEqual(source_finding(r, "Web contoso-my").status, rules.FAILED)
+        self.assertEqual(find(r, PROD, "Finance Model").status, rules.NOT_CHECKED)
+        self.assertEqual(find(r, PROD, "Campaign Spend Upload").status, rules.FAILED)    # personal needs no map
+        self.assertEqual(find(r, PROD, "Budget Model").status, rules.NOT_CHECKED)
+
+    def test_datasource_details_off(self):
+        r = evaluate(fixture_scan(datasource_details=False))
+        found = r.of(ENV)
+        self.assertEqual(len(found), 1)
+        self.assertEqual((found[0].status, found[0].codes), (rules.NOT_CHECKED, ("part_missing_datasource_details",)))
+        for f in r.of(PROD):
+            self.assertNotEqual(f.status, rules.PASSED, f.subject)
+
+    def test_lineage_off(self):
+        r = evaluate(fixture_scan(lineage=False))
+        self.assertEqual(source_finding(r, "Sql sql01").status, rules.PASSED)    # data sources still listed
+        for f in r.of(PROD):
+            self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("part_missing_lineage",)), f.subject)
+
+    def test_a_source_used_only_by_a_stale_workspace_is_not_checked(self):
+        def change(s):
+            s["kind"], s["complete"] = "changed", False
+            s["freshness"][workspace(s, "Finance")["id"]].update(stale=True, reason="throttled",
+                                                                 scanned_at="2026-12-13T09:00:00Z")
+        r = evaluate(edited(change))
+        f = source_finding(r, "Sql sql-test")                           # only Budget Model, in Finance, reads it
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("stale",)))
+        self.assertEqual(source_finding(r, "Sql sql01").status, rules.PASSED)   # Sales Analytics reads it too
+        self.assertEqual(find(r, PROD, "Budget Model").codes, ("stale",))
+        self.assertEqual(find(r, PROD, "Finance Model").status, rules.PASSED)
+
+    def test_switched_off(self):
+        r = evaluate(enabled={**BOOK.enabled, ENV: False})
+        self.assertTrue(r.of(ENV))
+        self.assertTrue(all(f.codes == ("switched_off",) for f in r.of(ENV)))
+        self.assertIn("service_rules.connections.environment.enabled is false", r.of(ENV)[0].result.not_checked[0])
+
+    def test_no_data_sources_is_nothing_to_check(self):
+        r = evaluate(edited(lambda s: s["result"].update(datasourceInstances=[])))
+        self.assertEqual(r.of(ENV), [])
+        self.assertEqual(sr.rule_line(r, ENV), "service.connections.environment (R-079): nothing to check (no data sources)")
+
+    def test_where_lists_where_each_source_points_without_a_path(self):
+        lines = sr.report_lines(evaluate(), where=True)
+        start = lines.index("Where each data source points (5):")
+        self.assertEqual(lines[start + 3], "  Web api.contoso.example (path not shown): matches no environment  "
+                                           "[result.datasourceInstances[2]]")
+        text = "\n".join(lines)
+        for hidden in ("/campaigns", "jordan", "/personal/", "fec_ie_2024"):
+            self.assertNotIn(hidden, text)
+
+
+class ProductionOnly(unittest.TestCase):
+    """R-080: certified models read only production data sources (plan section 4)."""
+
+    def edit_model(self, name, **values) -> dict:
+        def change(s):
+            m = model(s, name)
+            for key, value in values.items():
+                if value is None:
+                    m.pop(key, None)
+                else:
+                    m[key] = value
+        return edited(change)
+
+    def test_expected_rows(self):
+        r = evaluate()
+        self.assertEqual(find(r, PROD, "Finance Model").status, rules.PASSED)     # its upstream dataflow is too
+        self.assertEqual(find(r, PROD, "Sales Model").status, sr.NOTHING)          # promoted isn't checked
+        self.assertEqual(find(r, PROD, "Budget Model").result.problems,
+                         ("reads 1 data source in test (certified models must use production sources)",))
+        self.assertEqual(find(r, PROD, "Marketing Model").result.problems,
+                         ("reads 1 data source that matches no environment (certified models must use production "
+                          "sources)",))
+        self.assertEqual(find(r, PROD, "Campaign Spend Upload").result.problems,
+                         ("reads 1 data source in personal storage (certified models must use production sources)",))
+
+    def test_promoted_can_be_added(self):
+        f = find(evaluate(endorsements_checked=("certified", "promoted")), PROD, "Sales Model")
+        self.assertEqual(f.status, rules.PASSED)
+
+    def test_missing_endorsement_is_not_endorsed(self):
+        f = find(evaluate(self.edit_model("Budget Model", endorsementDetails=None)), PROD, "Budget Model")
+        self.assertEqual(f.status, sr.NOTHING)
+
+    def test_an_endorsement_value_not_known_is_not_checked(self):
+        for value in ({"endorsement": "Gold"}, {"certifiedBy": "x"}, "Certified", {"endorsement": 3}):
+            with self.subTest(value=value):
+                f = find(evaluate(self.edit_model("Budget Model", endorsementDetails=value)), PROD, "Budget Model")
+                self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("unknown_endorsement",)))
+                self.assertEqual(f.result.not_checked, ("endorsement value isn't one Countersign knows",))
+
+    def test_endorsement_compared_ignoring_case(self):
+        saved = self.edit_model("Sales Model", endorsementDetails={"endorsement": " CERTIFIED "})
+        self.assertEqual(find(evaluate(saved), PROD, "Sales Model").status, rules.PASSED)
+
+    def test_zero_sources_is_not_checked_or_a_note(self):
+        saved = self.edit_model("Finance Model", datasourceUsages=[], upstreamDataflows=[])
+        f = find(evaluate(saved), PROD, "Finance Model")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("no_sources",)))
+        self.assertEqual(f.result.not_checked, ("the scan lists no data sources for this model",))
+        f = find(evaluate(saved, no_sources="pass_with_note"), PROD, "Finance Model")
+        self.assertEqual((f.status, f.note_codes), (rules.PASSED, ("no_sources",)))
+
+    def test_an_upstream_model_is_left_to_the_lineage_step(self):
+        saved = self.edit_model("Finance Model", upstreamDatasets=[{"targetDatasetId": "x", "groupId": "y"}])
+        f = find(evaluate(saved), PROD, "Finance Model")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("upstream_model",)))
+        self.assertEqual(f.result.not_checked,
+                         ("reads 1 other semantic model; its sources are checked by the lineage step (later)",))
+        saved = self.edit_model("Budget Model", upstreamDatamarts=[{"targetDatamartId": "x"}])
+        f = find(evaluate(saved), PROD, "Budget Model")
+        self.assertEqual(f.status, rules.FAILED)                      # a production failure still fails
+        self.assertIn("upstream_model", f.codes)
+
+    def test_parts_that_cant_be_followed(self):
+        cases = {
+            "source_not_described": {"datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000799"}]},
+            "misconfigured_source": {"misconfiguredDatasourceUsages": [{"datasourceInstanceId": "z"}]},
+            "dataflow_not_in_scan": {"upstreamDataflows": [{"targetDataflowId": "nowhere", "groupId": "nowhere"}],
+                                     "datasourceUsages": []},
+        }
+        for code, values in cases.items():
+            with self.subTest(code):
+                f = find(evaluate(self.edit_model("Finance Model", **values)), PROD, "Finance Model")
+                self.assertEqual(f.status, rules.NOT_CHECKED)
+                self.assertIn(code, f.codes)
+
+    def test_upstream_dataflow_sources_count(self):
+        def change(s):
+            instance(s, "0704")                                       # make sure the personal source is listed
+            next(d for w in s["result"]["workspaces"] for d in w.get("dataflows", []))["datasourceUsages"] = [
+                {"datasourceInstanceId": "00000000-0000-4000-8000-000000000704"}]
+        f = find(evaluate(edited(change)), PROD, "Finance Model")
+        self.assertEqual(f.result.problems,
+                         ("reads 1 data source in personal storage (certified models must use production sources)",))
+
+    def test_a_source_listed_twice_counts_once(self):
+        saved = self.edit_model("Budget Model", datasourceUsages=[
+            {"datasourceInstanceId": "00000000-0000-4000-8000-000000000705"},
+            {"datasourceInstanceId": "00000000-0000-4000-8000-000000000705".upper()}])
+        self.assertEqual(find(evaluate(saved), PROD, "Budget Model").result.problems,
+                         ("reads 1 data source in test (certified models must use production sources)",))
+
+    def test_a_local_drive_and_a_home_share_are_personal_storage(self):
+        for details in ({"path": r"C:\exports\budget.xlsx"}, {"path": r"\\files.contoso.example\home\someone\b.xlsx"}):
+            with self.subTest(details=details):
+                def change(s, details=details):
+                    instance(s, "0705").update(datasourceType="File", connectionDetails=details)
+                f = find(evaluate(edited(change)), PROD, "Budget Model")
+                self.assertIn("personal_storage", f.codes)
+                self.assertNotIn("someone", " ".join(f.lines()))
+
+    def test_switched_off(self):
+        r = evaluate(enabled={**BOOK.enabled, PROD: False})
+        self.assertTrue(all(f.codes == ("switched_off",) for f in r.of(PROD)))
+        self.assertEqual(len(r.of(PROD)), 5)
+
+    def test_endorsed_count(self):
+        self.assertEqual(evaluate().endorsed, 6)
+        self.assertIn("Endorsed items seen in this scan (promoted or certified models and reports): 6",
+                      sr.report_lines(evaluate()))
+
+
+class ConnectionSettings(ScanProject):
+    """service_rules.owning_teams (moved from rls.bypass) and service_rules.connections: defaults and floors."""
+
+    def problems(self, dotted: str, value) -> list[str]:
+        support.settings_edit.set_value(self.project.settings, dotted, value)
+        return [p for p in settings_problems(self.project.settings, self.project) if p.startswith("service_rules")]
+
+    def test_demo_and_template(self):
+        conn = load_setting(self.project, "service_rules.connections")
+        self.assertEqual([e["name"] for e in conn["environments"]], ["production", "test", "development"])
+        self.assertEqual((conn["production"], conn["environment"]["unknown"], conn["production_only"]["no_sources"]),
+                         (["production"], "fail", "not_checked"))
+        import shutil
+        shutil.copy2(self.project.settings_template, self.project.settings)
+        conn = load_setting(self.project, "service_rules.connections")
+        self.assertEqual((conn["environments"], conn["production"]), ([], ["production"]))
+        self.assertEqual(conn["production_only"]["endorsements_checked"], ["Certified"])
+
+    def test_refusals(self):
+        c = "service_rules.connections."
+        good_env = [{"name": "production", "sources": [{"server": "sql01.contoso.example"}]}]
+        cases = [
+            (c + "environments", "x", "must be a list"),
+            (c + "environments", [{"name": "production"}], "exactly name and sources"),
+            (c + "environments", [{"name": "prod env", "sources": [{"server": "a"}]}], "plain word"),
+            (c + "environments", good_env * 2, "listed twice"),
+            (c + "environments", [{"name": "test", "sources": []}], "non-empty list of sources"),
+            (c + "environments", [{"name": "test", "sources": [{"type": "Sql"}]}], "type alone"),
+            (c + "environments", [{"name": "test", "sources": [{"server": "a", "port": "1"}]}], "unknown key port"),
+            (c + "environments", [{"name": "test", "sources": [{"server": ""}]}], "1 to 200 characters"),
+            (c + "environments", [{"name": f"e{i}", "sources": [{"server": "a"}]} for i in range(101)], "at most 100"),
+            (c + "environments", [{"name": "production", "sources": [{"server": "*"}]}], "isn't only * and ?"),
+            (c + "environments", [{"name": "production", "sources": [{"database": "FinanceDW"}]}], "isn't only * and ?"),
+            (c + "production", [], "non-empty list"),
+            (c + "production", ["live"], "live isn't an environment"),
+            (c + "environment.unknown", "pass", "must be one of fail, note"),
+            (c + "environment.personal_storage", "ignore", "must be one of fail, note"),
+            (c + "production_only.endorsements_checked", ["Promoted"], "must include Certified"),
+            (c + "production_only.endorsements_checked", ["Certified", "Gold"], "unknown endorsement"),
+            (c + "production_only.no_sources", "pass", "must be one of not_checked, pass_with_note"),
+            (c + "production_only.enabled", "yes", "must be true or false"),
+        ]
+        original = self.project.settings.read_bytes()
+        for dotted, value, words in cases:
+            with self.subTest(dotted=dotted, value=str(value)[:60]):
+                self.project.settings.write_bytes(original)
+                found = self.problems(dotted, value)
+                self.assertTrue(any(words in p for p in found), found)
+
+    def test_allowed(self):
+        c = "service_rules.connections."
+        original = self.project.settings.read_bytes()
+        for dotted, value in ((c + "environments", []),
+                              (c + "environments", [{"name": "production", "sources": [{"host": "*.contoso.example"}]},
+                                                    {"name": "other", "sources": [{"database": "*"}]}]),
+                              (c + "production_only.endorsements_checked", ["promoted", "Certified"])):
+            with self.subTest(dotted=dotted):
+                self.project.settings.write_bytes(original)
+                self.assertEqual(self.problems(dotted, value), [])
+
+    def test_rulebook_reads_the_block(self):
+        book_ = sr.load_rulebook(self.project)
+        self.assertEqual(book_.environments[0], ("production", ({"type": "sql", "server": "sql0?.contoso.example"},)))
+        self.assertEqual((book_.production, book_.endorsements_checked), (frozenset({"production"}), ("certified",)))
+        self.assertEqual(sr.owners_of("Finance - Reports", book_), frozenset({"finance team", "finance admins"}))
 
 
 class Command(ScanProject):
@@ -846,11 +1140,11 @@ class Command(ScanProject):
         section = status._service_rules(self.project)
         self.assertIsNone(section.problem)
         self.assertEqual(section.overall, rules.FAILED)
-        self.assertEqual(len(section.rule_lines), 4)
-        self.assertEqual(len(section.failed), 10)
+        self.assertEqual(len(section.rule_lines), 6)
+        self.assertEqual(len(section.failed), 15)
         self.assertEqual(len(section.not_checked), 5)
         self.assertEqual(len(section.notes), 1)
-        self.assertEqual(len(section.rows), 20)
+        self.assertEqual(len(section.rows), 31)
         self.assertTrue(all(line.endswith(")") or ":" in line for line in section.failed))
 
     def test_status_screen_section_with_a_broken_rulebook(self):

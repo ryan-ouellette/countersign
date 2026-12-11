@@ -1,4 +1,4 @@
-"""The Service rule runner and the row-level security rules (Connectors step C3, R-072, R-075 to R-078).
+"""The Service rule runner and its rules (Connectors steps C3 and C4a: R-072, R-075 to R-080).
 
 Runs automatic rules on the newest saved Power BI Service scan of the configured adapter. Every rule goes through
 rules.run, so a rule whose access is missing is "not checked", never "passed" (R-072). Access is worked out per
@@ -11,12 +11,15 @@ leaves the rest of the tenant checked.
     report_lines(report, where)   what scan_service.py --rules prints: counts, then findings
     expected_rows / differences   the results against fixtures/powerbi_service/contoso/expected_rules.json
 
-Rules built: service.rls.has_role (R-075), service.rls.members_are_groups (R-076), service.rls.filters (R-077) and
-service.rls.bypass (R-078). R-077 reads DAX filter text with a small reader (no parser, nothing evaluated): it refuses
+Rules built: service.rls.has_role (R-075), service.rls.members_are_groups (R-076), service.rls.filters (R-077),
+service.rls.bypass (R-078), service.connections.environment (R-079, the properties half: which environment each data
+source is in, from source_key.py and the environment map) and service.connections.production_only (R-080: certified
+models read only production data sources, their upstream dataflows' included). R-077 reads DAX filter text with a small reader (no parser, nothing evaluated): it refuses
 to guess, and shows "not checked" when quotes or brackets don't balance. Filter text is restricted: no finding quotes it.
 
-Results are worked out each time they are read, never stored. A finding names workspaces, models and roles (and their
-counts, levels and member types) and never a person: no name, email, member ID, group name or filter text. A name with a
+Results are worked out each time they are read, never stored. A finding names workspaces, models, roles and data sources (a
+data source by its type, server or host and database only: never a path or a URL past its host), with counts, levels
+and member types, and never a person: no name, email, member ID, group name or filter text. A name with a
 person inside it (an identity pattern matches) isn't shown, and a personal workspace is never named. Nothing here
 imports the AI side or writes the ledger: findings never reach AI or the ledger (decision N11).
 """
@@ -34,18 +37,26 @@ from typing import Any
 from . import rules
 from . import scan_changed
 from . import service_scan as scan
+from . import source_key
 from .project import Project
 from .rules import Access, AccessReport, Result, Rule
 from .settings import IDENTITY_FUNCTIONS, MODEL_RIGHTS, WORKSPACE_RIGHTS, load_setting
+from .source_key import SourceRef
 
 NOTHING = "nothing to check"                 # a rule with no subject here (a model with no roles): never passed
 HAS_ROLE = "service.rls.has_role"
 MEMBERS = "service.rls.members_are_groups"
 FILTERS = "service.rls.filters"
 BYPASS = "service.rls.bypass"
-REQUIREMENT = {HAS_ROLE: "R-075", MEMBERS: "R-076", FILTERS: "R-077", BYPASS: "R-078"}
+ENVIRONMENT = "service.connections.environment"
+PRODUCTION_ONLY = "service.connections.production_only"
+RLS_RULES = (HAS_ROLE, MEMBERS, FILTERS, BYPASS)
+REQUIREMENT = {HAS_ROLE: "R-075", MEMBERS: "R-076", FILTERS: "R-077", BYPASS: "R-078", ENVIRONMENT: "R-079",
+               PRODUCTION_ONLY: "R-080"}
 SETTING = {HAS_ROLE: "service_rules.rls.has_role.enabled", MEMBERS: "service_rules.rls.members_are_groups.enabled",
-           FILTERS: "service_rules.rls.filters.enabled", BYPASS: "service_rules.rls.bypass.enabled"}
+           FILTERS: "service_rules.rls.filters.enabled", BYPASS: "service_rules.rls.bypass.enabled",
+           ENVIRONMENT: "service_rules.connections.environment.enabled",
+           PRODUCTION_ONLY: "service_rules.connections.production_only.enabled"}
 EXPECTED_FILE = scan.FIXTURE_DIR / "expected_rules.json"
 
 MAX_NAME = 120
@@ -74,18 +85,25 @@ class Rulebook:
     model_write_rights: tuple[str, ...] = ()            # lowercased
     individuals: str = "fail"
     owning_teams: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = ()   # (workspace patterns, groups), lowercased
+    environments: tuple[tuple[str, tuple[dict, ...]], ...] = ()           # (name, source entries), in map order
+    production: frozenset[str] = frozenset({"production"})                # lowercased
+    unknown_sources: str = "fail"
+    personal_storage: str = "fail"
+    endorsements_checked: tuple[str, ...] = ("certified",)                # lowercased
+    no_sources: str = "not_checked"
 
 
 def load_rulebook(project: Project) -> Rulebook:
     """Raises SettingsError with every problem; nothing falls back to a default."""
     block = load_setting(project, "service_rules")
-    rls = block["rls"]
+    rls, conn = block["rls"], block["connections"]
     return Rulebook(
         labels={str(k).lower(): v for k, v in block["sensitivity_labels"].items()},
         unclassified_as=load_setting(project, "sensitivity.unclassified_as"),
         full_scan_every_hours=int(load_setting(project, "service_scan.full_scan_every_hours")),
         enabled={HAS_ROLE: rls["has_role"]["enabled"], MEMBERS: rls["members_are_groups"]["enabled"],
-                 FILTERS: rls["filters"]["enabled"], BYPASS: rls["bypass"]["enabled"]},
+                 FILTERS: rls["filters"]["enabled"], BYPASS: rls["bypass"]["enabled"],
+                 ENVIRONMENT: conn["environment"]["enabled"], PRODUCTION_ONLY: conn["production_only"]["enabled"]},
         levels_needing_role=tuple(rls["has_role"]["levels_needing_role"]),
         allowed_member_types=tuple(str(t).lower() for t in rls["members_are_groups"]["allowed_member_types"]),
         patterns=scan.identity_patterns_for(project),
@@ -98,7 +116,15 @@ def load_rulebook(project: Project) -> Rulebook:
         individuals=rls["bypass"]["individuals"],
         owning_teams=tuple((tuple(str(w).lower() for w in team["workspaces"]),
                             frozenset(str(g).strip().lower() for g in team["groups"]))
-                           for team in rls["bypass"]["owning_teams"]),
+                           for team in block["owning_teams"]),
+        environments=tuple((str(env["name"]), tuple({k: str(v).strip().lower() for k, v in entry.items()}
+                                                     for entry in env["sources"]))
+                           for env in conn["environments"]),
+        production=frozenset(str(p).lower() for p in conn["production"]),
+        unknown_sources=conn["environment"]["unknown"],
+        personal_storage=conn["environment"]["personal_storage"],
+        endorsements_checked=tuple(str(e).lower() for e in conn["production_only"]["endorsements_checked"]),
+        no_sources=conn["production_only"]["no_sources"],
     )
 
 
@@ -134,6 +160,7 @@ class Finding:
     notes: tuple[str, ...] = ()
     note_codes: tuple[str, ...] = ()
     where: str = ""                          # a JSON path into the saved scan, for the owner to look up by hand
+    item: str | None = None                  # a data source as it may be shown (C4a); later a report name
 
     @property
     def requirement(self) -> str:
@@ -148,6 +175,8 @@ class Finding:
         parts = [self.workspace] + ([self.model] if self.model is not None else [])
         if self.role is not None:
             parts.append(f'role "{self.role}"')
+        if self.item is not None:
+            parts.append(self.item)
         return " / ".join(parts)
 
     def lines(self) -> list[str]:
@@ -167,6 +196,8 @@ class RulesReport:
     gate: str | None = None                  # why no Service rule could run anywhere
     findings: list[Finding] = field(default_factory=list)
     roles_unreported: int = 0                # models whose RLS flag says roles exist but the scan listed none
+    endorsed: int = 0                        # semantic models and reports the scan says are promoted or certified
+    environments: list[tuple[str, str, str]] = field(default_factory=list)   # (data source shown, where it points, path)
 
     @property
     def overall(self) -> Result:
@@ -174,14 +205,14 @@ class RulesReport:
             return rules.not_checked(self.gate)
         ran = [f.result for f in self.findings if f.result is not None]
         if not ran:
-            return rules.not_checked("nothing was checked: the scan has no semantic model with anything to check")
+            return rules.not_checked("nothing was checked: the scan has nothing any rule could look at")
         return rules.combine(ran)
 
     def of(self, rule_id: str) -> list[Finding]:
         return [f for f in self.findings if f.rule_id == rule_id]
 
 
-RULE_ORDER = (HAS_ROLE, MEMBERS, FILTERS, BYPASS)
+RULE_ORDER = (*RLS_RULES, ENVIRONMENT, PRODUCTION_ONLY)
 
 
 # ---------------------------------------------------------------- the scan: tenant gate, roles, levels, access
@@ -273,9 +304,8 @@ class Context:
     def access_as_of(self) -> str | None:
         return scan.iso(self.full_at) if self.full_at else None
 
-    def access(self, workspace: dict, model: dict | None) -> tuple[AccessReport, dict[Access, str]]:
-        """What a rule on this workspace (and model) can read: an AccessReport with this subject's own reasons, and a
-        reason code for each missing access."""
+    def _parts(self):
+        """The access the scan's parts give, before anything about one subject: (available, missing, codes, lack)."""
         available: set[Access] = {Access.SERVICE_ADMIN_SCAN}
         missing: dict[Access, str] = {}
         codes: dict[Access, str] = {}
@@ -294,11 +324,36 @@ class Context:
             else:
                 lack(access, f"the Service scan's {part} part is {info.get('status')}: {info.get('reason', '')}",
                      f"part_missing_{part}")
+        return available, missing, codes, lack
 
-        stale = self.fresh.get(workspace.get("id"), {})
-        if stale.get("stale"):
-            reason = (f"stale since {stale.get('scanned_at') or 'an unknown time'}: the rescan failed "
-                      f"({stale.get('reason') or 'no reason recorded'}); an older copy is kept")
+    def _stale_reason(self, workspace_id: Any) -> str | None:
+        stale = self.fresh.get(workspace_id, {})
+        if not stale.get("stale"):
+            return None
+        return (f"stale since {stale.get('scanned_at') or 'an unknown time'}: the rescan failed "
+                f"({stale.get('reason') or 'no reason recorded'}); an older copy is kept")
+
+    def source_access(self, used_by: set[str] | None) -> tuple[AccessReport, dict[Access, str]]:
+        """What R-079 can read about one data source. A data source used only by stale workspaces is not checked; when
+        the scan can't say who uses it (no lineage) and any workspace is stale, it isn't either."""
+        available, missing, codes, lack = self._parts()
+        stale_ids = [i for i, f in self.fresh.items() if f.get("stale")]
+        if used_by is None and stale_ids:
+            lack(Access.SERVICE_SCAN_DATASOURCES, "can't tell which workspaces use this data source (the scan's lineage "
+                 "part is missing) and a workspace is stale", "stale_usage_unknown")
+        elif used_by and all(self._stale_reason(i) for i in used_by):
+            reason = self._stale_reason(sorted(used_by)[0])
+            for access in scan.SERVICE_ACCESS:
+                lack(access, f"used only by stale workspaces: {reason}", "stale")
+        return AccessReport(frozenset(available), missing), codes
+
+    def access(self, workspace: dict, model: dict | None) -> tuple[AccessReport, dict[Access, str]]:
+        """What a rule on this workspace (and model) can read: an AccessReport with this subject's own reasons, and a
+        reason code for each missing access."""
+        available, missing, codes, lack = self._parts()
+
+        reason = self._stale_reason(workspace.get("id"))
+        if reason:
             for access in scan.SERVICE_ACCESS:
                 lack(access, reason, "stale")
             return AccessReport(frozenset(available), missing), codes
@@ -636,7 +691,7 @@ def _bypass(s: Subject) -> Result:
         s.codes.append("roles_unknown")
     owners = info["owners"]
     if owners is None:
-        skipped.append("no owning team configured for this workspace (service_rules.rls.bypass.owning_teams)")
+        skipped.append("no owning team configured for this workspace (service_rules.owning_teams)")
         s.codes.append("no_owning_team")
     if skipped:
         return rules.not_checked(*skipped)
@@ -695,6 +750,155 @@ def _judge(s: Subject, kind: str, what: str, problems: list[str], skipped: list[
     s.codes.append(f"{'other_group' if kind == 'group' else kind}_{where}")
 
 
+# ---------------------------------------------------------------- data sources and environments (C4a: R-079, R-080)
+
+DATA_SOURCES = "(data sources)"             # the "workspace" data source findings sit under: they belong to the tenant
+PERSONAL_STORAGE = "personal storage"
+KNOWN_ENDORSEMENTS = ("none", "promoted", "certified")
+PRODUCTION_RULE = "certified models must use production sources"
+
+
+def environment_of(ref: SourceRef, book: Rulebook) -> str | None:
+    """Where a data source points: "personal storage" (checked first, so no pattern can make it production), the
+    first environment whose sources match, or None (matches none)."""
+    if ref.personal:
+        return PERSONAL_STORAGE
+    for name, entries in book.environments:
+        if any(source_key.matches(ref, entry) for entry in entries):
+            return name
+    return None
+
+
+def endorsement_of(item: dict) -> str | None:
+    """none, promoted or certified, lowercased; None when present but not a value Countersign knows. A missing
+    endorsementDetails means not endorsed: the scanner leaves it out of every unendorsed item (plan section 1a)."""
+    details = item.get("endorsementDetails")
+    if details is None:
+        return "none"
+    if not isinstance(details, dict):
+        return None
+    value = details.get("endorsement")
+    if not isinstance(value, str):
+        return None
+    value = value.strip().lower()
+    return value if value in KNOWN_ENDORSEMENTS else None
+
+
+def _environment(s: Subject) -> Result:
+    """R-079 (properties), for one data source: it points at a known environment, never personal storage."""
+    book, ref, env = s.book, s.info["ref"], s.info["environment"]
+    if env == PERSONAL_STORAGE:
+        what, code, choice = "points at personal storage", "personal_storage", book.personal_storage
+    elif not book.environments:
+        s.codes.append("no_environment_map")
+        return rules.not_checked("no environment map (service_rules.connections.environments is empty)")
+    elif env is None:
+        what, code, choice = ("matches no environment in service_rules.connections.environments", "unknown_environment",
+                              book.unknown_sources)
+    else:
+        return rules.passed()
+    if choice == "note":
+        s.note(what, code)
+        return rules.passed()
+    s.codes.append(code)
+    return rules.failed(what)
+
+
+def _production_only(s: Subject) -> Result:
+    """R-080, for one certified model: every data source it reads, and those of its upstream dataflows, is in a
+    production environment. Unknown and personal storage are never production."""
+    book, refs, skipped = s.book, s.info["sources"], list(s.info["skipped"])
+    s.codes.extend(s.info["skipped_codes"])
+    if not refs and not skipped:
+        if book.no_sources == "pass_with_note":
+            s.note("the scan lists no data sources for this model", "no_sources")
+            return rules.passed()
+        s.codes.append("no_sources")
+        return rules.not_checked("the scan lists no data sources for this model")
+    tally: dict[str, int] = {}
+    unjudged = 0
+    for ref in refs:
+        env = environment_of(ref, book)
+        if env != PERSONAL_STORAGE and not book.environments:
+            unjudged += 1
+            continue
+        if env is not None and env != PERSONAL_STORAGE and env.lower() in book.production:
+            continue
+        tally[env if env is not None else ""] = tally.get(env if env is not None else "", 0) + 1
+    if unjudged:
+        skipped.append("no environment map (service_rules.connections.environments is empty)")
+        s.codes.append("no_environment_map")
+    problems = []
+    for env, n in tally.items():
+        ds = _plural(n, "data source")
+        if env == PERSONAL_STORAGE:
+            problems.append(f"reads {ds} in personal storage ({PRODUCTION_RULE})")
+            s.codes.append("personal_storage")
+        elif env == "":
+            problems.append(f"reads {ds} that match{'es' if n == 1 else ''} no environment ({PRODUCTION_RULE})")
+            s.codes.append("unknown_environment")
+        else:
+            problems.append(f"reads {ds} in {env} ({PRODUCTION_RULE})")
+            s.codes.append("non_production_source")
+    return _outcome(problems, skipped)
+
+
+def _id(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def model_sources(model: dict, instances: dict[str, dict], dataflows: dict[str, tuple[dict, dict]], ctx: "Context",
+                  book: Rulebook) -> tuple[list[SourceRef], list[str], list[str]]:
+    """(data sources a model reads, parts that couldn't be followed, their codes): its own datasourceUsages, plus those
+    of each upstream dataflow in the scan (one hop). Another semantic model upstream is the lineage step's (later)."""
+    found: dict[str, SourceRef] = {}
+    not_described = 0
+
+    def take(item: dict) -> None:
+        nonlocal not_described
+        for usage in item.get("datasourceUsages") or []:
+            key = _id(usage.get("datasourceInstanceId") if isinstance(usage, dict) else None)
+            instance = instances.get(key)
+            if instance is None:
+                not_described += 1
+            elif key not in found:
+                found[key] = source_key.source_of(instance, book.patterns)
+
+    take(model)
+    flows_missing = flows_stale = 0
+    for flow in model.get("upstreamDataflows") or []:
+        hit = dataflows.get(_id(flow.get("targetDataflowId") if isinstance(flow, dict) else None))
+        if hit is None:
+            flows_missing += 1
+        elif ctx._stale_reason(hit[1].get("id")):
+            flows_stale += 1
+        else:
+            take(hit[0])
+    others = len(model.get("upstreamDatasets") or []) + len(model.get("upstreamDatamarts") or [])
+    misconfigured = len(model.get("misconfiguredDatasourceUsages") or [])
+
+    skipped, codes = [], []
+    if not_described:
+        skipped.append(f"{_plural(not_described, 'data source')} {'isn' if not_described == 1 else 'aren'}'t "
+                       "described in the scan")
+        codes.append("source_not_described")
+    if misconfigured:
+        skipped.append(f"{_plural(misconfigured, 'misconfigured data source')}")
+        codes.append("misconfigured_source")
+    if flows_missing:
+        skipped.append(f"{_plural(flows_missing, 'upstream dataflow')} {'isn' if flows_missing == 1 else 'aren'}'t "
+                       "in this scan")
+        codes.append("dataflow_not_in_scan")
+    if flows_stale:
+        skipped.append(f"{_plural(flows_stale, 'upstream dataflow')} in a stale workspace")
+        codes.append("dataflow_stale")
+    if others:
+        skipped.append(f"reads {_plural(others, 'other semantic model')}; {'its' if others == 1 else 'their'} sources "
+                       "are checked by the lineage step (later)")
+        codes.append("upstream_model")
+    return list(found.values()), skipped, codes
+
+
 RULES = {
     HAS_ROLE: Rule(HAS_ROLE, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA}), _has_role,
                    description="R-075: models at a level that needs RLS (confidential by default) have at least one role"),
@@ -708,6 +912,12 @@ RULES = {
     BYPASS: Rule(BYPASS, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA, Access.SERVICE_SCAN_USERS}),
                  _bypass,
                  description="R-078: nobody outside a workspace's owning team holds rights that skip RLS"),
+    ENVIRONMENT: Rule(ENVIRONMENT, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_DATASOURCES}), _environment,
+                      description="R-079 (properties): every data source is in a known environment, never personal "
+                                  "storage"),
+    PRODUCTION_ONLY: Rule(PRODUCTION_ONLY, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_LINEAGE,
+                                                      Access.SERVICE_SCAN_DATASOURCES}), _production_only,
+                          description="R-080: certified models read only production data sources"),
 }
 
 
@@ -754,7 +964,14 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
         return report
     ctx = Context(saved, book, now)
     report.access_as_of = ctx.access_as_of
-    for wi, w in enumerate((saved.get("result") or {}).get("workspaces") or []):
+    result_ = saved.get("result") or {}
+    workspaces = [w for w in result_.get("workspaces") or [] if isinstance(w, dict)]
+    instances = {_id(i.get("datasourceId")): i for i in result_.get("datasourceInstances") or [] if isinstance(i, dict)}
+    dataflows = {_id(f.get("objectId")): (f, w) for w in workspaces for f in w.get("dataflows") or []
+                 if isinstance(f, dict)}
+    report.endorsed = sum(1 for w in workspaces for kind in ("datasets", "reports") for item in w.get(kind) or []
+                          if isinstance(item, dict) and endorsement_of(item) in ("promoted", "certified"))
+    for wi, w in enumerate(workspaces):
         w_name = PERSONAL if w.get("type") == scan.PERSONAL_WORKSPACE else safe_name(w.get("name"), book)
         rls: list[tuple[str, dict]] = []          # the workspace's models with roles, for R-078
         unknown: list[str] = []                   # models whose roles can't be known
@@ -800,6 +1017,22 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
                         add(rule_id, "role", result, found, rs, safe_name(role.get("name"), book),
                             f"{where}.roles[{ri}]")
 
+            # R-080 runs on each model the organization checks (certified by default); others have nothing to check.
+            rule = RULES[PRODUCTION_ONLY]
+            ps = Subject(book, w, model)
+            endorsement = endorsement_of(model)
+            if not book.enabled[PRODUCTION_ONLY] or access.lacking(rule.needs):
+                add(PRODUCTION_ONLY, "model", *_run_one(rule, access, codes, ps))
+            elif endorsement is None:
+                add(PRODUCTION_ONLY, "model", rules.not_checked("endorsement value isn't one Countersign knows"),
+                    ["unknown_endorsement"])
+            elif endorsement not in book.endorsements_checked:
+                add(PRODUCTION_ONLY, "model", None, [])
+            else:
+                refs, skipped, skipped_codes = model_sources(model, instances, dataflows, ctx, book)
+                ps.info = {"sources": refs, "skipped": skipped, "skipped_codes": skipped_codes}
+                add(PRODUCTION_ONLY, "model", *_run_one(rule, access, codes, ps), ps)
+
         # R-078 runs on the workspace, when it holds an RLS model (or might: a model whose roles are unknown).
         access, codes = ctx.access(w, None)
         rule = RULES[BYPASS]
@@ -811,7 +1044,44 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
         report.findings.append(Finding(BYPASS, "workspace", w_name, None, None, result,
                                        tuple(dict.fromkeys(found)), tuple(ws.notes), tuple(ws.note_codes),
                                        f"result.workspaces[{wi}]"))
+
+    _data_sources(report, ctx, book, result_, workspaces)
     return report
+
+
+def _data_sources(report: RulesReport, ctx: Context, book: Rulebook, result: dict, workspaces: list[dict]) -> None:
+    """R-079 on each data source of the scan: tenant-level findings under "(data sources)"."""
+    rule = RULES[ENVIRONMENT]
+    listed = result.get("datasourceInstances")
+    if not isinstance(listed, list) or not listed:
+        access, codes = ctx.source_access(set())
+        if not book.enabled[ENVIRONMENT] or access.lacking(rule.needs):
+            result_, found = _run_one(rule, access, codes, Subject(book, {}))
+            report.findings.append(Finding(ENVIRONMENT, "data source", DATA_SOURCES, None, None, result_,
+                                           tuple(found), where="result.datasourceInstances"))
+        return
+    lineage = (ctx.parts.get("lineage") or {}).get("status") in (scan.PRESENT, scan.PARTIAL)
+    used_by: dict[str, set[str]] = {}
+    for w in workspaces:
+        for kind in scan.ITEM_LISTS:
+            for item in w.get(kind) or []:
+                for usage in (item.get("datasourceUsages") or []) if isinstance(item, dict) else []:
+                    if isinstance(usage, dict):
+                        used_by.setdefault(_id(usage.get("datasourceInstanceId")), set()).add(w.get("id"))
+    for i, instance in enumerate(listed):
+        instance = instance if isinstance(instance, dict) else {}
+        ref = source_key.source_of(instance, book.patterns)
+        env = environment_of(ref, book)
+        access, codes = ctx.source_access(used_by.get(_id(instance.get("datasourceId")), set()) if lineage else None)
+        s = Subject(book, {}, info={"ref": ref, "environment": env})
+        result_, found = _run_one(rule, access, codes, s)
+        where = f"result.datasourceInstances[{i}]"
+        report.findings.append(Finding(ENVIRONMENT, "data source", DATA_SOURCES, None, None, result_,
+                                       tuple(dict.fromkeys(found)), tuple(s.notes), tuple(s.note_codes), where,
+                                       ref.shown))
+        pointed = (env if env is not None else "matches no environment") if (
+            env == PERSONAL_STORAGE or book.environments) else "not judged (no environment map)"
+        report.environments.append((ref.shown, pointed, where))
 
 
 def run(project: Project, run_id: str | None = None, now: dt.datetime | None = None) -> RulesReport:
@@ -830,7 +1100,9 @@ def run(project: Project, run_id: str | None = None, now: dt.datetime | None = N
 
 # ---------------------------------------------------------------- lines for the command and the Status screen
 
-KIND_WORDS = {"model": ("model", "models"), "role": ("role", "roles"), "workspace": ("workspace", "workspaces")}
+KIND_WORDS = {"model": ("model", "models"), "role": ("role", "roles"), "workspace": ("workspace", "workspaces"),
+              "data source": ("data source", "data sources")}
+NOTHING_AT_ALL = {ENVIRONMENT: "no data sources"}
 
 
 def rule_line(report: RulesReport, rule_id: str) -> str:
@@ -840,9 +1112,9 @@ def rule_line(report: RulesReport, rule_id: str) -> str:
         return f"{label}: not checked: {report.gate}"
     found = report.of(rule_id)
     if not found:
-        return f"{label}: nothing to check (no semantic models)"
+        return f"{label}: nothing to check ({NOTHING_AT_ALL.get(rule_id, 'no semantic models')})"
     chunks = []
-    for kind in ("role", "model", "workspace"):
+    for kind in ("role", "model", "workspace", "data source"):
         of_kind = [f for f in found if f.kind == kind]
         if not of_kind:
             continue
@@ -869,6 +1141,7 @@ def report_lines(report: RulesReport, where: bool = False) -> list[str]:
     lines.append(f"Tenant: {report.overall.status}")
     if not report.gate:
         lines.append(f"Models whose RLS flag says roles exist but the scan listed none: {report.roles_unreported}")
+        lines.append(f"Endorsed items seen in this scan (promoted or certified models and reports): {report.endorsed}")
     for title, status in (("Failed", rules.FAILED), ("Not checked (never counts as passed)", rules.NOT_CHECKED)):
         found = [(f, line) for f in report.findings if f.status == status for line in f.lines()
                  if (status == rules.FAILED) == (": not checked: " not in line)]
@@ -879,6 +1152,9 @@ def report_lines(report: RulesReport, where: bool = False) -> list[str]:
     if noted:
         lines += ["", f"Notes ({len(noted)}):"]
         lines += [f"  {f.rule_id}  {f.subject}: {n}" + (f"  [{f.where}]" if where else "") for f, n in noted]
+    if where and report.environments:
+        lines += ["", f"Where each data source points ({len(report.environments)}):"]
+        lines += [f"  {shown}: {pointed}  [{at}]" for shown, pointed, at in report.environments]
     lines += ["", "Nothing was sent to AI. Nothing was written to the ledger."]
     return lines
 
@@ -886,8 +1162,8 @@ def report_lines(report: RulesReport, where: bool = False) -> list[str]:
 # ---------------------------------------------------------------- the fixture's expected results
 
 def expected_rows(report: RulesReport) -> list[dict]:
-    return [{"rule": f.rule_id, "workspace": f.workspace, "model": f.model, "role": f.role, "status": f.status,
-             "codes": sorted(f.codes), "notes": sorted(f.note_codes)} for f in report.findings]
+    return [{"rule": f.rule_id, "workspace": f.workspace, "model": f.model, "role": f.role, "item": f.item,
+             "status": f.status, "codes": sorted(f.codes), "notes": sorted(f.note_codes)} for f in report.findings]
 
 
 def load_expected(root: Path) -> dict:
@@ -897,7 +1173,7 @@ def load_expected(root: Path) -> dict:
 def differences(report: RulesReport, expected: dict) -> list[str]:
     """Rows that differ from the expected results, as "subject: got X, expected Y". Empty when they match."""
     def key(row: dict) -> tuple:
-        return row["rule"], row["workspace"], row["model"] or "", row["role"] or ""
+        return row["rule"], row["workspace"], row["model"] or "", row["role"] or "", row.get("item") or ""
 
     def show(row: dict | None) -> str:
         return "(missing)" if row is None else f"{row['status']} {row['codes']}" + (
