@@ -41,6 +41,9 @@ Allowed member types are a setting (`allowed_member_types`, `[Group]` by default
 - Fails: the role "Region Managers" has a person as a member: "1 individual member (members must be groups)". A role
   with nobody in it fails with "no members".
 
+The rule sees only a role's direct members, because the scan doesn't expand groups. Adding a person to a group that
+is a member puts them in the role through the group and isn't flagged; adding them to the role itself is.
+
 ### R-077: every role filters something, safely
 
 Countersign reads each filter's text without running it.

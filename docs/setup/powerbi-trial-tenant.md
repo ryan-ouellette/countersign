@@ -266,11 +266,14 @@ proves real roles, members and filters come back in the shape the fixture assume
    object-level security: the scanner can't read models with it.
 3. Publish to **Sales Demo**, replacing the model.
 4. In the Service: Sales Demo, the semantic model, More options (…), **Security**. Add **RLS Test Group** to Static
-   Test and your **test user** to UPN Test. Save.
+   Test. Add your **test user directly to UPN Test**: type their email address on the Security page. Adding them
+   to the group isn't the same thing, because R-076 sees only a role's direct members. Save.
 5. Locally (never committed), add an owning team for Sales Demo under `service_rules.rls.bypass.owning_teams`:
    `- {workspaces: ["Sales Demo"], groups: ["RLS Test Group"]}`.
-6. Wait 30 minutes (Microsoft's delay), then run a **full** scan with `--live` (not `--changed`: a member change may
-   not mark the workspace modified), then `--rules`, then `--compare-fixture` and check `roles` now shows in both.
+6. Run a **full** scan with `--live`, then `--rules`, then `--compare-fixture`, and check that `roles` now shows in
+   both. A full scan sees role and member changes right away (within a minute or two on the trial tenant). The
+   30-minute delay applies only to `--changed`, which depends on Microsoft's list of modified workspaces (and a
+   member change may not mark a workspace modified).
 7. Expect: R-075 **1 passed** (Retail Analysis) and **1 failed** (the other model); R-076 roles **1 passed** (Static
    Test: a group) and **1 failed** (UPN Test: 1 individual member); R-077 roles **2 passed**, one with the note
    "static filter on table Store (no identity function)"; R-078 Sales Demo **failed** (you, as an individual Admin,

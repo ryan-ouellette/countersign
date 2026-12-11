@@ -43,6 +43,9 @@ Countersign therefore asks "what changed since **30 minutes before the last scan
 workspace is sometimes read twice. The benefit is that a change is never missed. For the same reason, if the last scan
 started less than 30 minutes ago, a changed-only scan does nothing and tells you when to run it again.
 
+A full scan isn't affected by this delay: it reads every workspace as it is now. On the trial tenant on Dec 9, 2026,
+a full scan saw role and member changes within a minute or two.
+
 All of these times come from **Microsoft's clock** (the time Power BI reports when Countersign signs in), not your
 computer's. If your computer's clock is wrong, nothing goes wrong.
 

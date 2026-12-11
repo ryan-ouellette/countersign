@@ -202,7 +202,7 @@ identity functions, no hard-coded person; `person_columns` matches the whole col
 small tokenizer, never run, never shown) and R-078 `bypass` (nobody outside the workspace's `owning_teams` holds Admin,
 Member, Contributor or model Write on a workspace with an RLS model; guests always fail). Findings count people and
 never name one, and never reach AI or the ledger (safety checks). The Status screen has a Service rules section;
-`docs/service_rules.md` explains the rules for an admin; the owner's real-tenant test is section 9e of
+`docs/service_rules.md` explains the rules for an admin; the owner's real-tenant test is section 9e (passed 2026-12-09) of
 `docs/setup/powerbi-trial-tenant.md`. Next: C4's plan.
 
 ## Earlier: step 2, the review app

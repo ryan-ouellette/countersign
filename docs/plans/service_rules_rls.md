@@ -1,7 +1,8 @@
 # Plan: the Service rule runner and the first Service rules, row-level security (Connectors step C3)
 
 Status: **approved, with all ten recommendations under "Questions for me"**, and one change: `person_columns` matches
-the whole column name (section 7). Commit 1 is built (ac245b5); commit 2 is built.
+the whole column name (section 7). **Built and proven on the trial tenant (Dec 9, 2026):** commit 1 (ac245b5) and
+commit 2 (4d8ccef); the real-tenant runs are recorded in `docs/plans/connectors.md`.
 
 **Build notes (commit 1):**
 - The switch is `enabled:`, not `on:` as first drafted: YAML 1.1, which PyYAML reads, takes a bare `on` key as the

@@ -9,7 +9,7 @@ own detailed plan and the owner's approval before it is built.
 | C1 | **Service scan** (`docs/plans/service_scan.md`) | Read a tenant's metadata through the admin scanner APIs and save the scan with a record of which parts it has. Built against a made-up fixture tenant; the real API client is built, tested with the network blocked, and ran complete against the trial tenant on 2026-12-08 (below) | R-073, R-072, R-037, R-051 (collects lineage), N-013 (full scan) |
 | C1c | **Identities inside paths and expressions** | Classify people found inside any text in a scan (OneDrive paths, emails, user folders; organizations can add patterns): the whole value is restricted. Built (`docs/plans/service_scan_identities.md`); the owner checks the 2026-12-08 scan with `scan_service.py --identities` | R-037 |
 | C2 | **First live scan, then changed workspaces only** | Plan: `docs/plans/service_scan_changed.md`. The first live run is done (2026-12-08, below). Built: `scan_service.py --compare-fixture` (field paths, types and counts only), a record of each answer's shape on live runs, `modifiedSince` by Microsoft's time, and changed-only runs (`--changed`) merged into the last snapshot, with removals, stale workspaces, one real scan at a time and a full scan every `full_scan_every_hours`. Proven on the trial tenant by hand on 2026-12-09 (a full scan; changed-only with 0 and with 1 changed workspace), and the fixture corrected to the real scan's shape (`docs/plans/service_scan_fixture.md`). Scheduled hourly runs come later | R-073, N-013 |
-| C3 | **Service rules, first set: RLS** | Built (`docs/plans/service_rules_rls.md`): the runner (`countersign_core/service_rules.py`), access per workspace and model, stale workspaces and old access as not checked, and R-075 to R-078 on the fixture; `scan_service.py --rules`; the Status screen's Service rules section; `docs/service_rules.md` for admins. Real-tenant proof: the owner's test in `docs/setup/powerbi-trial-tenant.md`, 9e | R-072, R-075 to R-078 |
+| C3 | **Service rules, first set: RLS** | Built (`docs/plans/service_rules_rls.md`): the runner (`countersign_core/service_rules.py`), access per workspace and model, stale workspaces and old access as not checked, and R-075 to R-078 on the fixture; `scan_service.py --rules`; the Status screen's Service rules section; `docs/service_rules.md` for admins. Proven on the trial tenant on 2026-12-09 (the owner's test in `docs/setup/powerbi-trial-tenant.md`, 9e; see "Real-tenant test of the RLS rules" below) | R-072, R-075 to R-078 |
 | C4 | **Service rules, second set** | Connections, production-only connections for certified models, workspace and report rules; tenant settings baseline | R-079 to R-083, R-070 |
 | C5 | **Model metadata from PBIP/TMDL** | The Power BI checker on a FEC PBIP model: tables, columns, measures, descriptions through the rubric; lineage from each table's own query; ID columns set to Sum (R-074: the Service scanner returned no summarize setting on the trial tenant, 0 of 69 columns, 2026-12-09) | R-047, R-051, R-074 |
 | C6 | **Drafting for Power BI items** | AI drafts descriptions and best guesses for measures and columns through the gateway, people's identities withheld. Needs a deliberate policy change (new content kinds), so the fingerprint pin moves then | R-037, principle 4 |
@@ -26,6 +26,35 @@ none. Calls: sign-in 1, modified 1, getInfo 1, scanStatus 1, scanResult 1. Nothi
 attempt stopped cleanly at sign-in (`AADSTS7000215`, the secret's ID copied instead of its value): no Power BI
 call, nothing saved, no secret printed. The committed demo stays on `fixture`; the real adapter is set only on
 the owner's machine. Lessons are in `docs/setup/powerbi-trial-tenant.md`.
+
+## Real-tenant test of the RLS rules (2026-12-09)
+
+The owner ran section 9e of `docs/setup/powerbi-trial-tenant.md` by hand against the trial tenant (two Pro workspaces
+with public demo content only). Every scan was a full `--live` scan, followed by `scan_service.py --rules`. Counts only:
+
+1. As the tenant was: run `20261209T133024Z-powerbi_admin_api-2540bc` (2 semantic models, 0 roles). R-075: 2 failed
+   (no RLS role, level confidential: both unlabelled). R-076 and R-077: nothing to check. R-078: 2 workspaces,
+   nothing to check.
+2. With two roles on table Store of the Retail Analysis model in Sales Demo (Static Test, a static filter; UPN Test,
+   `USERPRINCIPALNAME()`), a security group as the only member of both, and an owning team for Sales Demo set
+   locally: run `20261209T134807Z-powerbi_admin_api-bcbb35` (2 roles). R-075: 1 passed, 1 failed. R-076: 2 passed.
+   R-077: 2 passed, 1 note (static filter on table Store). R-078: Sales Demo failed (1 individual with Admin access;
+   1 individual with write permission on 1 semantic model).
+3. With a person added directly to UPN Test: run `20261209T135445Z-powerbi_admin_api-5324e3`. R-076: 1 passed,
+   1 failed (UPN Test: 1 individual member). Everything else as in run 2.
+
+Every result matched the plan (`docs/plans/service_rules_rls.md`). In every run, "Models whose RLS flag says roles exist
+but the scan listed none" was 0. What the runs showed:
+
+- Microsoft's scanner returns roles, members (with `memberType`) and filter text on this tenant. The empty-roles issue
+  from the community threads didn't appear.
+- A full scan saw role and member changes within a minute or two; no 30-minute wait was needed. The 30-minute delay
+  applies only to changed-only runs (`--changed`), which depend on Microsoft's list of modified workspaces.
+- Adding a person to a group that is a role member is not adding them to the role: R-076 sees only a role's direct
+  members, since the scan doesn't expand groups.
+
+Afterwards the owner removed the roles and the test group, ran a full scan again, and restored `organization.yml`. The
+committed demo stays on `fixture`.
 
 ## Follow-up: identities inside paths and expressions (R-037)
 
