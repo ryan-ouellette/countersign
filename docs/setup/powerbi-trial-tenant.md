@@ -287,11 +287,70 @@ proves real roles, members and filters come back in the shape the fixture assume
 **c) Switch back:** set the adapter back to `fixture` (save without formatting). Never commit the switch or the
 owning-team lines; `git status` should show `organization.yml` unchanged.
 
+## 9f. Service rules (data sources, workspaces, reports)
+
+The data source, workspace and report rules (`docs/service_rules.md`) run on the same saved scan as the RLS rules,
+with no new Microsoft call. Every command below prints counts, statuses, rule IDs and workspace, model, report and data
+source names (servers and hosts only, never a path). Run them yourself; Countersign never runs them on a real tenant.
+
+**a) As the tenant is.**
+
+1. Set `adapters.service_scanner` to `powerbi_admin_api` (save without formatting). Keep the demo's other settings, so
+   the environment map names only made-up contoso.example servers.
+2. Run a fresh full scan, then the rules:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --live
+   ```
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\scan_service.py --rules
+   ```
+
+3. Expect (if the 9e roles were removed):
+   - R-079: **2 failed** (1 matches no environment; 1 in personal storage: the uploaded CSV);
+   - R-080: **nothing to check** on both models (none certified);
+   - admins: **2 failed** (1 admin each, an individual; neither workspace holds an RLS model, so "admins must be
+     groups" is checked too);
+   - roles: **nothing to check** on both, unless you've given anyone Member, Contributor or Viewer;
+   - naming: **2 failed** ("Sales Demo" and "Finance Sandbox" don't match `?* - ?*`);
+   - separation: Sales Demo **passed with a note** (report and model together), Finance Sandbox **passed** (no reports);
+   - owner: **1 passed** (Sales Demo matches the demo's `Sales*` owning team);
+   - endorsement: **nothing to check** (the demo requires it only in `Finance*` workspaces);
+   - label: **1 failed** (no label; the model is unlabelled, so it counts as confidential);
+   - source model: **1 failed** (the demo asks for a promoted or certified model, and Retail Analysis is neither);
+   - visuals: **not checked** (not built);
+   - "Endorsed items seen in this scan": **0**.
+
+**b) Small changes before the trial ends** (each should work on Business Basic with the Power BI Pro and Fabric
+trials, as far as Microsoft's pages say; if the Service doesn't offer one, skip it and report that):
+
+1. **Promote the Retail Analysis model.** Sales Demo, the semantic model, Settings, Endorsement and discovery,
+   **Promoted**, Apply. Full scan, `--rules`, `--compare-fixture`. Expect: `datasets/endorsementDetails` now in
+   both; "Endorsed items seen in this scan: 1"; R-080 still nothing to check (Promoted isn't checked); source model
+   **1 passed**. Undo: set it back to None.
+2. **Certify the FEC model.** Entra: a security group "Certifiers Test" with you in it. Admin portal, Tenant settings,
+   Endorsement and discovery, **Certification**: Enabled, Specific security groups, Certifiers Test, Apply; wait up to
+   15 minutes. Finance Sandbox, the FEC model, Settings, Endorsement, **Certified**. Full scan, `--rules`. Expect:
+   endorsed items 2 (with step 1); R-080 **1 failed**: "reads 1 data source in personal storage"; R-079 unchanged. If
+   Certified is greyed out, the trial doesn't allow it: report that. Undo: set the endorsement to None, turn
+   Certification off, delete the group.
+3. **A thin report** (it proves `datasetWorkspaceId` on a real tenant). Create a workspace named **"Finance -
+   Reports"**. Open the Retail Analysis report, File, **Save a copy**, pick Finance - Reports. Full scan, `--rules`,
+   `--compare-fixture`. Expect: 3 workspaces, 2 reports; `reports/datasetWorkspaceId` in both; naming **1 passed**
+   (Finance - Reports) and 2 failed; separation Finance - Reports **passed**, Sales Demo passed with a note; admins
+   **3 failed**; label **2 failed**; source model **2 passed** with step 1 (else 2 failed); endorsement **1 failed**
+   (the copy sits in a `Finance*` workspace and isn't endorsed); owner **2 passed** (`Sales*` and `Finance*`). Undo:
+   delete the workspace, then run a full scan again.
+
+**c) Switch back:** set the adapter back to `fixture` (save without formatting) and remove any local owning-team or
+environment lines. Never commit them; `git status` should show `organization.yml` unchanged.
+
 ## 10. When the trial ends
 
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter
 back to `fixture` or `none`, and delete the saved scans in `scans/service/`. If you ran the RLS test (9e b), remove its
-roles and the test group, and any owning-team lines in your local `organization.yml`.
+roles and the test group, and any owning-team lines in your local `organization.yml`. If you ran 9f b, delete the "Finance - Reports" workspace and the "Certifiers Test" group, and turn Certification off.
 
 ## Later: stronger than a secret
 

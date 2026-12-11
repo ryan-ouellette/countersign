@@ -14,9 +14,10 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 off, and each signer with their role (no email addresses)
     service_scan  the Power BI Service scan: adapter, latest saved run, complete or not, counts (from the saved
                 file), and parts missing or partial. Counts only: never a person's name or address
-    service_rules the Service rules (C3) on the newest saved scan of the configured adapter: one line of counts per
-                rule, the tenant result, then failed and not checked findings and notes. Worked out on read, never
-                stored; findings name workspaces, models, roles and tables, never a person
+    service_rules the Service rules (C3, C4a) on the newest saved scan of the configured adapter: one line of counts
+                per rule, grouped (RLS, data sources, workspaces, reports), the tenant result, then failed and not
+                checked findings and notes. Worked out on read, never stored; findings name workspaces, models, roles,
+                reports and data sources, never a person
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -186,6 +187,9 @@ class ServiceRulesSection:
     problem: str | None = None            # why the rules couldn't run at all (the rulebook or the scan can't be read)
     header: str = ""
     rule_lines: list[str] = field(default_factory=list)
+    rule_groups: list[tuple[str, list[str]]] = field(default_factory=list)   # the same lines, under RLS, data
+                                                                             # sources, workspaces and reports
+    endorsed_line: str = ""
     overall: str = rules.NOT_CHECKED
     failed: list[str] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)
@@ -326,6 +330,11 @@ def _service_rules(project: Project, now: dt.datetime | None = None) -> ServiceR
         return section
     section.header = service_rules.header(report)
     section.rule_lines = [service_rules.rule_line(report, r) for r in service_rules.RULE_ORDER]
+    section.rule_groups = [(title, [service_rules.rule_line(report, r) for r in group])
+                           for title, group in service_rules.RULE_GROUPS]
+    if not report.gate:
+        section.endorsed_line = ("Endorsed items seen in this scan (promoted or certified models and reports): "
+                                 f"{report.endorsed}")
     section.overall = report.overall.status
     for f in report.findings:
         for line in f.lines():

@@ -83,8 +83,8 @@ service_rules:                             # Service governance rules on the lat
     '00000000-0000-4000-8000-000000000802': internal
     '00000000-0000-4000-8000-000000000803': public
   owning_teams:                            # which groups own which workspaces (* and ? wildcards, ignoring case). Used
-                                           # by service.rls.bypass, and later the workspace and report rules. Made-up
-                                           # names in this demo file only
+                                           # by service.rls.bypass, service.workspace.roles and service.report.owner.
+                                           # Made-up names in this demo file only
     - {workspaces: ["Sales*"], groups: ["Sales Team"]}
     - {workspaces: ["Finance*"], groups: ["Finance Team", "Finance Admins"]}
   rls:                                     # row-level security
@@ -130,6 +130,42 @@ service_rules:                             # Service governance rules on the lat
       enabled: true
       endorsements_checked: [Certified]    # always Certified; may add Promoted
       no_sources: not_checked              # a checked model with no listed sources: not_checked | pass_with_note
+  workspaces:                              # workspace rules (R-081). On a workspace holding an RLS model, Admin, Member
+                                           # and Contributor are service.rls.bypass's: these then check only the number
+                                           # of admins and Viewer
+    admins:                                # service.workspace.admins: enough admins, and admins are groups
+      enabled: true
+      min_admins: 2                        # 1 to 20
+      a_group_is_enough: true              # one Admin group meets min_admins on its own (noted: group membership
+                                           # isn't in the scan)
+      admins_must_be_groups: true          # an individual, guest or app holding Admin fails
+    roles:                                 # service.workspace.roles: Member and Contributor only to owning-team groups
+      enabled: true
+      viewers: groups                      # who may hold Viewer: groups | owning_team | anyone
+    naming:                                # service.workspace.naming: the name matches one of these
+      enabled: true
+      patterns: ["?* - ?*"]                # "Department - Purpose" (* and ?, ignoring case); never empty, never only
+                                           # wildcards. For example ["Sales - *", "Finance - *", "* - * [TEST]"]
+    separation:                            # service.workspace.separation: reports in their own workspace (thin reports)
+      enabled: true
+      same_workspace: note                 # a report reading a model in its own workspace: note | fail
+  reports:                                 # report rules (R-082)
+    owner:                                 # service.report.owner: the report's workspace has an owning team
+      enabled: true
+    endorsement:                           # service.report.endorsement
+      enabled: true
+      required_in: ["Finance*"]            # workspace patterns whose reports must be endorsed; [] = nowhere
+      accepted: [Promoted, Certified]      # always Certified
+    label:                                 # service.report.label: reports on confidential models carry a label
+      enabled: true
+      levels_needing_label: [confidential, restricted]   # always these two; may add internal, public
+      at_least_model_level: true           # the report's label is at least its model's level
+    source_model:                          # service.report.source_model: the report reads a model in the scan
+      enabled: true
+      model_endorsement: [Promoted, Certified] # endorsements the report's model needs; [] = any model in the scan
+    visuals:                               # service.report.visuals: reserved (visual checks will read report
+                                           # definition files later); always shows not checked
+      enabled: false                       # not built: must stay false
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

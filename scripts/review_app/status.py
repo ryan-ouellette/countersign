@@ -116,8 +116,12 @@ def _service_rules(status) -> None:
         st.error(f"Not run: {section.problem}")
         return
     st.caption(section.header)
-    for line in section.rule_lines:
-        st.write(line)
+    for title, lines in section.rule_groups:
+        st.markdown(f"**{title}**")
+        for line in lines:
+            st.write(line)
+    if section.endorsed_line:
+        st.caption(section.endorsed_line)
     (st.success if section.overall == "passed" else st.error if section.overall == "failed" else st.warning)(
         f"Tenant: {section.overall}")
     for line in section.failed:

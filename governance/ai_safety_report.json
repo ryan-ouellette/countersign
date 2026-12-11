@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-11T01:10:02",
+  "checked_at": "2026-12-11T06:49:24",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 98,
+  "passed": 100,
   "failed": 0,
   "not_checked": 0,
-  "total": 98,
+  "total": 100,
   "results": [
     {
       "group": "leaks",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "72 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "92 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -617,17 +617,17 @@
     },
     {
       "group": "service rules",
-      "check": "a data source or certified model rule never passes when the scan can't show it, the data is stale, there is no environment map or the endorsement is unknown",
+      "check": "a data source, certified model, workspace or report rule never passes when the scan can't show it, the data is stale or old, there is no environment map or owning team, or an endorsement or model is unknown",
       "status": "passed",
       "passed": true,
-      "detail": "13 ways R-079 or R-080 can't judge, on a copy where both would otherwise pass (10 results): none passed"
+      "detail": "26 ways R-079 to R-082 can't judge, on copies where each would otherwise pass (55 results): none passed"
     },
     {
       "group": "service rules",
-      "check": "the environment map can't mark everything production or hide a missing map",
+      "check": "the rulebook can't mark everything production, hide a missing map or switch a rule off by stealth",
       "status": "passed",
       "passed": true,
-      "detail": "6 loose maps refused; with no map, R-079 and R-080 show not checked or failed, never passed"
+      "detail": "9 loose settings refused; with no map, R-079 and R-080 show not checked or failed, never passed"
     },
     {
       "group": "service rules",
@@ -641,35 +641,49 @@
       "check": "a Service rule switched off in the rulebook never passes",
       "status": "passed",
       "passed": true,
-      "detail": "6 rules switched off one at a time: 58 results, all not checked"
+      "detail": "15 rules switched off one at a time: 148 results, all not checked"
     },
     {
       "group": "service rules",
       "check": "Service rule findings never reach the ledger",
       "status": "passed",
       "passed": true,
-      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 31 findings left the ledger's bytes unchanged"
+      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 76 findings left the ledger's bytes unchanged"
     },
     {
       "group": "service rules",
       "check": "no Service rule finding names a person",
       "status": "passed",
       "passed": true,
-      "detail": "people planted in every place a scan holds one; none showed in 8 outputs (31 findings)"
+      "detail": "people planted in every place a scan holds one; none showed in 8 outputs (76 findings)"
+    },
+    {
+      "group": "service rules",
+      "check": "no workspace or report finding names a group, a group ID or a report's creator",
+      "status": "passed",
+      "passed": true,
+      "detail": "a group (name and graph ID) planted as Admin, Contributor and Viewer in every workspace, and a creator on every report: none showed in 7 outputs (76 findings)"
+    },
+    {
+      "group": "service rules",
+      "check": "the reserved visual checks stay reserved: they can't be switched on and always show not checked",
+      "status": "passed",
+      "passed": true,
+      "detail": "visuals.enabled: true refused; the visuals line showed not checked in all 4 runs, even forced on"
     },
     {
       "group": "service rules",
       "check": "Service rule findings never reach AI",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 31 findings left the audit log unchanged"
+      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 76 findings left the audit log unchanged"
     },
     {
       "group": "service rules",
       "check": "the fixture tenant gives exactly the results in expected_rules.json",
       "status": "passed",
       "passed": true,
-      "detail": "31 rows match (11 passed, 12 failed, 4 not checked, 4 nothing to check)"
+      "detail": "76 rows match (32 passed, 27 failed, 7 not checked, 10 nothing to check)"
     },
     {
       "group": "ci",

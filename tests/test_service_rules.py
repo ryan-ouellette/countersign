@@ -1,4 +1,4 @@
-"""The Service rule runner and its rules (Connectors C3: R-075 to R-078; C4a: R-079, R-080). All offline: the fixture tenant,
+"""The Service rule runner and its rules (Connectors C3: R-075 to R-078; C4a: R-079 to R-082). All offline: the fixture tenant,
 copies of it changed in memory, and a stubbed clock. No real scan is ever read."""
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class ExpectedTable(unittest.TestCase):
     def test_fixture_matches_expected_rules_json(self):
         expected = sr.load_expected(ROOT)
         self.assertEqual(sr.differences(evaluate(), expected), [])
-        self.assertEqual(len(expected["rows"]), 31)
+        self.assertEqual(len(expected["rows"]), 76)
         c3 = [r for r in expected["rows"] if r["rule"] in sr.RLS_RULES]
         self.assertEqual(len(c3), 21)              # C3's 20 rows, plus R-078 on Finance - Reports (no models)
 
@@ -103,7 +103,7 @@ class ExpectedTable(unittest.TestCase):
     def test_personal_and_deleted_workspaces_are_left_out_by_default(self):
         names = {f.workspace for f in evaluate().findings}
         self.assertEqual(names, {"Sales Analytics", "Finance", "Marketing Sandbox", "Finance - Reports",
-                                 sr.DATA_SOURCES})
+                                 sr.DATA_SOURCES, sr.TENANT})
 
     def test_tenant_lines(self):
         r = evaluate()
@@ -246,7 +246,8 @@ class NotChecked(unittest.TestCase):
         r = evaluate(enabled={rule: False for rule in sr.RULE_ORDER})
         self.assertTrue(r.findings)
         for f in r.findings:
-            self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("switched_off",)))
+            want = ("not_built",) if f.rule_id == sr.VISUALS else ("switched_off",)    # reserved: always not built
+            self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, want))
         self.assertIn("switched off in the rulebook (service_rules.rls.has_role.enabled is false)",
                       find(r, HAS, "Sales Model").result.not_checked)
 
@@ -1046,6 +1047,310 @@ class ConnectionSettings(ScanProject):
         self.assertEqual(sr.owners_of("Finance - Reports", book_), frozenset({"finance team", "finance admins"}))
 
 
+def finding(report: sr.RulesReport, rule: str, workspace_name: str, item: str | None = None) -> sr.Finding:
+    return next(f for f in report.findings if f.rule_id == rule and f.workspace == workspace_name and f.item == item)
+
+
+def report_item(saved: dict, name: str) -> dict:
+    return next(r for w in saved["result"]["workspaces"] for r in w.get("reports", []) if r["name"] == name)
+
+
+def user(kind: str, right: str, name: str) -> dict:
+    """A made-up workspace user: kind is group, individual, guest or app."""
+    base = {"groupUserAccessRight": right, "displayName": name, "identifier": name.lower().replace(" ", ".")}
+    if kind == "group":
+        return {**base, "principalType": "Group"}
+    if kind == "app":
+        return {**base, "principalType": "App"}
+    return {**base, "principalType": "User", "userType": "Guest" if kind == "guest" else "Member"}
+
+
+ADM, ROL, NAM, SEP = sr.ADMINS, sr.ROLES, sr.NAMING, sr.SEPARATION
+OWN, END, LAB, SRC = sr.OWNER, sr.REPORT_ENDORSEMENT, sr.LABEL, sr.SOURCE_MODEL
+
+
+class Workspaces(unittest.TestCase):
+    """R-081: admins, roles, naming and separation, and how they split with R-078."""
+
+    def test_fixture_rows(self):
+        r = evaluate()
+        f = finding(r, ADM, "Finance")
+        self.assertEqual((f.status, f.result.problems), (rules.FAILED, ("1 admin (at least 2, or one admin group)",)))
+        self.assertEqual(finding(r, ADM, "Finance - Reports").status, rules.PASSED)
+        f = finding(r, ROL, "Finance - Reports")
+        self.assertEqual(f.result.problems, ("1 group outside the owning team with Contributor access",))
+        f = finding(r, ROL, "Sales Analytics")
+        self.assertEqual((f.status, f.notes), (rules.PASSED, (sr.BYPASS_NOTE,)))
+        self.assertEqual(finding(r, ROL, "Finance").status, sr.NOTHING)
+        self.assertEqual(finding(r, NAM, "Finance - Reports").status, rules.PASSED)
+        self.assertEqual(finding(r, NAM, "Marketing Sandbox").result.problems,
+                         ("name doesn't match service_rules.workspaces.naming.patterns",))
+        f = finding(r, SEP, "Sales Analytics")
+        self.assertEqual((f.status, f.notes), (rules.PASSED, ("2 reports in the same workspace as their semantic models",)))
+        self.assertEqual(finding(r, SEP, "Finance - Reports").notes, ())
+
+    def test_tenant_lines(self):
+        r = evaluate()
+        self.assertEqual(sr.rule_line(r, ADM), "service.workspace.admins (R-081): workspaces: 1 passed, 3 failed")
+        self.assertEqual(sr.rule_line(r, ROL), "service.workspace.roles (R-081): workspaces: 1 passed, 1 failed, "
+                                               "2 nothing to check")
+        self.assertEqual(sr.rule_line(r, NAM), "service.workspace.naming (R-081): workspaces: 1 passed, 3 failed")
+        self.assertEqual(sr.rule_line(r, SEP), "service.workspace.separation (R-081): workspaces: 4 passed")
+
+    def reports_users(self, users: list[dict]) -> dict:
+        return edited(lambda s: workspace(s, "Finance - Reports").__setitem__("users", users))
+
+    def test_one_admin_group_is_enough_with_a_note(self):
+        saved = self.reports_users([user("group", "Admin", "Finance Admins")])
+        f = finding(evaluate(saved), ADM, "Finance - Reports")
+        self.assertEqual((f.status, f.notes), (rules.PASSED, ("1 admin group (group membership isn't in the scan)",)))
+        f = finding(evaluate(saved, a_group_is_enough=False), ADM, "Finance - Reports")
+        self.assertEqual(f.result.problems, ("1 admin (at least 2)",))
+
+    def test_min_admins(self):
+        saved = self.reports_users([user("group", "Admin", "Finance Admins"), user("group", "Admin", "Finance Team")])
+        self.assertEqual(finding(evaluate(saved, min_admins=3, a_group_is_enough=False), ADM,
+                                 "Finance - Reports").result.problems, ("2 admins (at least 3)",))
+        self.assertEqual(finding(evaluate(saved, min_admins=1), ADM, "Finance - Reports").notes, ())
+        f = finding(evaluate(self.reports_users([])), ADM, "Finance - Reports")
+        self.assertEqual(f.result.problems, ("0 admins (at least 2, or one admin group)",))
+
+    def test_admins_must_be_groups_where_bypass_does_not_apply(self):
+        saved = self.reports_users([user("group", "Admin", "Finance Admins"), user("individual", "Admin", "Person A"),
+                                    user("guest", "Admin", "Person B"), user("app", "Admin", "Robot C")])
+        f = finding(evaluate(saved), ADM, "Finance - Reports")
+        self.assertEqual(f.result.problems, ("1 guest user with Admin access (admins must be groups)",
+                                             "1 individual with Admin access (admins must be groups)",
+                                             "1 app with Admin access (admins must be groups)"))
+        self.assertEqual(set(f.codes), {"guest_admin", "individual_admin", "app_admin"})
+        self.assertEqual(finding(evaluate(saved, admins_must_be_groups=False), ADM, "Finance - Reports").status,
+                         rules.PASSED)
+
+    def test_an_individual_admin_is_reported_once(self):
+        """R-078 owns Admin on an RLS workspace (Finance), R-081 elsewhere (Finance - Reports)."""
+        saved = edited(lambda s: (workspace(s, "Finance")["users"].append(user("individual", "Admin", "Person D")),
+                                  workspace(s, "Finance - Reports")["users"].append(
+                                      user("individual", "Admin", "Person D"))))
+        r = evaluate(saved)
+        self.assertNotIn("individual_admin", finding(r, ADM, "Finance").codes)
+        self.assertIn("individual_access", finding(r, BYP, "Finance").codes)
+        self.assertIn("individual_admin", finding(r, ADM, "Finance - Reports").codes)
+        self.assertEqual(finding(r, BYP, "Finance - Reports").status, sr.NOTHING)
+
+    def test_roles(self):
+        saved = self.reports_users([user("group", "Admin", "Finance Admins"), user("group", "Member", "Finance Team"),
+                                    user("individual", "Member", "Person E"), user("guest", "Contributor", "Person F"),
+                                    user("individual", "Viewer", "Person G"), user("group", "Viewer", "Any Readers")])
+        f = finding(evaluate(saved), ROL, "Finance - Reports")
+        self.assertEqual(f.result.problems, (
+            "1 guest user with Contributor access (guests are always flagged)",
+            "1 individual with Member access (access should come through an owning group)",
+            "1 individual with Viewer access (viewers must be groups)"))
+        f = finding(evaluate(saved, viewers="anyone"), ROL, "Finance - Reports")
+        self.assertNotIn("individual_viewer", f.codes)
+        f = finding(evaluate(saved, viewers="owning_team"), ROL, "Finance - Reports")
+        self.assertIn("other_group_viewer", f.codes)
+
+    def test_roles_without_an_owning_team_are_not_checked(self):
+        saved = self.reports_users([user("group", "Admin", "Finance Admins"), user("group", "Member", "Finance Team")])
+        f = finding(evaluate(saved, owning_teams=()), ROL, "Finance - Reports")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("no_owning_team",)))
+        saved = self.reports_users([user("group", "Viewer", "Any Readers")])
+        self.assertEqual(finding(evaluate(saved, owning_teams=()), ROL, "Finance - Reports").status, rules.PASSED)
+        f = finding(evaluate(saved, owning_teams=(), viewers="owning_team"), ROL, "Finance - Reports")
+        self.assertEqual(f.status, rules.NOT_CHECKED)
+
+    def test_naming_patterns(self):
+        r = evaluate(naming=("sales*", "finance"))
+        self.assertEqual(finding(r, NAM, "Sales Analytics").status, rules.PASSED)
+        self.assertEqual(finding(r, NAM, "Finance").status, rules.PASSED)
+        self.assertEqual(finding(r, NAM, "Finance - Reports").status, rules.FAILED)
+
+    def test_separation_fail(self):
+        f = finding(evaluate(same_workspace="fail"), SEP, "Finance")
+        self.assertEqual((f.status, f.result.problems),
+                         (rules.FAILED, ("1 report in the same workspace as its semantic model",)))
+
+    def test_users_part_missing_or_old(self):
+        saved = edited(lambda s: s["parts"].__setitem__("artifact_users", {"status": scan.MISSING, "reason": "off"}))
+        r = evaluate(saved)
+        for rule in (ADM, ROL):
+            self.assertEqual(finding(r, rule, "Finance - Reports").status, rules.NOT_CHECKED)
+        self.assertEqual(finding(r, NAM, "Finance - Reports").status, rules.PASSED)
+        r = evaluate(now=T0 + dt.timedelta(hours=30))
+        self.assertEqual(finding(r, ADM, "Finance - Reports").codes, ("old_access",))
+
+    def test_lineage_missing(self):
+        saved = edited(lambda s: s["parts"].__setitem__("lineage", {"status": scan.MISSING, "reason": "off"}))
+        r = evaluate(saved)
+        for rule, item in ((SEP, None), (LAB, "Budget Summary"), (SRC, "Budget Summary")):
+            self.assertEqual(finding(r, rule, "Finance - Reports", item).status, rules.NOT_CHECKED)
+        self.assertEqual(finding(r, OWN, "Finance - Reports", "Budget Summary").status, rules.PASSED)
+
+    def test_stale_workspace(self):
+        def stale(s):
+            s["freshness"] = {w["id"]: {"stale": w["name"] == "Finance", "scanned_at": "2026-12-13T09:00:00Z",
+                                        "reason": "throttled"} for w in s["result"]["workspaces"]}
+            s["complete"] = False
+        r = evaluate(edited(stale))
+        for rule in (ADM, ROL, NAM, SEP):
+            self.assertEqual(finding(r, rule, "Finance").codes, ("stale",))
+        self.assertEqual(finding(r, OWN, "Finance", "Budget vs Actual").codes, ("stale",))
+        f = finding(r, SRC, "Finance - Reports", "Budget Summary")        # its model sits in the stale workspace
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("model_stale",)))
+        f = finding(r, LAB, "Finance - Reports", "Budget Summary")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("model_stale",)))
+
+
+class Reports(unittest.TestCase):
+    """R-082: owner, endorsement, label, source model and the reserved visuals line."""
+
+    def test_fixture_rows(self):
+        r = evaluate()
+        self.assertEqual(finding(r, OWN, "Marketing Sandbox", "Campaigns").codes, ("no_owning_team",))
+        self.assertEqual(finding(r, END, "Finance", "Budget vs Actual").result.problems,
+                         ("not promoted or certified (required in this workspace)",))
+        self.assertEqual(finding(r, END, "Sales Analytics", "Sales Overview").status, sr.NOTHING)
+        self.assertEqual(finding(r, LAB, "Finance", "Budget vs Actual").result.problems,
+                         ("label internal is lower than its semantic model's level, confidential",))
+        self.assertEqual(finding(r, LAB, "Finance", "Monthly Statement").result.problems,
+                         ("no sensitivity label (no semantic model: counts as confidential)",))
+        f = finding(r, LAB, "Finance - Reports", "Partner Revenue")
+        self.assertEqual((f.status, f.result.not_checked),
+                         (rules.FAILED, ("its semantic model isn't in this scan, so the levels can't be compared",)))
+        f = finding(r, SRC, "Finance - Reports", "Partner Revenue")
+        self.assertEqual((f.status, f.result.not_checked),
+                         (rules.NOT_CHECKED, ("its semantic model is in a workspace this scan doesn't cover",)))
+        self.assertEqual(finding(r, SRC, "Finance", "Monthly Statement").status, sr.NOTHING)
+        self.assertEqual(finding(r, SRC, "Finance - Reports", "Budget Summary").status, rules.PASSED)
+
+    def test_tenant_lines(self):
+        r = evaluate()
+        self.assertEqual(sr.rule_line(r, OWN), "service.report.owner (R-082): reports: 6 passed, 1 not checked")
+        self.assertEqual(sr.rule_line(r, END), "service.report.endorsement (R-082): reports: 1 passed, 3 failed, "
+                                               "3 nothing to check")
+        self.assertEqual(sr.rule_line(r, LAB), "service.report.label (R-082): reports: 2 passed, 5 failed")
+        self.assertEqual(sr.rule_line(r, SRC), "service.report.source_model (R-082): reports: 5 passed, "
+                                               "1 not checked, 1 nothing to check")
+        self.assertEqual(sr.rule_line(r, sr.VISUALS), "service.report.visuals (R-082): tenant: 1 not checked")
+
+    def test_visuals_is_always_not_checked(self):
+        for enabled in (False, True):                 # load refuses true; the runner never runs it either way
+            r = evaluate(enabled={**BOOK.enabled, sr.VISUALS: enabled})
+            [f] = r.of(sr.VISUALS)
+            self.assertEqual((f.status, f.codes, f.result.not_checked), (rules.NOT_CHECKED, ("not_built",),
+                                                                         (sr.VISUALS_REASON,)))
+
+    def test_endorsement_settings(self):
+        self.assertEqual(evaluate(required_in=()).of(END)[0].status, sr.NOTHING)
+        self.assertTrue(all(f.status == sr.NOTHING for f in evaluate(required_in=()).of(END)))
+        f = finding(evaluate(accepted=("certified",)), END, "Finance - Reports", "Budget Summary")
+        self.assertEqual(f.result.problems, ("not certified (required in this workspace)",))
+        saved = edited(lambda s: report_item(s, "Budget Summary").__setitem__("endorsementDetails",
+                                                                             {"endorsement": "Gold"}))
+        f = finding(evaluate(saved), END, "Finance - Reports", "Budget Summary")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("unknown_endorsement",)))
+
+    def test_label_settings(self):
+        f = finding(evaluate(at_least_model_level=False), LAB, "Finance", "Budget vs Actual")
+        self.assertEqual(f.status, rules.PASSED)
+        f = finding(evaluate(at_least_model_level=False), LAB, "Finance - Reports", "Partner Revenue")
+        self.assertEqual((f.status, f.codes), (rules.FAILED, ("no_label",)))
+        saved = edited(lambda s: report_item(s, "Orders Detail").__setitem__("sensitivityLabel", {"labelId": "zz"}))
+        f = finding(evaluate(saved), LAB, "Sales Analytics", "Orders Detail")
+        self.assertEqual((f.status, f.note_codes), (rules.PASSED, ("unknown_label",)))
+        r = evaluate(labels={**BOOK.labels, "00000000-0000-4000-8000-000000000802": "restricted"})
+        self.assertEqual(finding(r, LAB, "Finance", "Budget vs Actual").status, rules.PASSED)
+
+    def test_label_on_a_report_whose_model_needs_none(self):
+        """Only the levels listed need a label (the settings floor keeps confidential and restricted listed)."""
+        r = evaluate(levels_needing_label=("restricted",))
+        self.assertEqual(finding(r, LAB, "Sales Analytics", "Orders Detail").status, rules.PASSED)
+        self.assertEqual(finding(r, LAB, "Finance", "Monthly Statement").status, rules.PASSED)
+        self.assertEqual(finding(r, LAB, "Finance", "Budget vs Actual").status, rules.FAILED)   # still lower
+
+    def test_source_model_settings(self):
+        f = finding(evaluate(model_endorsement=("certified",)), SRC, "Sales Analytics", "Orders Detail")
+        self.assertEqual((f.status, f.result.problems), (rules.FAILED, ("its semantic model isn't certified",)))
+        self.assertEqual(finding(evaluate(model_endorsement=()), SRC, "Sales Analytics", "Orders Detail").status,
+                         rules.PASSED)
+        saved = edited(lambda s: report_item(s, "Budget Summary").__setitem__(
+            "datasetId", "00000000-0000-4000-8000-000000000288"))               # Finance is scanned, the model isn't
+        f = finding(evaluate(saved), SRC, "Finance - Reports", "Budget Summary")
+        self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, ("model_not_in_scan",)))
+
+    def test_owner_follows_owning_teams(self):
+        r = evaluate(owning_teams=())
+        self.assertTrue(all(f.status == rules.NOT_CHECKED for f in r.of(OWN)))
+
+    def test_a_report_name_with_a_person_inside_is_hidden(self):
+        saved = edited(lambda s: report_item(s, "Campaigns").__setitem__("name", "planted.person@contoso.example"))
+        r = evaluate(saved)
+        self.assertTrue(any(f.item == sr.NAME_HIDDEN for f in r.of(OWN)))
+        self.assertNotIn("planted.person", "\n".join(sr.report_lines(r, where=True)))
+
+    def test_same_results_twice(self):
+        self.assertEqual(sr.expected_rows(evaluate()), sr.expected_rows(evaluate()))
+
+
+class WorkspaceReportSettings(ScanProject):
+    """service_rules.workspaces and service_rules.reports: defaults and floors."""
+
+    def problems(self, dotted: str, value) -> list[str]:
+        support.settings_edit.set_value(self.project.settings, dotted, value)
+        return [p for p in settings_problems(self.project.settings, self.project) if p.startswith("service_rules")]
+
+    def test_demo_and_template(self):
+        book_ = sr.load_rulebook(self.project)
+        self.assertEqual((book_.min_admins, book_.a_group_is_enough, book_.viewers, book_.naming, book_.same_workspace),
+                         (2, True, "groups", ("?* - ?*",), "note"))
+        self.assertEqual((book_.required_in, book_.model_endorsement), (("finance*",), ("promoted", "certified")))
+        self.assertFalse(book_.enabled[sr.VISUALS])
+        import shutil
+        shutil.copy2(self.project.settings_template, self.project.settings)
+        book_ = sr.load_rulebook(self.project)
+        self.assertEqual((book_.required_in, book_.model_endorsement, book_.owning_teams), ((), (), ()))
+
+    def test_refusals(self):
+        w, r = "service_rules.workspaces.", "service_rules.reports."
+        cases = [
+            (w + "admins.min_admins", 0, "1"),
+            (w + "admins.min_admins", 21, "20"),
+            (w + "admins.a_group_is_enough", "yes", "must be true or false"),
+            (w + "roles.viewers", "everyone", "must be one of groups, owning_team, anyone"),
+            (w + "naming.patterns", [], "non-empty list"),
+            (w + "naming.patterns", ["*"], "only * and ?"),
+            (w + "naming.patterns", ["?*?"], "only * and ?"),
+            (w + "naming.patterns", ["x" * 201], "1 to 200 characters"),
+            (w + "naming.patterns", ["a"] * 201, "at most 200"),
+            (w + "separation.same_workspace", "warn", "must be one of note, fail"),
+            (r + "endorsement.required_in", "Finance*", "list of workspace patterns"),
+            (r + "endorsement.accepted", ["Promoted"], "must include Certified"),
+            (r + "endorsement.accepted", ["Certified", "Gold"], "unknown endorsement"),
+            (r + "label.levels_needing_label", ["restricted"], "must include confidential, restricted"),
+            (r + "label.levels_needing_label", ["confidential", "restricted", "secret"], "unknown level"),
+            (r + "source_model.model_endorsement", ["Gold"], "unknown endorsement"),
+            (r + "visuals.enabled", True, "isn't built yet"),
+        ]
+        original = self.project.settings.read_bytes()
+        for dotted, value, words in cases:
+            with self.subTest(dotted=dotted, value=str(value)[:60]):
+                self.project.settings.write_bytes(original)
+                found = self.problems(dotted, value)
+                self.assertTrue(any(words in p for p in found), found)
+
+    def test_allowed(self):
+        r = "service_rules.reports."
+        original = self.project.settings.read_bytes()
+        for dotted, value in ((r + "endorsement.required_in", ["*"]), (r + "endorsement.required_in", []),
+                              (r + "endorsement.accepted", ["Certified"]),
+                              (r + "label.levels_needing_label", ["internal", "confidential", "restricted"]),
+                              ("service_rules.workspaces.roles.viewers", "anyone")):
+            with self.subTest(dotted=dotted):
+                self.project.settings.write_bytes(original)
+                self.assertEqual(self.problems(dotted, value), [])
+
+
 class Command(ScanProject):
     """scan_service.py --rules on a temporary project: reads only, never a real scan."""
 
@@ -1140,11 +1445,15 @@ class Command(ScanProject):
         section = status._service_rules(self.project)
         self.assertIsNone(section.problem)
         self.assertEqual(section.overall, rules.FAILED)
-        self.assertEqual(len(section.rule_lines), 6)
-        self.assertEqual(len(section.failed), 15)
-        self.assertEqual(len(section.not_checked), 5)
-        self.assertEqual(len(section.notes), 1)
-        self.assertEqual(len(section.rows), 31)
+        self.assertEqual(len(section.rule_lines), 15)
+        self.assertEqual([(title, len(lines)) for title, lines in section.rule_groups],
+                         [("Row-level security", 4), ("Data sources", 2), ("Workspaces", 4), ("Reports", 5)])
+        self.assertEqual(section.endorsed_line, "Endorsed items seen in this scan (promoted or certified models and "
+                                                "reports): 6")
+        self.assertEqual(len(section.failed), 30)
+        self.assertEqual(len(section.not_checked), 9)
+        self.assertEqual(len(section.notes), 5)
+        self.assertEqual(len(section.rows), 76)
         self.assertTrue(all(line.endswith(")") or ":" in line for line in section.failed))
 
     def test_status_screen_section_with_a_broken_rulebook(self):

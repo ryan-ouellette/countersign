@@ -708,6 +708,33 @@ def _connections_block(key: str, value: dict, _: Project | None) -> list[str]:
     return problems
 
 
+# ---------------------------------------------------------------- workspace and report rules (Connectors C4a)
+
+VIEWER_CHOICES = ("groups", "owning_team", "anyone")
+SAME_WORKSPACE_CHOICES = ("note", "fail")
+LABEL_LEVELS_FLOOR = ("confidential", "restricted")   # R-082: reports on confidential models always need a label
+MAX_PATTERNS = 200
+
+
+def _patterns(may_be_empty: bool, wildcards_alone: bool, what: str) -> Check:
+    """A list of name patterns (* and ?, ignoring case). wildcards_alone: whether a pattern made only of * and ? is
+    allowed (it matches every name: stricter for required_in, a quiet switch-off for naming)."""
+    def check(key: str, value: Any, _: Project | None) -> list[str]:
+        if not isinstance(value, list) or (not value and not may_be_empty):
+            return [f"{key}: must be a {'' if may_be_empty else 'non-empty '}list of {what}, found {_kind(value)}"]
+        if len(value) > MAX_PATTERNS:
+            return [f"{key}: lists {len(value)} patterns; at most {MAX_PATTERNS}"]
+        problems = []
+        for i, pattern in enumerate(value):
+            if not isinstance(pattern, str) or not pattern.strip() or len(pattern) > MAX_PATTERN:
+                problems.append(f"{key}[{i}]: must be a pattern of 1 to {MAX_PATTERN} characters")
+            elif not wildcards_alone and _only_wildcards(pattern):
+                problems.append(f"{key}[{i}]: a pattern of only * and ? matches every name (to switch the rule off, "
+                                "set its enabled to false)")
+        return problems
+    return check
+
+
 RECORDED = "recorded only"
 
 # Rules across one block's keys, run after each key's own rule: {block name: check(block name, value, project)}.
@@ -765,8 +792,8 @@ SHAPE: dict = {
     },
     "service_rules": {
         "sensitivity_labels": Leaf(_label_map, "built; Power BI label ID -> level, for the Service rules (C3)"),
-        "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces (service.rls.bypass, later the "
-                                            "workspace and report rules)"),
+        "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces (service.rls.bypass, "
+                                            "service.workspace.roles, service.report.owner)"),
         "rls": {
             "has_role": {
                 "enabled": Leaf(_flag, "built; service.rls.has_role (R-075); off shows not checked"),
@@ -810,6 +837,56 @@ SHAPE: dict = {
                                              "built; always Certified; may add Promoted"),
                 "no_sources": Leaf(_one_of(NO_SOURCES_CHOICES), "built; a checked model with no listed sources: "
                                                                 "not_checked or pass_with_note"),
+            },
+        },
+        "workspaces": {
+            "admins": {
+                "enabled": Leaf(_flag, "built; service.workspace.admins (R-081); off shows not checked"),
+                "min_admins": Leaf(_whole_number(1, 20), "built; admins each workspace needs (1 to 20)"),
+                "a_group_is_enough": Leaf(_flag, "built; one Admin group meets min_admins on its own"),
+                "admins_must_be_groups": Leaf(_flag, "built; an individual, guest or app holding Admin fails"),
+            },
+            "roles": {
+                "enabled": Leaf(_flag, "built; service.workspace.roles (R-081); off shows not checked"),
+                "viewers": Leaf(_one_of(VIEWER_CHOICES), "built; who may hold Viewer: groups, owning_team or anyone"),
+            },
+            "naming": {
+                "enabled": Leaf(_flag, "built; service.workspace.naming (R-081); off shows not checked"),
+                "patterns": Leaf(_patterns(False, False, "name patterns"),
+                                 "built; never empty, never a pattern of only * and ?"),
+            },
+            "separation": {
+                "enabled": Leaf(_flag, "built; service.workspace.separation (R-081); off shows not checked"),
+                "same_workspace": Leaf(_one_of(SAME_WORKSPACE_CHOICES), "built; a report reading a model in its own "
+                                                                        "workspace: note or fail"),
+            },
+        },
+        "reports": {
+            "owner": {
+                "enabled": Leaf(_flag, "built; service.report.owner (R-082): the workspace has an owning team"),
+            },
+            "endorsement": {
+                "enabled": Leaf(_flag, "built; service.report.endorsement (R-082); off shows not checked"),
+                "required_in": Leaf(_patterns(True, True, "workspace patterns"),
+                                    "built; workspaces whose reports must be endorsed ([] = nowhere)"),
+                "accepted": Leaf(_words_from(ENDORSEMENTS, ENDORSEMENTS_FLOOR, "endorsements", False,
+                                             "a certified report is always endorsed"),
+                                 "built; always Certified; may add Promoted"),
+            },
+            "label": {
+                "enabled": Leaf(_flag, "built; service.report.label (R-082); off shows not checked"),
+                "levels_needing_label": Leaf(_words_from(LEVELS, LABEL_LEVELS_FLOOR, "levels", False,
+                                                         "R-082: reports on confidential models carry a label"),
+                                             "built; always confidential and restricted"),
+                "at_least_model_level": Leaf(_flag, "built; a report's label is at least its model's level"),
+            },
+            "source_model": {
+                "enabled": Leaf(_flag, "built; service.report.source_model (R-082); off shows not checked"),
+                "model_endorsement": Leaf(_words_from(ENDORSEMENTS, (), "endorsements", True),
+                                          "built; endorsements the report's model needs ([] = any model in the scan)"),
+            },
+            "visuals": {
+                "enabled": Leaf(_toggle_off("service.report.visuals"), "not built: must stay false"),
             },
         },
     },

@@ -1,4 +1,4 @@
-"""The Service rule runner and its rules (Connectors steps C3 and C4a: R-072, R-075 to R-080).
+"""The Service rule runner and its rules (Connectors steps C3 and C4a: R-072, R-075 to R-082).
 
 Runs automatic rules on the newest saved Power BI Service scan of the configured adapter. Every rule goes through
 rules.run, so a rule whose access is missing is "not checked", never "passed" (R-072). Access is worked out per
@@ -14,10 +14,13 @@ leaves the rest of the tenant checked.
 Rules built: service.rls.has_role (R-075), service.rls.members_are_groups (R-076), service.rls.filters (R-077),
 service.rls.bypass (R-078), service.connections.environment (R-079, the properties half: which environment each data
 source is in, from source_key.py and the environment map) and service.connections.production_only (R-080: certified
-models read only production data sources, their upstream dataflows' included). R-077 reads DAX filter text with a small reader (no parser, nothing evaluated): it refuses
+models read only production data sources, their upstream dataflows' included), the workspace rules
+service.workspace.admins, roles, naming and separation (R-081) and the report rules service.report.owner, endorsement,
+label and source_model (R-082; service.report.visuals is reserved and always not checked). R-077 reads DAX filter text with a small reader (no parser, nothing evaluated): it refuses
 to guess, and shows "not checked" when quotes or brackets don't balance. Filter text is restricted: no finding quotes it.
 
-Results are worked out each time they are read, never stored. A finding names workspaces, models, roles and data sources (a
+Results are worked out each time they are read, never stored. A finding names workspaces, models, roles, reports and
+data sources (a
 data source by its type, server or host and database only: never a path or a URL past its host), with counts, levels
 and member types, and never a person: no name, email, member ID, group name or filter text. A name with a
 person inside it (an identity pattern matches) isn't shown, and a personal workspace is never named. Nothing here
@@ -40,7 +43,7 @@ from . import service_scan as scan
 from . import source_key
 from .project import Project
 from .rules import Access, AccessReport, Result, Rule
-from .settings import IDENTITY_FUNCTIONS, MODEL_RIGHTS, WORKSPACE_RIGHTS, load_setting
+from .settings import IDENTITY_FUNCTIONS, LEVELS, MODEL_RIGHTS, WORKSPACE_RIGHTS, load_setting
 from .source_key import SourceRef
 
 NOTHING = "nothing to check"                 # a rule with no subject here (a model with no roles): never passed
@@ -50,13 +53,32 @@ FILTERS = "service.rls.filters"
 BYPASS = "service.rls.bypass"
 ENVIRONMENT = "service.connections.environment"
 PRODUCTION_ONLY = "service.connections.production_only"
+ADMINS = "service.workspace.admins"
+ROLES = "service.workspace.roles"
+NAMING = "service.workspace.naming"
+SEPARATION = "service.workspace.separation"
+OWNER = "service.report.owner"
+REPORT_ENDORSEMENT = "service.report.endorsement"
+LABEL = "service.report.label"
+SOURCE_MODEL = "service.report.source_model"
+VISUALS = "service.report.visuals"
 RLS_RULES = (HAS_ROLE, MEMBERS, FILTERS, BYPASS)
+CONNECTION_RULES = (ENVIRONMENT, PRODUCTION_ONLY)
+WORKSPACE_RULES = (ADMINS, ROLES, NAMING, SEPARATION)
+REPORT_RULES = (OWNER, REPORT_ENDORSEMENT, LABEL, SOURCE_MODEL, VISUALS)
+RULE_GROUPS = (("Row-level security", RLS_RULES), ("Data sources", CONNECTION_RULES),
+               ("Workspaces", WORKSPACE_RULES), ("Reports", REPORT_RULES))
 REQUIREMENT = {HAS_ROLE: "R-075", MEMBERS: "R-076", FILTERS: "R-077", BYPASS: "R-078", ENVIRONMENT: "R-079",
-               PRODUCTION_ONLY: "R-080"}
+               PRODUCTION_ONLY: "R-080", **{r: "R-081" for r in WORKSPACE_RULES}, **{r: "R-082" for r in REPORT_RULES}}
 SETTING = {HAS_ROLE: "service_rules.rls.has_role.enabled", MEMBERS: "service_rules.rls.members_are_groups.enabled",
            FILTERS: "service_rules.rls.filters.enabled", BYPASS: "service_rules.rls.bypass.enabled",
            ENVIRONMENT: "service_rules.connections.environment.enabled",
-           PRODUCTION_ONLY: "service_rules.connections.production_only.enabled"}
+           PRODUCTION_ONLY: "service_rules.connections.production_only.enabled",
+           ADMINS: "service_rules.workspaces.admins.enabled", ROLES: "service_rules.workspaces.roles.enabled",
+           NAMING: "service_rules.workspaces.naming.enabled", SEPARATION: "service_rules.workspaces.separation.enabled",
+           OWNER: "service_rules.reports.owner.enabled", REPORT_ENDORSEMENT: "service_rules.reports.endorsement.enabled",
+           LABEL: "service_rules.reports.label.enabled", SOURCE_MODEL: "service_rules.reports.source_model.enabled",
+           VISUALS: "service_rules.reports.visuals.enabled"}
 EXPECTED_FILE = scan.FIXTURE_DIR / "expected_rules.json"
 
 MAX_NAME = 120
@@ -64,6 +86,7 @@ NAME_HIDDEN = "(name not shown: a person is inside it)"
 PERSONAL = "(personal workspace)"
 NO_NAME = "(no name)"
 APP_TYPES = ("app", "serviceprincipal", "service principal")
+LEVEL_ORDER = {level: i for i, level in enumerate(LEVELS)}
 
 
 # ---------------------------------------------------------------- the rulebook (organization.yml for now, R-066 later)
@@ -91,19 +114,34 @@ class Rulebook:
     personal_storage: str = "fail"
     endorsements_checked: tuple[str, ...] = ("certified",)                # lowercased
     no_sources: str = "not_checked"
+    min_admins: int = 2
+    a_group_is_enough: bool = True
+    admins_must_be_groups: bool = True
+    viewers: str = "groups"
+    naming: tuple[str, ...] = ("?* - ?*",)                                # lowercased
+    same_workspace: str = "note"
+    required_in: tuple[str, ...] = ()                                     # lowercased
+    accepted: tuple[str, ...] = ("promoted", "certified")                 # lowercased
+    levels_needing_label: tuple[str, ...] = ("confidential", "restricted")
+    at_least_model_level: bool = True
+    model_endorsement: tuple[str, ...] = ()                               # lowercased
 
 
 def load_rulebook(project: Project) -> Rulebook:
     """Raises SettingsError with every problem; nothing falls back to a default."""
     block = load_setting(project, "service_rules")
-    rls, conn = block["rls"], block["connections"]
+    rls, conn, ws, rp = block["rls"], block["connections"], block["workspaces"], block["reports"]
     return Rulebook(
         labels={str(k).lower(): v for k, v in block["sensitivity_labels"].items()},
         unclassified_as=load_setting(project, "sensitivity.unclassified_as"),
         full_scan_every_hours=int(load_setting(project, "service_scan.full_scan_every_hours")),
         enabled={HAS_ROLE: rls["has_role"]["enabled"], MEMBERS: rls["members_are_groups"]["enabled"],
                  FILTERS: rls["filters"]["enabled"], BYPASS: rls["bypass"]["enabled"],
-                 ENVIRONMENT: conn["environment"]["enabled"], PRODUCTION_ONLY: conn["production_only"]["enabled"]},
+                 ENVIRONMENT: conn["environment"]["enabled"], PRODUCTION_ONLY: conn["production_only"]["enabled"],
+                 ADMINS: ws["admins"]["enabled"], ROLES: ws["roles"]["enabled"], NAMING: ws["naming"]["enabled"],
+                 SEPARATION: ws["separation"]["enabled"], OWNER: rp["owner"]["enabled"],
+                 REPORT_ENDORSEMENT: rp["endorsement"]["enabled"], LABEL: rp["label"]["enabled"],
+                 SOURCE_MODEL: rp["source_model"]["enabled"], VISUALS: rp["visuals"]["enabled"]},
         levels_needing_role=tuple(rls["has_role"]["levels_needing_role"]),
         allowed_member_types=tuple(str(t).lower() for t in rls["members_are_groups"]["allowed_member_types"]),
         patterns=scan.identity_patterns_for(project),
@@ -125,6 +163,17 @@ def load_rulebook(project: Project) -> Rulebook:
         personal_storage=conn["environment"]["personal_storage"],
         endorsements_checked=tuple(str(e).lower() for e in conn["production_only"]["endorsements_checked"]),
         no_sources=conn["production_only"]["no_sources"],
+        min_admins=int(ws["admins"]["min_admins"]),
+        a_group_is_enough=ws["admins"]["a_group_is_enough"],
+        admins_must_be_groups=ws["admins"]["admins_must_be_groups"],
+        viewers=ws["roles"]["viewers"],
+        naming=tuple(str(n).strip().lower() for n in ws["naming"]["patterns"]),
+        same_workspace=ws["separation"]["same_workspace"],
+        required_in=tuple(str(n).strip().lower() for n in rp["endorsement"]["required_in"]),
+        accepted=tuple(str(e).lower() for e in rp["endorsement"]["accepted"]),
+        levels_needing_label=tuple(rp["label"]["levels_needing_label"]),
+        at_least_model_level=rp["label"]["at_least_model_level"],
+        model_endorsement=tuple(str(e).lower() for e in rp["source_model"]["model_endorsement"]),
     )
 
 
@@ -151,7 +200,7 @@ class Subject:
 @dataclass(frozen=True)
 class Finding:
     rule_id: str
-    kind: str                                # what the subject is: model, role or workspace
+    kind: str                                # what the subject is: model, role, workspace, data source, report, tenant
     workspace: str                           # names already made safe to show
     model: str | None
     role: str | None
@@ -160,7 +209,7 @@ class Finding:
     notes: tuple[str, ...] = ()
     note_codes: tuple[str, ...] = ()
     where: str = ""                          # a JSON path into the saved scan, for the owner to look up by hand
-    item: str | None = None                  # a data source as it may be shown (C4a); later a report name
+    item: str | None = None                  # a data source as it may be shown, or a report's name (C4a)
 
     @property
     def requirement(self) -> str:
@@ -212,7 +261,7 @@ class RulesReport:
         return [f for f in self.findings if f.rule_id == rule_id]
 
 
-RULE_ORDER = (*RLS_RULES, ENVIRONMENT, PRODUCTION_ONLY)
+RULE_ORDER = (*RLS_RULES, *CONNECTION_RULES, *WORKSPACE_RULES, *REPORT_RULES)
 
 
 # ---------------------------------------------------------------- the scan: tenant gate, roles, levels, access
@@ -899,6 +948,242 @@ def model_sources(model: dict, instances: dict[str, dict], dataflows: dict[str, 
     return list(found.values()), skipped, codes
 
 
+# ---------------------------------------------------------------- workspaces (C4a: R-081)
+
+ADMIN_WORDS = {"guest": ("guest user", "guest users"), "individual": ("individual", "individuals"),
+               "app": ("app", "apps")}
+BYPASS_NOTE = "Admin, Member and Contributor are checked by service.rls.bypass here"
+TENANT = "(tenant)"
+VISUALS_REASON = "visual checks aren't built (reserved: they will read report definition files, PBIR, later)"
+
+
+def _person(user: dict) -> str:
+    keys = principal_keys(user)
+    return min(keys) if keys else f"#{id(user)}"
+
+
+def _admins(s: Subject) -> Result:
+    """R-081, for one workspace: at least min_admins admins (one Admin group may be enough), and admins are groups
+    (except where service.rls.bypass owns Admin). People are counted once, never named."""
+    book = s.book
+    admins: dict[str, str] = {}                                    # person -> kind
+    for user in s.workspace.get("users") or []:
+        if isinstance(user, dict) and str(user.get("groupUserAccessRight") or "").lower() == "admin":
+            admins.setdefault(_person(user), principal_kind(user))
+    groups = sum(1 for kind in admins.values() if kind == "group")
+    problems = []
+    if len(admins) >= book.min_admins:
+        pass
+    elif book.a_group_is_enough and groups:
+        s.note(f"{_plural(groups, 'admin group')} (group membership isn't in the scan)", "admin_group")
+    else:
+        s.codes.append("too_few_admins")
+        problems.append(f"{_plural(len(admins), 'admin')} (at least {book.min_admins}"
+                        f"{', or one admin group' if book.a_group_is_enough else ''})")
+    if book.admins_must_be_groups and not s.info["bypass_applies"]:
+        for kind in ("guest", "individual", "app"):
+            n = sum(1 for k in admins.values() if k == kind)
+            if n:
+                word, words = ADMIN_WORDS[kind]
+                problems.append(f"{n} {word if n == 1 else words} with Admin access (admins must be groups)")
+                s.codes.append(f"{kind}_admin")
+    return rules.from_problems(problems)
+
+
+def role_assignments(workspace: dict, bypass_applies: bool) -> list[tuple[dict, str]]:
+    """(user, right) pairs service.workspace.roles looks at: Viewer, plus Member and Contributor where
+    service.rls.bypass doesn't own them."""
+    rights = ("Viewer",) if bypass_applies else ("Member", "Contributor", "Viewer")
+    found = []
+    for user in workspace.get("users") or []:
+        if not isinstance(user, dict):
+            continue
+        right = _RIGHT.get(str(user.get("groupUserAccessRight") or "").lower())
+        if right in rights:
+            found.append((user, right))
+    return found
+
+
+def _roles(s: Subject) -> Result:
+    """R-081, for one workspace: Member and Contributor only to owning-team groups; Viewer as service_rules.workspaces.
+    roles.viewers says. Admin is the admins rule's."""
+    book, owners = s.book, s.info["owners"]
+    if s.info["bypass_applies"]:
+        s.note(BYPASS_NOTE, "checked_by_bypass")
+    assignments = role_assignments(s.workspace, s.info["bypass_applies"])
+    wrong: dict[tuple[str, str], set[str]] = {}
+    skipped: list[str] = []
+    no_team = "no owning team configured for this workspace (service_rules.owning_teams)"
+    for user, right in assignments:
+        kind, keys = principal_kind(user), principal_keys(user)
+        if right == "Viewer" and book.viewers == "anyone":
+            continue
+        if right == "Viewer" and book.viewers == "groups":
+            if kind != "group":
+                wrong.setdefault((kind, right), set()).add(_person(user))
+            continue
+        if owners is None:                                       # Member, Contributor, or Viewer: owning_team
+            if no_team not in skipped:
+                skipped.append(no_team)
+                s.codes.append("no_owning_team")
+            continue
+        if kind == "group" and keys & owners:
+            continue
+        wrong.setdefault((kind, right), set()).add(_person(user))
+    problems = []
+    order = {"Member": 0, "Contributor": 1, "Viewer": 2}
+    for kind in KIND_ORDER:
+        for (k, right), people in sorted(wrong.items(), key=lambda kv: order[kv[0][1]]):
+            if k != kind:
+                continue
+            what = f"{_n(len(people), kind)} with {right} access"
+            if kind == "guest":
+                what += " (guests are always flagged)"
+            elif kind != "group":
+                what += " (viewers must be groups)" if right == "Viewer" else " (access should come through an owning group)"
+            problems.append(what)
+            s.codes.append(f"{'other_group' if kind == 'group' else kind}_{right.lower()}")
+    return _outcome(problems, skipped)
+
+
+def _naming(s: Subject) -> Result:
+    """R-081, for one workspace: its name matches one of service_rules.workspaces.naming.patterns."""
+    name = str(s.workspace.get("name") or "").strip().lower()
+    if name and any(fnmatch.fnmatchcase(name, p) for p in s.book.naming):
+        return rules.passed()
+    s.codes.append("bad_name")
+    return rules.failed("name doesn't match service_rules.workspaces.naming.patterns")
+
+
+def _separation(s: Subject) -> Result:
+    """R-081, for one workspace: reports read semantic models in another workspace (thin reports)."""
+    n = s.info["same_workspace"]
+    if not n:
+        return rules.passed()
+    what = (f"{_plural(n, 'report')} in the same workspace as "
+            f"{'its semantic model' if n == 1 else 'their semantic models'}")
+    if s.book.same_workspace == "note":
+        s.note(what, "same_workspace")
+        return rules.passed()
+    s.codes.append("same_workspace")
+    return rules.failed(what)
+
+
+# ---------------------------------------------------------------- reports (C4a: R-082)
+
+FOUND, NO_MODEL, OUTSIDE, MISSING, STALE_MODEL = "found", "no model", "outside", "missing", "stale"
+
+
+def report_link(report: dict, workspace: dict, models: dict[str, tuple[dict, dict]], workspace_ids: set[str],
+                ctx: "Context") -> tuple[str, dict | None, str | None]:
+    """(state, model, stale reason) for the semantic model a report reads: found, no model (a paginated report with
+    no datasetId), outside (in a workspace the scan doesn't cover), missing (that workspace is in the scan but the model
+    isn't) or stale (its workspace is stale)."""
+    model_id = _id(report.get("datasetId"))
+    if not model_id:
+        return NO_MODEL, None, None
+    hit = models.get(model_id)
+    if hit is not None:
+        reason = ctx._stale_reason(hit[1].get("id"))
+        return (STALE_MODEL, hit[0], reason) if reason else (FOUND, hit[0], None)
+    target = _id(report.get("datasetWorkspaceId")) or _id(workspace.get("id"))
+    return (MISSING if target in workspace_ids else OUTSIDE), None, None
+
+
+def _words(endorsements: tuple[str, ...]) -> str:
+    return " or ".join(e for e in ("promoted", "certified") if e in endorsements)
+
+
+def _owner(s: Subject) -> Result:
+    """R-082, for one report: its workspace has an owning team (a named person waits for attestations, R-087)."""
+    if s.info["owners"] is None:
+        s.codes.append("no_owning_team")
+        return rules.not_checked("no owning team configured for this workspace (service_rules.owning_teams)")
+    return rules.passed()
+
+
+def _report_endorsement(s: Subject) -> Result:
+    """R-082, for one report in a workspace matching required_in: it is promoted or certified, as accepted says."""
+    endorsement = endorsement_of(s.info["report"])
+    if endorsement is None:
+        s.codes.append("unknown_endorsement")
+        return rules.not_checked("endorsement value isn't one Countersign knows")
+    if endorsement in s.book.accepted:
+        return rules.passed()
+    s.codes.append("not_endorsed")
+    return rules.failed(f"not {_words(s.book.accepted)} (required in this workspace)")
+
+
+def _has_label(item: dict) -> bool:
+    label = item.get("sensitivityLabel")
+    label_id = label.get("labelId") if isinstance(label, dict) else None
+    return isinstance(label_id, str) and bool(label_id.strip())
+
+
+def _label(s: Subject) -> Result:
+    """R-082, for one report: a label when its model's level needs one, and (by default) at least its model's level.
+    A report with no model, or whose model isn't in the scan, counts as sensitivity.unclassified_as."""
+    book, report = s.book, s.info["report"]
+    state, model, _stale = s.info["link"]
+    problems, skipped = [], []
+    if state == FOUND:
+        model_level, _note = level_of(model, book)
+        why = f"its semantic model is {model_level}"
+    else:
+        model_level = book.unclassified_as
+        why = (f"no semantic model: counts as {model_level}" if state == NO_MODEL
+               else f"its semantic model isn't in this scan: counts as {model_level}")
+        if state != NO_MODEL and book.at_least_model_level:
+            if state == STALE_MODEL:
+                skipped.append("its semantic model is in a stale workspace, so the levels can't be compared")
+                s.codes.append("model_stale")
+            else:
+                skipped.append("its semantic model isn't in this scan, so the levels can't be compared")
+                s.codes.append("model_not_in_scan")
+    if not _has_label(report):
+        if model_level in book.levels_needing_label:
+            problems.append(f"no sensitivity label ({why})")
+            s.codes.append("no_label")
+    else:
+        level, note = level_of(report, book)
+        if note:
+            s.note(note, "unknown_label")
+        if book.at_least_model_level and state == FOUND and LEVEL_ORDER[level] < LEVEL_ORDER[model_level]:
+            problems.append(f"label {level} is lower than its semantic model's level, {model_level}")
+            s.codes.append("label_lower")
+    return _outcome(problems, skipped)
+
+
+def _source_model(s: Subject) -> Result:
+    """R-082, for one report with a semantic model: that model is in the scan and, when model_endorsement is set,
+    endorsed. A model the scan can't see is not checked, never failed."""
+    book = s.book
+    state, model, stale = s.info["link"]
+    if state == OUTSIDE:
+        s.codes.append("model_workspace_not_in_scan")
+        return rules.not_checked("its semantic model is in a workspace this scan doesn't cover")
+    if state == MISSING:
+        s.codes.append("model_not_in_scan")
+        return rules.not_checked("its semantic model isn't in this scan")
+    if state == STALE_MODEL:
+        s.codes.append("model_stale")
+        return rules.not_checked(f"its semantic model's workspace is {stale}")
+    if not book.model_endorsement:
+        return rules.passed()
+    endorsement = endorsement_of(model)
+    if endorsement is None:
+        s.codes.append("unknown_endorsement")
+        return rules.not_checked("its semantic model's endorsement value isn't one Countersign knows")
+    if endorsement in book.model_endorsement:
+        return rules.passed()
+    s.codes.append("model_not_endorsed")
+    return rules.failed(f"its semantic model isn't {_words(book.model_endorsement)}")
+
+
+def _visuals(s: Subject) -> Result:                 # never runs: reserved, and its switch must stay off
+    return rules.not_checked(VISUALS_REASON)
+
+
 RULES = {
     HAS_ROLE: Rule(HAS_ROLE, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_SCHEMA}), _has_role,
                    description="R-075: models at a level that needs RLS (confidential by default) have at least one role"),
@@ -918,6 +1203,24 @@ RULES = {
     PRODUCTION_ONLY: Rule(PRODUCTION_ONLY, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_LINEAGE,
                                                       Access.SERVICE_SCAN_DATASOURCES}), _production_only,
                           description="R-080: certified models read only production data sources"),
+    ADMINS: Rule(ADMINS, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_USERS}), _admins,
+                 description="R-081: enough workspace admins, and admins are groups"),
+    ROLES: Rule(ROLES, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_USERS}), _roles,
+                description="R-081: Member and Contributor only to owning-team groups; Viewer to groups"),
+    NAMING: Rule(NAMING, frozenset({Access.SERVICE_ADMIN_SCAN}), _naming,
+                 description="R-081: workspace names follow the naming patterns"),
+    SEPARATION: Rule(SEPARATION, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_LINEAGE}), _separation,
+                     description="R-081: reports read semantic models in another workspace (thin reports)"),
+    OWNER: Rule(OWNER, frozenset({Access.SERVICE_ADMIN_SCAN}), _owner,
+                description="R-082: every report's workspace has an owning team"),
+    REPORT_ENDORSEMENT: Rule(REPORT_ENDORSEMENT, frozenset({Access.SERVICE_ADMIN_SCAN}), _report_endorsement,
+                             description="R-082: reports are endorsed where the rulebook requires it"),
+    LABEL: Rule(LABEL, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_LINEAGE}), _label,
+                description="R-082: reports on confidential models carry a label at least as high as the model's"),
+    SOURCE_MODEL: Rule(SOURCE_MODEL, frozenset({Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_LINEAGE}), _source_model,
+                       description="R-082: reports read a semantic model in the scan, endorsed where required"),
+    VISUALS: Rule(VISUALS, frozenset({Access.SERVICE_ADMIN_SCAN}), _visuals,
+                  description="R-082: visual checks (reserved: not built)"),
 }
 
 
@@ -969,6 +1272,8 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
     instances = {_id(i.get("datasourceId")): i for i in result_.get("datasourceInstances") or [] if isinstance(i, dict)}
     dataflows = {_id(f.get("objectId")): (f, w) for w in workspaces for f in w.get("dataflows") or []
                  if isinstance(f, dict)}
+    models = {_id(m.get("id")): (m, w) for w in workspaces for m in w.get("datasets") or [] if isinstance(m, dict)}
+    workspace_ids = {_id(w.get("id")) for w in workspaces}
     report.endorsed = sum(1 for w in workspaces for kind in ("datasets", "reports") for item in w.get(kind) or []
                           if isinstance(item, dict) and endorsement_of(item) in ("promoted", "certified"))
     for wi, w in enumerate(workspaces):
@@ -1044,9 +1349,60 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
         report.findings.append(Finding(BYPASS, "workspace", w_name, None, None, result,
                                        tuple(dict.fromkeys(found)), tuple(ws.notes), tuple(ws.note_codes),
                                        f"result.workspaces[{wi}]"))
+        _workspace_and_reports(report, ctx, book, w, wi, w_name, bool(rls or unknown), models, workspace_ids)
 
     _data_sources(report, ctx, book, result_, workspaces)
+    report.findings.append(Finding(VISUALS, "tenant", TENANT, None, None, rules.not_checked(VISUALS_REASON),
+                                   ("not_built",), where="result"))
     return report
+
+
+def _add(report: RulesReport, rule_id: str, kind: str, w_name: str, item: str | None, access: AccessReport,
+         codes: dict[Access, str], subject: Subject, where: str, nothing: bool = False) -> None:
+    """One finding: nothing to check when the rule is on, its access is there and the subject has nothing for it."""
+    rule = RULES[rule_id]
+    if nothing and subject.book.enabled[rule_id] and not access.lacking(rule.needs):
+        result, found = None, []
+        subject.notes.clear()
+        subject.note_codes.clear()
+    else:
+        result, found = _run_one(rule, access, codes, subject)
+    report.findings.append(Finding(rule_id, kind, w_name, None, None, result, tuple(dict.fromkeys(found)),
+                                   tuple(subject.notes), tuple(subject.note_codes), where, item))
+
+
+def _workspace_and_reports(report: RulesReport, ctx: Context, book: Rulebook, w: dict, wi: int, w_name: str,
+                           bypass_applies: bool, models: dict[str, tuple[dict, dict]], workspace_ids: set[str]) -> None:
+    """R-081 on one workspace and R-082 on each of its reports."""
+    access, codes = ctx.access(w, None)
+    where = f"result.workspaces[{wi}]"
+    owners = owners_of(w.get("name"), book)
+    personal = w.get("type") == scan.PERSONAL_WORKSPACE
+    reports = [(ri, r) for ri, r in enumerate(w.get("reports") or []) if isinstance(r, dict)]
+    links = [report_link(r, w, models, workspace_ids, ctx) for _ri, r in reports]
+    same = sum(1 for (_ri, r), (state, _m, _s) in zip(reports, links) if state in (FOUND, STALE_MODEL)
+               and _id(models[_id(r.get("datasetId"))][1].get("id")) == _id(w.get("id")))
+    info = {"bypass_applies": bypass_applies, "owners": owners, "same_workspace": same}
+
+    _add(report, ADMINS, "workspace", w_name, None, access, codes, Subject(book, w, info=info), where)
+    _add(report, ROLES, "workspace", w_name, None, access, codes, Subject(book, w, info=info), where,
+         nothing=not role_assignments(w, bypass_applies))
+    _add(report, NAMING, "workspace", w_name, None, access, codes, Subject(book, w, info=info), where,
+         nothing=personal)
+    _add(report, SEPARATION, "workspace", w_name, None, access, codes, Subject(book, w, info=info), where)
+
+    name = str(w.get("name") or "").strip().lower()
+    required = any(fnmatch.fnmatchcase(name, p) for p in book.required_in)
+    for (ri, r), link in zip(reports, links):
+        item = safe_name(r.get("name"), book)
+        at = f"{where}.reports[{ri}]"
+        info = {"report": r, "link": link, "owners": owners}
+        _add(report, OWNER, "report", w_name, item, access, codes, Subject(book, w, info=info), at)
+        _add(report, REPORT_ENDORSEMENT, "report", w_name, item, access, codes, Subject(book, w, info=info), at,
+             nothing=not required)
+        _add(report, LABEL, "report", w_name, item, access, codes, Subject(book, w, info=info), at)
+        _add(report, SOURCE_MODEL, "report", w_name, item, access, codes, Subject(book, w, info=info), at,
+             nothing=link[0] == NO_MODEL)
 
 
 def _data_sources(report: RulesReport, ctx: Context, book: Rulebook, result: dict, workspaces: list[dict]) -> None:
@@ -1101,8 +1457,10 @@ def run(project: Project, run_id: str | None = None, now: dt.datetime | None = N
 # ---------------------------------------------------------------- lines for the command and the Status screen
 
 KIND_WORDS = {"model": ("model", "models"), "role": ("role", "roles"), "workspace": ("workspace", "workspaces"),
-              "data source": ("data source", "data sources")}
-NOTHING_AT_ALL = {ENVIRONMENT: "no data sources"}
+              "data source": ("data source", "data sources"), "report": ("report", "reports"),
+              "tenant": ("tenant", "tenant")}
+NOTHING_AT_ALL = {ENVIRONMENT: "no data sources", **{r: "no workspaces" for r in WORKSPACE_RULES},
+                  **{r: "no reports" for r in REPORT_RULES}}
 
 
 def rule_line(report: RulesReport, rule_id: str) -> str:
@@ -1114,7 +1472,7 @@ def rule_line(report: RulesReport, rule_id: str) -> str:
     if not found:
         return f"{label}: nothing to check ({NOTHING_AT_ALL.get(rule_id, 'no semantic models')})"
     chunks = []
-    for kind in ("role", "model", "workspace", "data source"):
+    for kind in ("role", "model", "workspace", "data source", "report", "tenant"):
         of_kind = [f for f in found if f.kind == kind]
         if not of_kind:
             continue

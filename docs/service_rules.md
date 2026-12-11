@@ -1,24 +1,47 @@
-# Service rules: row-level security
+# Service rules
 
-This page is for a Power BI admin. It explains what Countersign checks about row-level security (RLS) on the
-semantic models in your Power BI Service, what each result means, and what the checks can't see.
+This page is for a Power BI admin. It explains what Countersign checks in your Power BI Service: row-level security
+(RLS) on semantic models, where data sources point, how workspaces are set up and how reports are labelled and
+endorsed. It covers what each result means and what the checks can't see.
 
 The rules run on the newest saved scan (`python scripts/scan_service.py --rules`, and the Status screen's
 "Service rules" section). They only read the saved scan: nothing is sent to Microsoft, to AI or to the sign-off
-ledger, and results are worked out each time you look, never stored. A finding names workspaces, models, roles and
-tables, and counts people. It never names a person, an email address, an ID, a group or a filter's text.
+ledger, and results are worked out each time you look, never stored. A finding names workspaces, models, roles,
+reports, tables and data sources (by type, server or host and database only), and counts people and groups. It never
+names a person, an email address, an ID, a group, a path, a URL past its host or a filter's text.
 
-## The four rules
+## The fifteen rules
 
 | Rule | Checks | Looks at |
 |---|---|---|
+| **Row-level security** | | |
 | `service.rls.has_role` (R-075) | Every confidential or restricted model has at least one RLS role | each model |
 | `service.rls.members_are_groups` (R-076) | Every role has members, and every member is a group, not a person | each role |
 | `service.rls.filters` (R-077) | Every role filters something, uses approved identity functions, and has no person typed into it | each role |
 | `service.rls.bypass` (R-078) | Nobody outside the workspace's owning team holds rights that skip RLS | each workspace with an RLS model |
+| **Data sources** | | |
+| `service.connections.environment` (R-079) | Every data source is in a known environment, and none is in personal storage | each data source |
+| `service.connections.production_only` (R-080) | Certified models read only production data sources | each certified model |
+| **Workspaces** | | |
+| `service.workspace.admins` (R-081) | Enough admins, and admins are groups | each workspace |
+| `service.workspace.roles` (R-081) | Member and Contributor only to owning-team groups; Viewer to groups | each workspace |
+| `service.workspace.naming` (R-081) | The workspace name follows your naming patterns | each workspace |
+| `service.workspace.separation` (R-081) | Reports read semantic models in another workspace (thin reports) | each workspace |
+| **Reports** | | |
+| `service.report.owner` (R-082) | The report's workspace has an owning team | each report |
+| `service.report.endorsement` (R-082) | Reports are promoted or certified where you require it | each report |
+| `service.report.label` (R-082) | Reports on confidential models carry a sensitivity label at least as high as the model's | each report |
+| `service.report.source_model` (R-082) | The report reads a semantic model in the scan, endorsed where you require it | each report |
+| `service.report.visuals` (R-082) | Reserved: visual checks aren't built yet | the tenant |
 
-Each rule can be switched off in `governance/organization.yml` (`service_rules.rls.<rule>.enabled`). A rule that is
-switched off shows **not checked**, never passed.
+Each rule can be switched off in `governance/organization.yml` (its `enabled` setting under `service_rules`). A rule
+that is switched off shows **not checked**, never passed. All the examples below are made up.
+
+Several rules use the same **owning teams** (`service_rules.owning_teams`): workspace name patterns with `*` and `?`
+(ignoring case), and the groups that own those workspaces. For example `{workspaces: ["Finance*"], groups: ["Finance
+Team", "Finance Admins"]}`. A workspace no entry matches shows **not checked** wherever an owning team is needed.
+
+## Row-level security
 
 ### R-075: models that need RLS have a role
 
@@ -71,8 +94,7 @@ role rather than guessing.
 
 RLS limits only Viewers. Workspace Admins, Members and Contributors see every row, and so does anyone with Write
 permission on the model itself. So for each workspace that holds an RLS model, Countersign lists who holds those
-rights, leaving out the workspace's owning groups (`service_rules.owning_teams`: workspace name patterns with `*` and
-`?`, and the groups that own them; the later workspace and report rules use the same list).
+rights, leaving out the workspace's owning groups.
 
 - Passes: only the group "Sales Team" is a Member of "Sales Analytics", and it owns that workspace.
 - Fails: "1 guest user with Member access (guests are always flagged)", "1 individual with Admin access (access should
@@ -83,15 +105,152 @@ A person who holds these rights directly fails by default. If your organization 
 `individuals: not_checked`: they then show as **not checked**, because the scan can't tell whether a person belongs to
 the owning group. Guests and groups outside the owning team always fail.
 
+## Data sources
+
+Countersign turns each data source in the scan into one key: its type, its server or host, and its database or path,
+with spelling differences removed (case, a `tcp:` prefix, a port). Two models reading `tcp:SQL01.contoso.example,1433`
+and `sql01.contoso.example` read the same source. A finding shows the type, the server or host and the database, never
+a path or anything after a URL's host.
+
+**The environment map** (`service_rules.connections.environments`) says which sources are in which environment, for
+example production is `{type: Sql, server: "sql0?.contoso.example"}` and test is `{server: "*-test.contoso.example"}`.
+The first environment that matches wins. `production` lists the environments that count as production. A new
+organization starts with an empty map, which makes both data source rules **not checked** (personal storage still
+fails).
+
+### R-079: every data source is in a known environment
+
+- Passes: "Sql sql01.contoso.example / FinanceDW" matches production.
+- Fails: "Web api.contoso.example (path not shown)": "matches no environment in
+  service_rules.connections.environments". You can make that a note instead (`unknown: note`).
+- Fails: "Web contoso-my.sharepoint.example (personal storage; path not shown)": "points at personal storage". A source
+  is in personal storage when a person shows in its details (OneDrive and user folders, an email address, a pattern
+  from `service_scan.identity_patterns`) or it is on a local drive. Personal storage is checked before the map, so no
+  pattern can make it production. You can make it a note (`personal_storage: note`).
+
+`--rules --where` lists where every data source points.
+
+### R-080: certified models read only production sources
+
+For each model with an endorsement in `endorsements_checked` (`[Certified]` by default; you may add Promoted),
+Countersign follows its data sources and those of its upstream dataflows (one step).
+
+- Passes: "Finance Model" reads one production source, and its dataflow "Customer Cleanup" reads one more.
+- Fails: "Budget Model": "reads 1 data source in test (certified models must use production sources)". A source that
+  matches no environment, or is in personal storage, is never production.
+
+**Not checked** for the part Countersign can't follow: a model reading another semantic model (the lineage step, later),
+a data source the scan doesn't describe, a misconfigured one, or a dataflow outside the scan. A certified model with no
+listed sources is not checked by default (`no_sources: pass_with_note` for organizations that type data in). A
+missing endorsement means not endorsed (that is how the scanner reports it); an endorsement value Countersign doesn't
+know is not checked. `--rules` prints "Endorsed items seen in this scan": if your tenant has certified models and the
+count is 0, tell the owner.
+
+## Workspaces
+
+On a workspace that holds an RLS model (or a model whose roles are unknown), R-078 already checks Admin, Member and
+Contributor. There, the workspace rules check only how many admins there are and who holds Viewer, so nobody is
+reported twice. Everywhere else they check all of it.
+
+### R-081 admins: enough admins, and admins are groups
+
+At least `min_admins` admins (2 by default). With `a_group_is_enough: true` (the default), one Admin group is enough on
+its own, with the note "1 admin group (group membership isn't in the scan)": a group is the redundancy, but the scan
+can't show how many people are in it. With `admins_must_be_groups: true` (the default), a person, guest or app holding
+Admin fails.
+
+- Passes: "Finance - Reports" has two Admin groups.
+- Fails: "Finance": "1 admin (at least 2, or one admin group)". Elsewhere: "1 individual with Admin access (admins
+  must be groups)".
+
+### R-081 roles: Member and Contributor go to owning groups
+
+Member and Contributor only to the workspace's owning groups. A person or guest fails, and so does another group.
+Viewer goes to any group by default (`viewers: groups`), or only to owning groups (`owning_team`), or to anyone
+(`anyone`). Admin is the admins rule's.
+
+- Passes: "Sales Analytics" gives Viewer to one group (with the note that R-078 checks the rest there).
+- Fails: "Finance - Reports": "1 group outside the owning team with Contributor access".
+
+No owning team for the workspace: Member and Contributor are **not checked**. A workspace with nothing to look at shows
+nothing to check.
+
+### R-081 naming: names follow your patterns
+
+The name matches one of `patterns` (`*` and `?`, ignoring case). The default `["?* - ?*"]` means "Department -
+Purpose". Replace it with your own, for example `["Sales - *", "Finance - *", "* - * [TEST]"]`. A pattern of only `*`
+and `?` is refused: to stop checking names, switch the rule off.
+
+- Passes: "Finance - Reports".
+- Fails: "Marketing Sandbox": "name doesn't match service_rules.workspaces.naming.patterns".
+
+### R-081 separation: thin reports
+
+A report that reads a semantic model in its own workspace is noted by default (`same_workspace: note`), because many
+teams don't separate models and reports yet. Set `same_workspace: fail` if you require thin reports. A paginated
+report with no model is ignored.
+
+- Passes: "Finance - Reports" holds only reports that read models in "Finance".
+- Passes with a note: "Sales Analytics": "2 reports in the same workspace as their semantic models".
+
+## Reports
+
+### R-082 owner: the report's workspace has an owning team
+
+The scan's creator and modifier are people, and Countersign never shows them; a person leaving says nothing about
+whether a report is owned. So a report has an owner when its workspace has an owning team. None: **not checked**. A
+named, accountable person comes later, as an attestation.
+
+### R-082 endorsement: endorsed where you require it
+
+Reports in workspaces matching `required_in` (empty by default: nowhere) must have an endorsement in `accepted`
+(Promoted or Certified by default; Certified is always accepted).
+
+- Passes: "Budget Summary" is promoted.
+- Fails: "Budget vs Actual" in "Finance": "not promoted or certified (required in this workspace)".
+
+### R-082 label: labelled, and at least as high as the model
+
+A report needs a sensitivity label when its model's level is in `levels_needing_label` (always confidential and
+restricted). With `at_least_model_level: true` (the default), the report's label must not be lower than its model's:
+Power BI passes a model's label down to its reports by default, so a lower label means someone lowered it. A report
+with no model, or whose model isn't in the scan, counts as `sensitivity.unclassified_as`.
+
+- Passes: "Sales Overview" is labelled Confidential, like its model.
+- Fails: "Orders Detail": "no sensitivity label (its semantic model is confidential)".
+- Fails: "Budget vs Actual": "label internal is lower than its semantic model's level, confidential".
+
+When the model isn't in the scan, the comparison is **not checked** and says so beside the result.
+
+### R-082 source model: the report reads a model in the scan
+
+The report's model is in the scan and, when `model_endorsement` is set (empty by default: any model), has one of those
+endorsements.
+
+- Passes: "Budget Summary" reads "Budget Model" in "Finance", which is certified.
+- Not checked: "Partner Revenue": "its semantic model is in a workspace this scan doesn't cover". A model the scan
+  can't see is never failed.
+
+A paginated report with no model has nothing to check.
+
+### R-082 visuals: reserved
+
+Visual checks need the report's definition files (PBIR), not the scan. Until they are built, this line always shows
+**not checked**: "visual checks aren't built (reserved: they will read report definition files, PBIR, later)", and its
+switch must stay `false`. Because of this line, the tenant's result is never "passed" on its own: it is failed or not
+checked.
+
 ## What the results mean
 
 - **Passed**: the rule ran on everything it needs, and nothing was wrong.
 - **Failed**: the rule ran and found a problem. The reason says what, without naming anyone.
 - **Not checked**: the rule couldn't run, for example the scan is missing a part, Microsoft couldn't read the model,
-  the workspace is stale, the access data is older than `service_scan.full_scan_every_hours`, or no owning team is set
-  for the workspace. The reason says which and what to do. Not checked never counts as passed.
+  the workspace is stale, the access data is older than `service_scan.full_scan_every_hours`, there is no environment
+  map or no owning team for the workspace, or an endorsement value is unknown. The reason says which and what to do.
+  Not checked never counts as passed.
 - **Nothing to check**: the rule had nothing to look at, for example R-076 on a model with no roles (R-075 reports that
-  model), or R-078 on a workspace with no RLS model. It is not a pass either.
+  model), R-078 on a workspace with no RLS model, or endorsement on a report where it isn't required. It is not a pass
+  either.
 
 The tenant's result is failed if anything failed, else not checked if anything wasn't checked, else passed.
 
@@ -102,11 +261,24 @@ The tenant's result is failed if anything failed, else not checked if anything w
 - **Object-level security.** Microsoft's scanner can't read models that use it.
 - **What a filter returns.** Countersign reads the filter's text; it doesn't run it against data.
 - **Roles Microsoft left out.** Shown as not checked (R-075 above).
+- **A report's visuals.** Not in the scan (R-082 visuals above).
+- **Named connections, gateways, tenant settings, capacities, pipelines and apps.** These need other Microsoft calls,
+  planned for step C4b.
 
 ## Settings
 
 All in `governance/organization.yml`, under `service_rules`. `python scripts/check_settings.py` lists them and refuses
-values that would weaken a rule: `levels_needing_role` always includes confidential and restricted,
-`allowed_member_types` never includes `User`, `access_rights` always includes Admin, Member and Contributor, and
-`model_write_rights` always includes all four Write rights. A new organization starts from
-`governance/templates/organization.yml`, which has no owning teams, so R-078 shows not checked until you add them.
+values that would weaken a rule:
+
+- `levels_needing_role` always includes confidential and restricted; `allowed_member_types` never includes `User`;
+  `access_rights` always includes Admin, Member and Contributor; `model_write_rights` always includes all four Write
+  rights.
+- A production data source must name a server, host or path that isn't only `*` and `?`, and a source can't give a type
+  alone; `production` is never empty and names environments in the map; `endorsements_checked` always includes
+  Certified.
+- `min_admins` is 1 to 20; naming `patterns` is never empty and never a pattern of only `*` and `?`; `accepted` always
+  includes Certified; `levels_needing_label` always includes confidential and restricted; `visuals.enabled` must stay
+  `false`.
+
+A new organization starts from `governance/templates/organization.yml`, which has no owning teams and no environment
+map, so the rules that need them show not checked until you add them.

@@ -4,7 +4,7 @@ Status: **approved (2026-12-11), with all 15 recommendations under "Questions fo
 (1) Q8: when one admin group meets `min_admins`, the pass carries the note "1 admin group (group membership isn't in
 the scan)" (commit 2); (2) moving `owning_teams` up to `service_rules` also updates setup section 9e, which pointed at
 `rls.bypass.owning_teams`. The six Dec 9 doc files were committed on their own first (Q15, b3fcddf). **Commit 1 is
-built.**
+built** (ff6b81e). **Commit 2 is built.**
 
 **Build notes (commit 1):**
 - The template's `owning_teams` move and its `connections` block land in commit 1, not commit 2: every settings key is
@@ -20,6 +20,23 @@ built.**
   (`service_rules.RLS_RULES`); R-079 and R-080 have their own check, since they need neither the schema nor users.
 - Safety checks 95 to 98 in commit 1 (section 14's checks 1 for R-079 and R-080, 3 and 4); checks 2 and 5 come with
   commit 2.
+
+**Build notes (commit 2):**
+- R-081 and R-082 give exactly section 2's tenant lines; `expected_rules.json` has 76 rows. Marketing Sandbox's
+  individual Admin isn't repeated by the admins rule: Marketing Model's roles are unknown (schema error), so R-078
+  covers that workspace, as section 5 says.
+- 9f a: the owner rule on Sales Demo **passes**, not "not checked" as section 2's real-tenant table said: the demo's
+  `Sales*` owning team matches "Sales Demo". In 9f b3 the copied report in "Finance - Reports" also fails endorsement
+  (the demo requires it in `Finance*`). Setup 9f states both.
+- Because `service.report.visuals` is always not checked, a tenant with nothing failed shows "not checked", never
+  "passed", until visual checks are built. `docs/service_rules.md` says so.
+- `docs/service_rules.md` gained the data source sections too (commit 1 only renamed `owning_teams` there).
+- Safety checks 98 to 100: check 2 (a planted group name, graph ID and report creator never show) and check 5 (visuals
+  stay reserved); check 1 now covers R-081 and R-082 (26 cases in all), and check 3 also refuses `min_admins: 0`, a
+  naming pattern of only wildcards and `levels_needing_label` without confidential.
+- Claude can no longer read `scans/` or `.env`: `.claude/settings.json` denies `Read(./scans/**)` and `Read(./.env)`
+  (Read rules also cover Grep and Glob; a `Grep(path)` rule never matches), and CLAUDE.md says shell searches leave
+  out `scans/`.
 
 Parent plan: `docs/plans/connectors.md` (C4 row). Builds on C3 (`docs/plans/service_rules_rls.md`: the runner, access per
 workspace and model, stale and old data as "not checked"), C1a/C1b (`service_scan.md`, `service_scan_client.md`), C1c

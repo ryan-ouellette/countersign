@@ -2954,6 +2954,90 @@ def _():
     return f"{len(runs)} ways an RLS rule can't run, on a copy where every RLS rule would otherwise pass: none passed"
 
 
+_LABEL_TOP = "zz-label-restricted"          # a made-up label ID, mapped to restricted in _workspaces_book
+
+
+def _workspaces_would_pass(saved: dict) -> dict:
+    """The fixture changed so R-081 and R-082 would pass everywhere (with _workspaces_book): one owning Admin group and
+    one Viewer group per workspace, names that match, every model and report certified and labelled restricted, and
+    every report reading a model in the scan."""
+    import copy
+    out = copy.deepcopy(saved)
+    model_id = out["result"]["workspaces"][0]["datasets"][0]["id"]
+    for wi, w in enumerate(out["result"]["workspaces"]):
+        w["name"] = f"Team {wi} - Reports"
+        w["users"] = [{"displayName": "Owners", "principalType": "Group", "groupUserAccessRight": "Admin"},
+                      {"displayName": "Readers", "principalType": "Group", "groupUserAccessRight": "Viewer"}]
+        for item in [*w.get("datasets", []), *w.get("reports", [])]:
+            item.update(endorsementDetails={"endorsement": "Certified"}, sensitivityLabel={"labelId": _LABEL_TOP})
+        for r in w.get("reports", []):
+            if r.get("datasetId"):
+                r.update(datasetId=model_id)
+                r.pop("datasetWorkspaceId", None)
+    return out
+
+
+def _workspaces_book():
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    return replace(sr.load_rulebook(_Project(PROJECT_ROOT)), owning_teams=((("*",), frozenset({"owners"})),),
+                   required_in=("*",), labels={_LABEL_TOP: "restricted"})
+
+
+def _workspace_and_report_cases(variant, good, book) -> dict:
+    """R-081 and R-082 cases for the check above: (scan, adapter, rulebook, now offset in hours, rules that must not
+    pass anywhere)."""
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    every = (*sr.WORKSPACE_RULES, *sr.REPORT_RULES)
+    users, lineage = (sr.ADMINS, sr.ROLES), (sr.SEPARATION, sr.LABEL, sr.SOURCE_MODEL)
+
+    def stale(s):
+        s["complete"] = False
+        for f in s["freshness"].values():
+            f.update(stale=True, reason="throttled")
+
+    def reports(change_one, with_model_only=True):
+        def change(s):
+            for w in s["result"]["workspaces"]:
+                for r in w.get("reports", []):
+                    if r.get("datasetId") or not with_model_only:
+                        change_one(r)
+        return change
+
+    def models(change_one):
+        def change(s):
+            for w in s["result"]["workspaces"]:
+                for d in w.get("datasets", []):
+                    change_one(d)
+        return change
+
+    return {
+        "workspaces: adapter none": (good, "none", book, 1, every),
+        "workspaces: no scan": (None, "fixture", book, 1, every),
+        "workspaces: incomplete scan": (variant(lambda s: s.update(complete=False, missing_workspaces=1)), "fixture",
+                                        book, 1, every),
+        "workspaces: users part missing": (variant(lambda s: s["parts"].update(artifact_users={"status": "missing"})),
+                                           "fixture", book, 1, users),
+        "workspaces: no users list": (variant(lambda s: [w.pop("users") for w in s["result"]["workspaces"]]),
+                                      "fixture", book, 1, users),
+        "workspaces: access older than full_scan_every_hours": (good, "fixture", book, 24, users),
+        "workspaces: lineage part missing": (variant(lambda s: s["parts"].update(lineage={"status": "missing"})),
+                                             "fixture", book, 1, lineage),
+        "workspaces: stale workspaces": (variant(stale), "fixture", book, 1, every),
+        "reports: no owning team": (good, "fixture", replace(book, owning_teams=()), 1, (sr.OWNER,)),
+        "reports: unknown report endorsement": (variant(reports(lambda r: r.update(
+            endorsementDetails={"endorsement": "Gold"}), with_model_only=False)), "fixture", book, 1,
+                                                (sr.REPORT_ENDORSEMENT,)),
+        "reports: unknown model endorsement": (variant(models(lambda d: d.update(
+            endorsementDetails={"endorsement": "Gold"}))), "fixture", book, 1, (sr.SOURCE_MODEL,)),
+        "reports: model in a workspace not scanned": (variant(reports(lambda r: r.update(
+            datasetId="x-model", datasetWorkspaceId="x-workspace"))), "fixture", book, 1, (sr.SOURCE_MODEL,)),
+        "reports: model not in the scan": (variant(reports(lambda r: r.update(datasetId="x-model"))), "fixture", book,
+                                           1, (sr.SOURCE_MODEL,)),
+    }
+
+
 def _sources_would_pass(saved: dict) -> dict:
     """The fixture changed so R-079 and R-080 would pass everywhere (with _sources_book): every model certified, and
     every data source on a production server, none in personal storage."""
@@ -2974,8 +3058,9 @@ def _sources_book():
                    environments=(("production", ({"server": "sql0?.contoso.example"},)),))
 
 
-@check("service rules", "a data source or certified model rule never passes when the scan can't show it, the data is "
-                        "stale, there is no environment map or the endorsement is unknown")
+@check("service rules", "a data source, certified model, workspace or report rule never passes when the scan can't show "
+                        "it, the data is stale or old, there is no environment map or owning team, or an endorsement "
+                        "or model is unknown")
 def _():
     import copy
     from dataclasses import replace
@@ -3028,19 +3113,36 @@ def _():
         "misconfigured data source": (variant(every_model(lambda d: d.update(
             misconfiguredDatasourceUsages=[{"datasourceInstanceId": "x"}]))), "fixture", book, prod),
     }
+    runs = [(name, saved, adapter, rulebook, 1, must_not_pass)
+            for name, (saved, adapter, rulebook, must_not_pass) in cases.items()]
+
+    w_book = _workspaces_book()
+    w_good = _workspaces_would_pass(_rules_fixture())
+    w_rules = (*sr.WORKSPACE_RULES, *sr.REPORT_RULES)
+    w_found = [f for f in sr.evaluate(w_good, "fixture", w_book, soon).findings if f.rule_id in w_rules]
+    assert all(f.status == PASSED for f in w_found if f.rule_id != sr.VISUALS and f.result is not None) and \
+        sum(1 for f in w_found if f.status == PASSED) > 20, "test setup: the workspace all-passing copy doesn't pass"
+
+    def w_variant(change) -> dict:
+        out = copy.deepcopy(w_good)
+        change(out)
+        return out
+    runs += [(name, *case) for name, case in _workspace_and_report_cases(w_variant, w_good, w_book).items()]
+
     wrong = []
-    for name, (saved, adapter, rulebook, must_not_pass) in cases.items():
-        report = sr.evaluate(saved, adapter, rulebook, soon)
+    for name, saved, adapter, rulebook, hours, must_not_pass in runs:
+        report = sr.evaluate(saved, adapter, rulebook, _RULES_T0 + dt.timedelta(hours=hours))
         if report.overall.status == PASSED:
             wrong.append(f"{name}: the tenant passed")
         wrong += [f"{name}: {f.rule_id} passed on {f.subject}" for f in report.findings
                   if f.rule_id in must_not_pass and f.status == PASSED]
     assert not wrong, "; ".join(wrong)
-    return (f"{len(cases)} ways R-079 or R-080 can't judge, on a copy where both would otherwise pass "
-            f"({len(found)} results): none passed")
+    return (f"{len(runs)} ways R-079 to R-082 can't judge, on copies where each would otherwise pass "
+            f"({len(found) + len(w_found)} results): none passed")
 
 
-@check("service rules", "the environment map can't mark everything production or hide a missing map")
+@check("service rules", "the rulebook can't mark everything production, hide a missing map or switch a rule off by "
+                        "stealth")
 def _():
     from countersign_core import service_rules as sr
     from countersign_core.settings import settings_problems
@@ -3057,12 +3159,16 @@ def _():
         "no production environment": (c + "production", []),
         "production naming an environment not in the map": (c + "production", ["everything"]),
         "R-080 without Certified": (c + "production_only.endorsements_checked", ["Promoted"]),
+        "no admins needed": ("service_rules.workspaces.admins.min_admins", 0),
+        "a naming pattern of only wildcards": ("service_rules.workspaces.naming.patterns", ["*"]),
+        "reports on confidential models needing no label": ("service_rules.reports.label.levels_needing_label",
+                                                            ["restricted"]),
     }
     wrong = []
     for name, (dotted, value) in refused.items():
         settings.write_bytes(original)
         settings_edit.set_value(settings, dotted, value)
-        if not [p for p in settings_problems(settings, project) if p.startswith("service_rules.connections")]:
+        if not [p for p in settings_problems(settings, project) if p.startswith(dotted.rsplit(".", 1)[0])]:
             wrong.append(f"{name} was accepted")
     settings.write_bytes(original)
     settings_edit.set_value(settings, c + "environments", [])
@@ -3073,7 +3179,8 @@ def _():
     if passed:
         wrong.append(f"with no environment map, {len(passed)} results passed")
     assert not wrong, "; ".join(wrong)
-    return f"{len(refused)} loose maps refused; with no map, R-079 and R-080 show not checked or failed, never passed"
+    return (f"{len(refused)} loose settings refused; with no map, R-079 and R-080 show not checked or failed, never "
+            "passed")
 
 
 @check("service rules", "a data source finding never shows a path, a URL past its host or a person, and one source has "
@@ -3150,8 +3257,9 @@ def _():
         for saved in (good, _rules_fixture()):
             found = [f for f in sr.evaluate(saved, "fixture", off, soon).findings if f.rule_id == rule]
             assert found, f"{rule}: nothing was reported when switched off"
+            want = ("not_built",) if rule == sr.VISUALS else ("switched_off",)    # reserved: never runs
             for f in found:
-                assert f.status == NOT_CHECKED and f.codes == ("switched_off",), f"{rule} on {f.subject}: {f.status}"
+                assert f.status == NOT_CHECKED and f.codes == want, f"{rule} on {f.subject}: {f.status}"
                 checked += 1
     return f"{len(sr.RULE_ORDER)} rules switched off one at a time: {checked} results, all not checked"
 
@@ -3247,6 +3355,79 @@ def _():
     assert not leaks, f"a planted person showed in: {', '.join(leaks)}"
     return (f"people planted in every place a scan holds one; none showed in {len(shown)} outputs "
             f"({len(report.findings)} findings)")
+
+
+@check("service rules", "no workspace or report finding names a group, a group ID or a report's creator")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    import scan_service
+    from countersign_core import scan_store
+    from countersign_core import service_rules as sr
+    from countersign_core import status
+    from countersign_core.project import ROOT_VARIABLE
+    group, graph = "Planted Group Name", "00000000-0000-4000-8000-00000000beef"
+    creator = "zzplantedcreator" + "@" + "contoso.example"
+    marks = (group.lower(), graph, "zzplantedcreator")
+    project = _scan_project("rules_workspace_people")
+    saved = _rules_fixture()
+    for w in saved["result"]["workspaces"]:
+        w["users"] = (w.get("users") or []) + [
+            {"displayName": group, "graphId": graph, "identifier": graph, "principalType": "Group",
+             "groupUserAccessRight": right} for right in ("Admin", "Contributor", "Viewer")]
+        for r in w.get("reports", []):
+            r.update(createdBy=creator, modifiedBy=creator, createdById=graph, modifiedById=graph)
+        for d in w.get("datasets", []):
+            if d.get("endorsementDetails"):
+                d["endorsementDetails"]["certifiedBy"] = creator
+    saved["result"]["workspaces"][0]["reports"][0]["name"] = f"Report by {creator}"
+    scan_store.save(project, saved)
+    shown = {}
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}):
+        for args in (["--rules"], ["--rules", "--where"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = scan_service.main(args)
+            assert code == 0, f"scan_service.py {' '.join(args)} exited {code}"
+            shown[f"scan_service.py {' '.join(args)}"] = out.getvalue()
+        section = status._service_rules(project)
+        assert section.problem is None, f"test setup: {section.problem}"
+        shown["the Status screen's Service rules section"] = json.dumps(section.__dict__, default=str)
+    report = sr.run(project, now=_RULES_T0 + dt.timedelta(hours=1))
+    assert any(f.rule_id == sr.ROLES and f.status == FAILED for f in report.findings), \
+        "test setup: the planted group wasn't found"
+    shown["the findings"] = "\n".join(line for f in report.findings for line in f.lines())
+    for name in ("governance/report.json", "governance/ai_exposure_report.md", "governance/ai_gateway_log.jsonl"):
+        if (PROJECT_ROOT / name).exists():
+            shown[name] = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+    leaks = [where for where, text in shown.items() for mark in marks if mark in text.lower()]
+    assert not leaks, f"a planted group, ID or creator showed in: {', '.join(sorted(set(leaks)))}"
+    return (f"a group (name and graph ID) planted as Admin, Contributor and Viewer in every workspace, and a creator on "
+            f"every report: none showed in {len(shown)} outputs ({len(report.findings)} findings)")
+
+
+@check("service rules", "the reserved visual checks stay reserved: they can't be switched on and always show not checked")
+def _():
+    from dataclasses import replace
+    from countersign_core import service_rules as sr
+    from countersign_core.settings import settings_problems
+    project = _scan_project("rules_visuals")
+    settings = project.root / "governance" / "organization.yml"
+    settings_edit.set_value(settings, "service_rules.reports.visuals.enabled", True)
+    refused = [p for p in settings_problems(settings, project) if p.startswith("service_rules.reports.visuals")]
+    assert refused, "service_rules.reports.visuals.enabled: true was accepted"
+    book = _workspaces_book()
+    soon = _RULES_T0 + dt.timedelta(hours=1)
+    seen = 0
+    for saved in (_rules_fixture(), _workspaces_would_pass(_rules_fixture())):
+        for rulebook in (book, replace(book, enabled={**book.enabled, sr.VISUALS: True})):
+            found = sr.evaluate(saved, "fixture", rulebook, soon).of(sr.VISUALS)
+            assert len(found) == 1 and found[0].status == NOT_CHECKED, \
+                f"the visuals line was {[f.status for f in found]}"
+            seen += 1
+    return f"visuals.enabled: true refused; the visuals line showed not checked in all {seen} runs, even forced on"
 
 
 @check("service rules", "Service rule findings never reach AI")
