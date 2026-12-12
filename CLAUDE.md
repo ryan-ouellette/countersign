@@ -17,7 +17,8 @@ only signed metadata counts. This repo is the reference implementation on public
 - **Every exchange with AI goes through `scripts/ai_gateway.py`.** No other script may name a model
   endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exceptions
   are `scripts/load_fec.py`, which may reach www.fec.gov, and `scripts/powerbi_admin_api.py` (the Power BI
-  scan), which may reach `api.powerbi.com` and `login.microsoftonline.com` only.
+  scan and the tenant capture), which may reach `api.powerbi.com`, `api.fabric.microsoft.com` (GET only) and
+  `login.microsoftonline.com` only. Nothing calls Microsoft Graph.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
   `blocked_provider`. An empty list means Countersign calls no model (agents over MCP aren't covered by the
@@ -61,9 +62,10 @@ only signed metadata counts. This repo is the reference implementation on public
   "Generated with Claude Code" line and no session link. `.claude/settings.json` turns these off
   (`attribution.commit` and `attribution.pr` empty, `attribution.sessionUrl` false); keep it that way.
 - **Claude never reads `scans/` or `.env`.** `.claude/settings.json` denies `Read(./scans/**)` and `Read(./.env)`, which
-  also covers the Grep and Glob tools. A shell search doesn't respect that list or `.gitignore`, so every repo-wide shell
-  search must leave out `scans/` (`grep -r --exclude-dir=scans --exclude=.env ...`), or name the folders it searches
-  (`scripts tests docs fixtures governance`). Never search from the repo root without that.
+  also covers the Grep and Glob tools. A shell search doesn't respect that list or `.gitignore`, so repo-wide shell
+  searches use **`git grep`** (it searches tracked files only, so `scans/`, `.env` and every other git-ignored file are
+  left out). Otherwise, name the folders (`scripts tests docs fixtures governance`) or exclude `scans/` and `.env`
+  (`grep -r --exclude-dir=scans --exclude=.env ...`). Never run plain `grep -r` from the repo root.
 - **If a safety filter or permission prompt blocks an action, stop and tell me. Never retry it another way.**
 - **"Not checked" never counts as passed.** A check that can't run (missing access, such as no dbt manifest
   or no real build results) reports "not checked" with the reason and what to do, and that blocks signing
@@ -84,13 +86,16 @@ only signed metadata counts. This repo is the reference implementation on public
   `adapters.service_scanner` (built: `none`, `fixture`, `powerbi_admin_api`); it never writes to Power BI, never
   reads data rows, and nothing from a scan goes to AI. People's names, emails, role members and RLS filter text are
   classified restricted. Scans are saved only in the git-ignored `scans/service/`, never in the ledger. The real
-  Microsoft client (`scripts/powerbi_admin_api.py`, step C1b) makes only the calls in its `ALLOWED_CALLS` (sign-in
-  plus the four scanner calls; no write call), refuses offline and in CI before reading `.env`, reads its three
+  Microsoft client (`scripts/powerbi_admin_api.py`, step C1b) makes only the calls in its `ALLOWED_CALLS` (sign-in,
+  the four scanner calls and, from C4b, seven read-only tenant calls: tenant settings, connections, gateways,
+  capacities, pipelines, apps, app users; no write call), refuses offline and in CI before reading `.env`, reads its three
   `POWERBI_` keys from `.env` only, never prints a secret or token, and runs only when the owner runs
   `scan_service.py --live` by hand; the pipeline never reaches a tenant. Never make a real Power BI or Microsoft
   call while building or testing: use the fixture and the fake transport (`tests/fake_powerbi.py`). A value with a
   person inside it (an identity pattern matches: OneDrive paths, emails, user folders, the organization's own) is
-  restricted as a whole, worked out when a scan is read; the built-in patterns can't be switched off.
+  restricted as a whole, worked out when a scan is read; the built-in patterns can't be switched off. The tenant
+  capture (`scan_service.py --tenant --live`) saves to the git-ignored `scans/tenant/`; it never saves credential
+  details, and security group names and IDs, capacity admins, pipeline and app users and app publishers are restricted.
 
 ## Environment
 
@@ -147,7 +152,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/source_key.py` | One key for a data source (C4a): type, server or host, database or path, with spellings removed; personal storage by identity patterns or a local drive; what a finding may show (never a path or anything past a URL's host). Lineage steps (R-051, R-064) reuse it |
 | `scripts/countersign_core/scan_changed.py` | Changed-only scans (C2, `scan_service.py --changed`): the base (newest usable scan of the adapter and tenant), the decision (changed, full with its reason, or "nothing to do yet"), the merge (whole workspaces replaced, removals, data sources by who uses them, moved items), stale workspaces and the kind, changes and stale lines for the summary and Status screen |
 | `scripts/countersign_core/scan_shape.py` + `fixtures/powerbi_service/field_names.json` | The structure check (C2, Part A): a saved scan's shape against the fixture (`scan_service.py --compare-fixture`) and the shape of each answer a live run records (`responses_seen`). Field paths, types and counts only; a key or header name not in `field_names.json` shows as unlisted, so nothing from a tenant is printed |
-| `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run, and from C2 a record of each answer's shape (never a value). Tested only through `tests/fake_powerbi.py` with the network blocked |
+| `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run, and from C2 a record of each answer's shape (never a value). From C4b: the three hosts (the Fabric one GET only), two scopes (a Power BI token and a Fabric token, each sent only to its own host), the seven tenant calls, paging (a continuation token only as the previous page gave it; `$top` and `$skip`) and per-minute budgets for the Fabric calls. Tested only through `tests/fake_powerbi.py` with the network blocked |
+| `scripts/countersign_core/tenant_capture.py` + `fixtures/powerbi_service/contoso/tenant/` | The tenant capture (C4b, `scan_service.py --tenant`): tenant settings, connections and gateways shared with the scanner, capacities, pipelines, apps and app users; each part present, partial or missing with why (a failed call is never an empty list); credential details and public keys never saved; classification (security groups, admins, users, publishers and non-Boolean/Integer setting values restricted, plus the identity patterns); counts; the content fingerprint; `--setting-names` (Microsoft's catalogue, never state or a value); saved in the git-ignored `scans/tenant/`, pruned per adapter and tenant (`tenant_capture.keep_runs`). No rules yet |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
@@ -155,7 +161,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C4 (Service rules, second set: C4a built, C4b next)
+## Current work: Connectors phase, step C4 (Service rules, second set: C4a built, C4b commit 1 built)
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -225,8 +231,18 @@ at least its model's level; a model outside the scan is not checked, never faile
 reserved: its switch must stay false and its line is always not checked. `owning_teams` sits at `service_rules` level,
 shared by R-078, R-081 and R-082. The fixture's `expected_rules.json` has 76 rows; the Status screen groups the fifteen
 rule lines (RLS, data sources, workspaces, reports). The owner's real-tenant test is section 9f of
-`docs/setup/powerbi-trial-tenant.md`. Next: C4b's plan (new read-only calls: connection names, tenant settings,
-capacities, pipelines, apps, gateways).
+`docs/setup/powerbi-trial-tenant.md`; it passed on 2026-12-11 to 12 (`docs/plans/connectors.md`).
+
+C4b is `docs/plans/service_tenant_calls.md` (approved 2026-12-11, three commits). **Commit 1 is built:** the tenant
+capture (`scan_service.py --tenant`, `countersign_core/tenant_capture.py`). The client gains the Fabric host (GET only),
+a second token scope, and seven read-only calls: tenant settings, connections and gateways (Fabric; connections and
+gateways are only those shared with the scanner), capacities, deployment pipelines, apps and app users (Power BI admin),
+with paging and per-minute budgets. Settings are in `tenant_capture:` (which parts, `max_pages`, `max_app_user_calls`,
+`keep_runs`, `max_age_hours`). Captures are saved in the git-ignored `scans/tenant/`, never in the ledger, never sent to
+AI; the pipeline and CI run `--tenant --if-configured` and never reach a tenant. The made-up answers are in
+`fixtures/powerbi_service/contoso/tenant/`. No rules yet. The owner's real-tenant tests are section 9g of
+`docs/setup/powerbi-trial-tenant.md`. Next: commit 2 (the R-070 baseline and the R-083 tenant settings rulebook, judged
+on saved captures), then commit 3 (connection names, capacities, pipelines, apps, gateways).
 
 ## Earlier: step 2, the review app
 

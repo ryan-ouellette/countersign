@@ -1,0 +1,32 @@
+{
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/gateways: an on-premises cluster of 2 and a personal gateway; publicKey is never saved.",
+ "answers": [
+  {
+   "value": [
+    {
+     "id": "00000000-0000-4000-8000-000000000601",
+     "type": "OnPremises",
+     "displayName": "Contoso Gateway",
+     "version": "3000.270.10",
+     "numberOfMemberGateways": 2,
+     "loadBalancingSetting": "Failover",
+     "allowCloudConnectionRefresh": false,
+     "allowCustomConnectors": false,
+     "publicKey": {
+      "exponent": "AQAB",
+      "modulus": "bWFkZS11cC1jb250b3NvLW1vZHVsdXM="
+     }
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000602",
+     "type": "OnPremisesPersonal",
+     "version": "3000.270.10",
+     "publicKey": {
+      "exponent": "AQAB",
+      "modulus": "bWFkZS11cC1wZXJzb25hbC1tb2R1bHVz"
+     }
+    }
+   ]
+  }
+ ]
+}

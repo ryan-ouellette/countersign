@@ -80,6 +80,21 @@ service_scan:                              # what the Power BI Service scan asks
                                            # name: regular expression, for example a file share's home folders:
                                            #   home_share: '(?i)\\\\files\.example\.com\\home\\[^\\]+'
 
+tenant_capture:                            # the tenant capture (scan_service.py --tenant, Connectors C4b), read only.
+                                           # Same adapter as service_scanner. Saved in scans/tenant/ (git-ignored),
+                                           # never in the ledger, never sent to AI
+  tenant_settings: true                    # Fabric admin: tenant settings (security group names and IDs: restricted)
+  connections: true                        # Fabric: connections shared with the scanner (credentials never saved)
+  gateways: true                           # Fabric: gateways shared with the scanner (public keys never saved)
+  capacities: true                         # Power BI admin: capacities (admins: restricted)
+  pipelines: true                          # Power BI admin: deployment pipelines (users: restricted)
+  apps: true                               # Power BI admin: apps (publisher: restricted)
+  app_users: true                          # Power BI admin: each app's users (restricted); needs apps
+  max_pages: 50                            # pages read per call before the part is partial: 1 to 500
+  max_app_user_calls: 100                  # app user calls per capture: 0 to 1000
+  keep_runs: 30                            # captures kept per adapter and tenant: 1 to 1000
+  max_age_hours: 168                       # the rules (next commits) show "not checked" on an older capture: 1 to 720
+
 service_rules:                             # Service governance rules on the latest saved scan. A rule switched off shows
                                            # "not checked", never passed. Results are never sent to AI or written to the
                                            # ledger. These move to the Rulebook (R-066) when it is built

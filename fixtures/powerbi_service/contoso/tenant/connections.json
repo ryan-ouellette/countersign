@@ -1,0 +1,104 @@
+{
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/connections: two pages joined by continuationToken. Every connection carries credentialDetails, which the capture never saves; one points at a OneDrive personal path (restricted).",
+ "answers": [
+  {
+   "value": [
+    {
+     "id": "00000000-0000-4000-8000-000000000701",
+     "displayName": "PROD - Finance DW",
+     "connectivityType": "OnPremisesGateway",
+     "gatewayId": "00000000-0000-4000-8000-000000000601",
+     "connectionDetails": {
+      "type": "SQL",
+      "path": "sql01.contoso.example;FinanceDW"
+     },
+     "privacyLevel": "Organizational",
+     "credentialDetails": {
+      "credentialType": "Windows",
+      "connectionEncryption": "Encrypted",
+      "singleSignOnType": "None",
+      "skipTestConnection": false
+     },
+     "connectionRecency": {
+      "createdDateTime": "2026-10-01T09:00:00Z",
+      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+     },
+     "myRole": "User"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000705",
+     "displayName": "PROD - Finance DW Copy",
+     "connectivityType": "OnPremisesGateway",
+     "gatewayId": "00000000-0000-4000-8000-000000000601",
+     "connectionDetails": {
+      "type": "SQL",
+      "path": "sql-test.contoso.example;FinanceDW"
+     },
+     "privacyLevel": "Organizational",
+     "credentialDetails": {
+      "credentialType": "Windows",
+      "connectionEncryption": "Encrypted",
+      "singleSignOnType": "None",
+      "skipTestConnection": false
+     },
+     "connectionRecency": {
+      "createdDateTime": "2026-10-01T09:00:00Z",
+      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+     },
+     "myRole": "User"
+    }
+   ],
+   "continuationToken": "Y29udG9zby1wYWdlLTI=",
+   "continuationUri": "https://api.contoso.example/v1/connections?continuationToken=Y29udG9zby1wYWdlLTI="
+  },
+  {
+   "value": [
+    {
+     "id": "00000000-0000-4000-8000-000000000802",
+     "displayName": "Sales warehouse",
+     "connectivityType": "ShareableCloud",
+     "connectionDetails": {
+      "type": "SQL",
+      "path": "sql02.contoso.example;SalesDW"
+     },
+     "privacyLevel": "Organizational",
+     "credentialDetails": {
+      "credentialType": "OAuth2",
+      "connectionEncryption": "Encrypted",
+      "singleSignOnType": "None",
+      "skipTestConnection": false
+     },
+     "connectionRecency": {
+      "createdDateTime": "2026-10-01T09:00:00Z",
+      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+     },
+     "myRole": "User",
+     "allowConnectionUsageInGateway": false,
+     "allowUsageInUserControlledCode": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000000801",
+     "displayName": "Campaign files",
+     "connectivityType": "PersonalCloud",
+     "connectionDetails": {
+      "type": "Web",
+      "path": "https://contoso-my.sharepoint.example/personal/jordan_contoso_example/Documents/campaigns.csv"
+     },
+     "privacyLevel": "Private",
+     "credentialDetails": {
+      "credentialType": "OAuth2",
+      "connectionEncryption": "Encrypted",
+      "singleSignOnType": "None",
+      "skipTestConnection": false
+     },
+     "connectionRecency": {
+      "createdDateTime": "2026-10-01T09:00:00Z",
+      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+     },
+     "myRole": "User",
+     "allowConnectionUsageInGateway": false
+    }
+   ]
+  }
+ ]
+}

@@ -1,31 +1,41 @@
-"""The real Power BI scanner client (Connectors step C1b, R-073): Microsoft's read-only admin scanner APIs.
+"""The Microsoft read-only client (Connectors steps C1b and C4b, R-073, R-070, R-083): the Power BI admin scanner
+APIs, and from C4b the tenant capture's calls (tenant settings, connections and gateways on Fabric; capacities,
+deployment pipelines, apps and app users on Power BI).
 
-The second and last module besides load_fec.py that may reach the network, and only these two hosts:
-login.microsoftonline.com (sign-in) and api.powerbi.com (the four scanner calls). Every request goes through one
-function, _send(), which checks it against ALLOWED_CALLS before anything is sent; there is no write call. From
+The second and last module besides load_fec.py that may reach the network, and only these three hosts:
+login.microsoftonline.com (sign-in), api.powerbi.com (the four scanner calls and four tenant calls) and
+api.fabric.microsoft.com (three tenant calls, GET only). Nothing calls Microsoft Graph. Every request goes through
+one function, _send(), which checks it against ALLOWED_CALLS before anything is sent; there is no write call. From
 Connectors C2 the modified call may carry modifiedSince, only in Microsoft's format and only 30 minutes to 30 days
-before Microsoft's time, taken from the sign-in answer's Date header (never this machine's clock).
+before Microsoft's time, taken from the sign-in answer's Date header (never this machine's clock). From C4b the
+Fabric list calls may carry continuationToken, only exactly the one the previous page of the same call returned.
 
     connect(project, ...)   the client, or a stop before any call: offline mode and CI refuse before .env is read;
                             then the allow-list self-check; then the three .env keys (a missing or empty one stops,
                             naming the key and never its value)
-    AdminApiScanner         a service_scan.Scanner: modified_workspaces, request_scan, scan_status, scan_result
-    dry_run_lines(...)      every call a real run would make, without making any
+    AdminApiScanner         a service_scan.Scanner: modified_workspaces, request_scan, scan_status, scan_result; and
+                            for the tenant capture (C4b): begin, fetch_tenant_part, fetch_app_users
+    dry_run_lines(...)      every call a real scan would make, without making any (tenant_dry_run_lines: a capture)
     responses_seen()        the shape of each answer (status, header names, body field paths and types; never a
                             value), saved with the scan so the recorded responses can be checked (Connectors C2)
     scrub(text, secrets)    the last guard on every message: a secret or token-shaped text becomes [hidden]
 
-Sign-in is OAuth client credentials (Microsoft identity platform), scope
-https://analysis.windows.net/powerbi/api/.default. The token lives in memory only, is never printed, logged or
-saved, and is renewed 5 minutes before it expires. The secret goes only in the token request's form body.
+Sign-in is OAuth client credentials (Microsoft identity platform), one token per scope: Power BI
+(https://analysis.windows.net/powerbi/api/.default) and Fabric (https://api.fabric.microsoft.com/.default, C4b). Each
+call carries only its own host's token. Tokens live in memory only, are never printed, logged or saved, and are each
+renewed 5 minutes before they expire. The secret goes only in the token request's form body.
 
-Limits (Microsoft, checked 2026-12-04; a per-run budget 10% under each): modified 30 per hour, getInfo 500 per
-hour and 16 scans at once, scanStatus 10,000 per hour, scanResult 500 per hour (results kept 24 hours).
-429: wait for Retry-After (capped), otherwise a capped back-off; 5xx or a timeout: a few retries, then that batch
-fails; 401: one fresh sign-in, then stop; 403: stop. People's identities in the results are restricted
-(service_scan.classify) and nothing from a scan is sent to AI. Standard library only.
+Limits (Microsoft, checked 2026-12-04 and 2026-12-11; a per-run budget 10% under each): modified 30 per hour,
+getInfo 500 per hour and 16 scans at once, scanStatus 10,000 per hour, scanResult 500 per hour (results kept 24
+hours); capacities, pipelines, apps and app users 200 per hour each; tenant settings 25 per minute, connections and
+gateways 50 per minute each, and 500 per minute for all Fabric calls together. 429: wait for Retry-After (capped),
+otherwise a capped back-off; 5xx or a timeout: a few retries, then that batch or part fails; 401: one fresh sign-in,
+then stop; 403: stop (a tenant capture marks that part missing instead). People's identities in the results are
+restricted (service_scan.classify, tenant_capture.pieces) and nothing from a scan or capture is sent to AI.
+Standard library only.
 
-Setup: docs/setup/powerbi-trial-tenant.md. Runs only by hand: python scripts/scan_service.py --live.
+Setup: docs/setup/powerbi-trial-tenant.md. Runs only by hand: python scripts/scan_service.py --live, and
+python scripts/scan_service.py --tenant --live.
 """
 
 from __future__ import annotations
@@ -45,18 +55,27 @@ from typing import Callable, Iterable, Mapping, Protocol
 
 from countersign_core import runtime, scan_shape
 from countersign_core.scan_store import TOKEN_SHAPED
-from countersign_core.service_scan import API_OPTIONS, BATCH_SIZE, OPTIONS, Clock, ScanError, ScanStopped
+from countersign_core.service_scan import API_OPTIONS, BATCH_SIZE, OPTIONS, Clock, Refused, ScanError, ScanStopped
 
 SETUP_DOC = "docs/setup/powerbi-trial-tenant.md"
 ENV_KEYS = ("POWERBI_TENANT_ID", "POWERBI_CLIENT_ID", "POWERBI_CLIENT_SECRET")
-TOKEN_SCOPE = "https://analysis.windows.net/powerbi/api/.default"
+POWERBI_SCOPE = "https://analysis.windows.net/powerbi/api/.default"
+FABRIC_SCOPE = "https://api.fabric.microsoft.com/.default"     # C4b: Microsoft's pages don't state it (plan section 1)
+TOKEN_SCOPE = POWERBI_SCOPE                                     # the scanner's scope, as in C1b
+SCOPES = {"powerbi": POWERBI_SCOPE, "fabric": FABRIC_SCOPE}
 
 # ---------------------------------------------------------------- the allow-lists (the only place a URL is made)
 
-ALLOWED_HOSTS = ("login.microsoftonline.com", "api.powerbi.com")
+POWERBI_HOST = "api.powerbi.com"
+FABRIC_HOST = "api.fabric.microsoft.com"
+ALLOWED_HOSTS = ("login.microsoftonline.com", POWERBI_HOST, FABRIC_HOST)
+SCOPE_HOSTS = {"powerbi": POWERBI_HOST, "fabric": FABRIC_HOST}    # each scope's token goes to its own host only
 GUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 GUID_ONLY = re.compile(GUID + r"\Z")
 ADMIN = "/v1.0/myorg/admin/workspaces"
+PBI_ADMIN = "/v1.0/myorg/admin"
+CONTINUATION = "continuation"         # a parameter kind: exactly the continuationToken the previous page returned
+CONTINUATION_TEXT = re.compile(r"[A-Za-z0-9\-._~%+/=]{1,4096}\Z")
 
 
 @dataclass(frozen=True)
@@ -64,24 +83,42 @@ class Call:
     method: str
     host: str
     path: str                       # {id} stands for one GUID
-    query: tuple[str, ...] = ()     # the only query keys allowed; each value is "true" or "false"
+    query: tuple[str, ...] = ()     # query keys whose value is "true" or "false"
     body: str = "none"              # none, form (sign-in) or workspaces ({"workspaces": [1 to 100 GUIDs]})
     since: tuple[str, ...] = ()     # query keys whose value is a time (C2): exactly SINCE_FORMAT, and 30 minutes to
                                     # 30 days before Microsoft's time (check_request is given it)
+    params: tuple[tuple[str, str], ...] = ()   # C4b: other query keys and what their value may be: "int:LOW-HIGH",
+                                               # "exactly:TEXT" or "continuation"
+    required: tuple[str, ...] = ()  # query keys that must be present
+    scope: str | None = "powerbi"   # whose token the call carries: powerbi, fabric, or None (sign-in itself)
 
     def path_pattern(self) -> re.Pattern:
         return re.compile(re.escape(self.path).replace(re.escape("{id}"), GUID) + r"\Z")
 
 
+_PAGES = (("$top", "int:1-5000"), ("$skip", "int:1-10000000"))
 ALLOWED_CALLS: dict[str, Call] = {
-    "token": Call("POST", "login.microsoftonline.com", "/{id}/oauth2/v2.0/token", body="form"),
-    "modified": Call("GET", "api.powerbi.com", ADMIN + "/modified",
+    "token": Call("POST", "login.microsoftonline.com", "/{id}/oauth2/v2.0/token", body="form", scope=None),
+    "modified": Call("GET", POWERBI_HOST, ADMIN + "/modified",
                      ("excludePersonalWorkspaces", "excludeInActiveWorkspaces"), since=("modifiedSince",)),
-    "getInfo": Call("POST", "api.powerbi.com", ADMIN + "/getInfo", tuple(API_OPTIONS[o] for o in OPTIONS),
+    "getInfo": Call("POST", POWERBI_HOST, ADMIN + "/getInfo", tuple(API_OPTIONS[o] for o in OPTIONS),
                     body="workspaces"),
-    "scanStatus": Call("GET", "api.powerbi.com", ADMIN + "/scanStatus/{id}"),
-    "scanResult": Call("GET", "api.powerbi.com", ADMIN + "/scanResult/{id}"),
+    "scanStatus": Call("GET", POWERBI_HOST, ADMIN + "/scanStatus/{id}"),
+    "scanResult": Call("GET", POWERBI_HOST, ADMIN + "/scanResult/{id}"),
+    # the tenant capture (C4b): every one GET, no body
+    "tenantSettings": Call("GET", FABRIC_HOST, "/v1/admin/tenantsettings",
+                           params=(("continuationToken", CONTINUATION),), scope="fabric"),
+    "connections": Call("GET", FABRIC_HOST, "/v1/connections", params=(("continuationToken", CONTINUATION),),
+                        scope="fabric"),
+    "gateways": Call("GET", FABRIC_HOST, "/v1/gateways", params=(("continuationToken", CONTINUATION),), scope="fabric"),
+    "capacities": Call("GET", POWERBI_HOST, PBI_ADMIN + "/capacities"),
+    "pipelines": Call("GET", POWERBI_HOST, PBI_ADMIN + "/pipelines",
+                      params=(("$expand", "exactly:users,stages"),) + _PAGES, required=("$expand", "$top")),
+    "apps": Call("GET", POWERBI_HOST, PBI_ADMIN + "/apps", params=_PAGES, required=("$top",)),
+    "appUsers": Call("GET", POWERBI_HOST, PBI_ADMIN + "/apps/{id}/users"),
 }
+TENANT_CALLS = ("tenantSettings", "connections", "gateways", "capacities", "pipelines", "apps", "appUsers")
+FABRIC_CALLS = ("tenantSettings", "connections", "gateways")
 
 # modifiedSince (Connectors C2): Microsoft's sample format, and its window: "30 minutes (to allow workspace changes to
 # take effect) to 30 days prior to the current time" (GetModifiedWorkspaces).
@@ -91,7 +128,15 @@ SINCE_OLDEST = dt.timedelta(days=30)
 TIMEOUT_SECONDS = 60
 MAX_BODY_BYTES = 256 * 1024 * 1024
 HOURLY_CAPS = {"modified": 30, "getInfo": 500, "scanStatus": 10_000, "scanResult": 500}   # Microsoft's
-BUDGET = {**{name: cap * 9 // 10 for name, cap in HOURLY_CAPS.items()}, "token": 60}      # ours: 10% under
+# The tenant capture's calls (C4b, checked 2026-12-11): Microsoft's cap and the window it is counted in, in seconds.
+# FABRIC_PLATFORM is Fabric's shared quota for all its platform calls, counted on top of each call's own.
+FABRIC_PLATFORM = "fabricPlatform"
+TENANT_CAPS = {"tenantSettings": (25, 60), "connections": (50, 60), "gateways": (50, 60),
+               "capacities": (200, 3600), "pipelines": (200, 3600), "apps": (200, 3600), "appUsers": (200, 3600),
+               FABRIC_PLATFORM: (500, 60)}
+BUDGET = {**{name: cap * 9 // 10 for name, cap in HOURLY_CAPS.items()}, "token": 60,      # ours: 10% under
+          **{name: cap * 9 // 10 for name, (cap, _) in TENANT_CAPS.items()}}
+BUDGET_WINDOW = {name: window for name, (_, window) in TENANT_CAPS.items()}               # others: an hour
 RETRY_AFTER_CAP = 600                 # seconds: never wait longer than this for one 429
 THROTTLE_TRIES = 5                    # a call answered 429 this many times fails its batch
 THROTTLE_BACKOFF = (30, 60, 120, 240)  # seconds, when a 429 carries no Retry-After (capped at 300)
@@ -122,12 +167,17 @@ class MissingKeys(ScanStopped):
     """A sign-in key is missing, empty or malformed in .env. No call was made."""
 
 
-class SignInFailed(ScanStopped):
+class SignInFailed(Refused):
     """Microsoft sign-in refused the token request. No Power BI call was made."""
 
 
-class AccessRefused(ScanStopped):
-    """Power BI refused the service principal (403, or 401 twice). The scan stopped; nothing was saved."""
+class AccessRefused(Refused):
+    """Power BI refused the service principal (403, or 401 twice). The scan stopped; nothing was saved. A tenant
+    capture (C4b) marks only that part missing, with `short`: the status, call, error code and request ID."""
+
+    def __init__(self, message: str, short: str = ""):
+        super().__init__(message)
+        self.short = short or message
 
 
 # ---------------------------------------------------------------- the transport (the one place bytes leave)
@@ -221,12 +271,37 @@ def since_problem(value: str, now: dt.datetime | None) -> str | None:
     return None
 
 
-def _query_text(query: Mapping[str, bool | str]) -> str:
-    return urllib.parse.urlencode({k: v if isinstance(v, str) else ("true" if v else "false") for k, v in query.items()},
-                                  safe=":")
+def _query_value(value: bool | int | str) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
 
 
-def build_url(name: str, ident: str | None = None, query: Mapping[str, bool | str] | None = None) -> str:
+def _query_text(query: Mapping[str, bool | int | str]) -> str:
+    return urllib.parse.urlencode({k: _query_value(v) for k, v in query.items()}, safe=":$,")
+
+
+def param_problem(kind: str, value: str, continuation: str | None) -> str | None:
+    """Why a C4b query value may not be sent, or None. Never repeats the value."""
+    if kind == CONTINUATION:
+        if continuation is None:
+            return "can only be the continuationToken the previous page returned, and there was none"
+        if not CONTINUATION_TEXT.match(value):
+            return "isn't a continuation token Countersign accepts (at most 4096 URL-safe characters)"
+        if value != continuation:
+            return "isn't the one the previous page returned"
+        return None
+    if kind.startswith("exactly:"):
+        return None if value == kind[len("exactly:"):] else f"must be {kind[len('exactly:'):]}"
+    if kind.startswith("int:"):
+        low, high = (int(x) for x in kind[len("int:"):].split("-"))
+        if not (value.isdigit() and low <= int(value) <= high):
+            return f"must be a whole number from {low} to {high}"
+        return None
+    return "has no allowed form"
+
+
+def build_url(name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | None = None) -> str:
     call = ALLOWED_CALLS.get(name)
     if call is None:
         raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
@@ -235,9 +310,11 @@ def build_url(name: str, ident: str | None = None, query: Mapping[str, bool | st
     return url + (f"?{_query_text(query)}" if query else "")
 
 
-def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.datetime | None = None) -> None:
+def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.datetime | None = None,
+                  continuation: str | None = None) -> None:
     """Raise NotAllowedCall unless this exact request is one ALLOWED_CALLS allows. Messages name the method, host
-    and path only, never a query value, header or body. `now` is Microsoft's time, for a time-valued key (C2)."""
+    and path only, never a query value, header or body. `now` is Microsoft's time, for a time-valued key (C2);
+    `continuation` is the continuationToken the previous page of this call returned in this run (C4b)."""
     call = ALLOWED_CALLS.get(name)
     parts = urllib.parse.urlsplit(url)
     where = f"{method} {parts.hostname or '?'}{parts.path}"
@@ -256,22 +333,31 @@ def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.
     if parts.fragment:
         raise NotAllowedCall(f"{where}: no fragment allowed. Nothing was sent.")
     pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    params = dict(call.params)
     for key, value in pairs:
         if key in call.since:
             problem = since_problem(value, now)
+            if problem:
+                raise NotAllowedCall(f"{where}: {key} {problem}. Nothing was sent.")
+        elif key in params:
+            problem = param_problem(params[key], value, continuation)
             if problem:
                 raise NotAllowedCall(f"{where}: {key} {problem}. Nothing was sent.")
         elif key not in call.query or value not in ("true", "false"):
             raise NotAllowedCall(f"{where}: query option {key!r} is not allowed for {name}. Nothing was sent.")
     if len({k for k, _ in pairs}) != len(pairs):
         raise NotAllowedCall(f"{where}: a query option is repeated. Nothing was sent.")
+    missing = [k for k in call.required if k not in {k for k, _ in pairs}]
+    if missing:
+        raise NotAllowedCall(f"{where}: {', '.join(missing)} is required for {name}. Nothing was sent.")
     if call.body == "none" and body:
         raise NotAllowedCall(f"{where}: {name} takes no body. Nothing was sent.")
     if call.body == "form":
         fields = dict(urllib.parse.parse_qsl((body or b"").decode("ascii", "replace")))
         if set(fields) != {"client_id", "client_secret", "grant_type", "scope"} \
-                or fields.get("grant_type") != "client_credentials" or fields.get("scope") != TOKEN_SCOPE:
-            raise NotAllowedCall(f"{where}: the sign-in form must be client credentials for Power BI. Nothing was sent.")
+                or fields.get("grant_type") != "client_credentials" or fields.get("scope") not in SCOPES.values():
+            raise NotAllowedCall(f"{where}: the sign-in form must be client credentials for Power BI or Fabric. "
+                                 "Nothing was sent.")
     if call.body == "workspaces":
         try:
             data = json.loads(body or b"")
@@ -283,13 +369,29 @@ def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.
             raise NotAllowedCall(f"{where}: the body must be 1 to {BATCH_SIZE} workspace IDs. Nothing was sent.")
 
 
+REVIEWED_METHODS = ["GET"] * 10 + ["POST"] * 2      # C4b: 3 scanner GETs and 7 tenant GETs; sign-in and getInfo POST
+
+
 def self_check() -> None:
-    """The allow-list itself: GET plus exactly two POSTs, the two hosts, https only. Run before .env is read."""
+    """The allow-list itself: ten GETs and exactly two POSTs (sign-in and getInfo), the three hosts, every call's
+    token going to its own host, https only. Run before .env is read."""
     methods = sorted(c.method for c in ALLOWED_CALLS.values())
-    if methods != ["GET", "GET", "GET", "POST", "POST"] or {c.host for c in ALLOWED_CALLS.values()} != set(ALLOWED_HOSTS):
-        raise ScanStopped("the Power BI call allow-list is not the one this version was reviewed with")
+    if methods != REVIEWED_METHODS or {c.host for c in ALLOWED_CALLS.values()} != set(ALLOWED_HOSTS) \
+            or {n for n, c in ALLOWED_CALLS.items() if c.method == "POST"} != {"token", "getInfo"}:
+        raise ScanStopped("the Microsoft call allow-list is not the one this version was reviewed with")
+    for name, call in ALLOWED_CALLS.items():
+        if call.scope is None:
+            if name != "token" or call.host != "login.microsoftonline.com":
+                raise ScanStopped(f"only sign-in may carry no token; {name} does")
+        elif SCOPE_HOSTS.get(call.scope) != call.host:
+            raise ScanStopped(f"{name} would carry the {call.scope} token to another host")
+        if call.host == FABRIC_HOST and (call.method != "GET" or call.body != "none"):
+            raise ScanStopped(f"{name} is not a read on the Fabric host; only GET is allowed there")
     if {name: c.since for name, c in ALLOWED_CALLS.items() if c.since} != {"modified": ("modifiedSince",)}:
         raise ScanStopped("only the modified call may take a time (modifiedSince); the allow-list says otherwise")
+    paged = {name for name, c in ALLOWED_CALLS.items() if CONTINUATION in dict(c.params).values()}
+    if paged != set(FABRIC_CALLS):
+        raise ScanStopped("only the three Fabric list calls may take a continuationToken; the allow-list says otherwise")
 
 
 # ---------------------------------------------------------------- secrets and messages
@@ -331,6 +433,9 @@ def _error_code(response: Response) -> tuple[str | None, str | None]:
         return None, None
     if not isinstance(data, dict):
         return None, None
+    fabric = data.get("errorCode")                    # Fabric's error shape (C4b): {"errorCode": ..., "message": ...}
+    if isinstance(fabric, str):
+        return (fabric if SAFE_CODE.match(fabric) else None), None
     error = data.get("error")
     if isinstance(error, dict):
         code = error.get("code")
@@ -374,6 +479,17 @@ def sign_in_failed_message(response: Response) -> str:
             f"hasn't expired (see {SETUP_DOC}, steps 2, 3 and 6).")
 
 
+def fabric_sign_in_failed_message(response: Response) -> str:
+    """The Fabric sign-in refused after the Power BI one worked (C4b): the secret is fine, so the Fabric scope or
+    the Fabric tenant setting is the likely cause. Only the Fabric parts of a capture are affected."""
+    _, aadsts = _error_code(response)
+    hint = SIGN_IN_HINTS.get(aadsts or "")
+    return (f"the Fabric sign-in was refused ({describe('token', response)}" + (f": {hint}" if hint else "")
+            + "). No Fabric call was made. Likely causes: the Fabric token scope (api.fabric.microsoft.com) isn't "
+            "accepted for this app, or \"Service principals can call Fabric public APIs\" isn't on for the scanner's "
+            f"security group (see {SETUP_DOC}, 9g)")
+
+
 def access_refused_message(name: str, response: Response, twice: bool = False) -> str:
     what = "401 twice, even with a fresh sign-in" if twice else "403"
     return (f"Power BI refused the service principal ({what}: {describe(name, response)}).\n"
@@ -389,9 +505,10 @@ def access_refused_message(name: str, response: Response, twice: bool = False) -
 # ---------------------------------------------------------------- the call budget
 
 class CallBudget:
-    """Counts every call by name in a rolling hour and never lets one go over BUDGET. `prior` holds the clock times
-    (negative: before this run) of calls that scans saved in the last hour made, so back-to-back runs count
-    together."""
+    """Counts every call by name in a rolling window (an hour, or a minute for the Fabric calls: BUDGET_WINDOW) and
+    never lets one go over BUDGET. A Fabric call also counts against FABRIC_PLATFORM, Fabric's shared quota. `prior`
+    holds the clock times (negative: before this run) of calls that scans and captures saved in the last hour made,
+    so back-to-back runs count together."""
 
     def __init__(self, clock: Clock, prior: Mapping[str, list[float]] | None = None,
                  limits: Mapping[str, int] | None = None):
@@ -399,26 +516,44 @@ class CallBudget:
         self.limits = dict(limits or BUDGET)
         self.times: dict[str, list[float]] = {name: sorted(prior.get(name, [])) if prior else [] for name in self.limits}
 
-    def wait_for(self, name: str) -> float:
-        """Seconds until a call of this kind is allowed (0 when it is allowed now)."""
-        now = self.clock.now()
-        recent = [t for t in self.times[name] if t > now - WINDOW]
+    @staticmethod
+    def window(name: str) -> int:
+        return BUDGET_WINDOW.get(name, WINDOW)
+
+    @staticmethod
+    def counters(name: str) -> tuple[str, ...]:
+        """The budgets one call of this kind counts against."""
+        return (name, FABRIC_PLATFORM) if name in FABRIC_CALLS else (name,)
+
+    def _wait_one(self, name: str) -> float:
+        now, window = self.clock.now(), self.window(name)
+        recent = [t for t in self.times[name] if t > now - window]
         self.times[name] = recent
         if len(recent) < self.limits[name]:
             return 0.0
-        return recent[len(recent) - self.limits[name]] + WINDOW - now
+        return recent[len(recent) - self.limits[name]] + window - now
+
+    def wait_for(self, name: str) -> float:
+        """Seconds until a call of this kind is allowed (0 when it is allowed now)."""
+        return max(self._wait_one(key) for key in self.counters(name) if key in self.limits)
 
     def record(self, name: str) -> None:
-        self.times[name].append(self.clock.now())
+        for key in self.counters(name):
+            if key in self.times:
+                self.times[key].append(self.clock.now())
 
-    def most_in_any_hour(self, name: str) -> int:
-        times = sorted(self.times[name])
+    def most_in_any_window(self, name: str) -> int:
+        times, window = sorted(self.times[name]), self.window(name)
         best, start = 0, 0
         for end, t in enumerate(times):
-            while times[start] <= t - WINDOW:
+            while times[start] <= t - window:
                 start += 1
             best = max(best, end - start + 1)
         return best
+
+    def most_in_any_hour(self, name: str) -> int:
+        """For the hourly calls (C1b's name); a Fabric call's window is a minute."""
+        return self.most_in_any_window(name)
 
 
 # ---------------------------------------------------------------- the client
@@ -448,7 +583,9 @@ class AdminApiScanner:
         self._transport = transport
         self.clock = clock or Clock()
         self._notify = notify or (lambda _m: None)
-        self._token: _Token | None = None
+        self._tokens: dict[str, _Token] = {}                   # by scope (powerbi, fabric); memory only
+        self._continuation: dict[str, str] = {}                # C4b: the token the last page of each call returned
+        self._refused_scopes: dict[str, str] = {}              # C4b: a scope whose sign-in was refused, and why
         self.budget = CallBudget(self.clock, prior_calls)
         self.max_budget_wait = max_budget_wait
         self._clock_start = self.clock.now()
@@ -457,12 +594,26 @@ class AdminApiScanner:
         self.call_times: dict[str, list[str]] = {}
         self.errors: dict[str, str] = {}
         self.sign_ins = 0
+        self.sign_ins_by_scope: dict[str, int] = {}
         self._server_at: tuple[dt.datetime, float] | None = None   # Microsoft's Date at the last sign-in, and our clock
         self.server_started_at: str | None = None                 # Microsoft's time at the first sign-in (C2)
         self._responses = scan_shape.ResponsesSeen(vocabulary or scan_shape.load_vocabulary())
 
     def __repr__(self) -> str:
-        return f"AdminApiScanner(tenant set, client set, secret hidden, token {'hidden' if self._token else 'none'})"
+        held = ", ".join(sorted(self._tokens)) or "none"
+        return f"AdminApiScanner(tenant set, client set, secret hidden, tokens hidden: {held})"
+
+    @property
+    def _token(self) -> _Token | None:
+        """The Power BI token (C1b's single token), for the scanner calls."""
+        return self._tokens.get("powerbi")
+
+    @_token.setter
+    def _token(self, value: _Token | None) -> None:
+        if value is None:
+            self._tokens.pop("powerbi", None)
+        else:
+            self._tokens["powerbi"] = value
 
     def tenant_key(self) -> str:
         """A short fingerprint of the tenant ID, so a changed-only run never builds on another tenant's scan (C2).
@@ -485,8 +636,8 @@ class AdminApiScanner:
         return (self._wall_start + dt.timedelta(seconds=self.clock.now() - self._clock_start) - server).total_seconds()
 
     def secrets(self) -> list[str]:
-        """What must never appear in any output or file: the secret and the current token."""
-        return [s for s in (self._secret, self._token._value if self._token else None) if s]
+        """What must never appear in any output or file: the secret and every current token."""
+        return [s for s in [self._secret] + [t._value for t in self._tokens.values()] if s]
 
     def _say(self, message: str) -> None:
         self._notify(scrub(message, self.secrets()))
@@ -496,24 +647,25 @@ class AdminApiScanner:
         return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---- the one sending function
-    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool | str] | None = None,
+    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | None = None,
               body: bytes | None = None, content_type: str | None = None) -> Response:
         call = ALLOWED_CALLS.get(name)
         if call is None:
             raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
         url = build_url(name, ident, query)
-        check_request(name, call.method, url, body, now=self.server_now())
+        check_request(name, call.method, url, body, now=self.server_now(), continuation=self._continuation.get(name))
         wait = self.budget.wait_for(name)
+        per = "minute" if CallBudget.window(name) == 60 else "hourly"
         if wait > self.max_budget_wait:
-            raise ScanError(f"the hourly call budget for {name} is used up for another {int(wait)} seconds", "budget")
+            raise ScanError(f"the {per} call budget for {name} is used up for another {int(wait)} seconds", "budget")
         if wait > 0:
-            self._say(f"Waiting {int(wait)} seconds: the hourly budget for {name} ({BUDGET[name]}) is used up.")
+            self._say(f"Waiting {int(wait)} seconds: the {per} budget for {name} ({BUDGET[name]}) is used up.")
             self.clock.sleep(wait)
         headers = {"Accept": "application/json", "User-Agent": "countersign-scanner"}
         if content_type:
             headers["Content-Type"] = content_type
-        if name != "token":
-            headers["Authorization"] = "Bearer " + self._bearer()
+        if call.scope is not None:
+            headers["Authorization"] = "Bearer " + self._bearer(call.scope)   # only this call's own host's token
         self.budget.record(name)
         self.counts[name] = self.counts.get(name, 0) + 1
         self.call_times.setdefault(name, []).append(self._wall())
@@ -522,14 +674,22 @@ class AdminApiScanner:
         return response
 
     # ---- sign-in
-    def _bearer(self) -> str:
-        if self._token is None or self._token.expires_at - self.clock.now() < TOKEN_MARGIN:
-            self._sign_in()
-        return self._token._value
+    def _bearer(self, scope: str = "powerbi") -> str:
+        if scope in self._refused_scopes:
+            raise SignInFailed(self._refused_scopes[scope])
+        token = self._tokens.get(scope)
+        if token is None or token.expires_at - self.clock.now() < TOKEN_MARGIN:
+            try:
+                self._sign_in(scope)
+            except SignInFailed as e:
+                if scope != "powerbi":                    # C4b: don't ask again for a scope already refused this run
+                    self._refused_scopes[scope] = str(e)
+                raise
+        return self._tokens[scope]._value
 
-    def _sign_in(self) -> None:
+    def _sign_in(self, scope: str = "powerbi") -> None:
         form = urllib.parse.urlencode({"client_id": self._client, "client_secret": self._secret,
-                                       "grant_type": "client_credentials", "scope": TOKEN_SCOPE}).encode("ascii")
+                                       "grant_type": "client_credentials", "scope": SCOPES[scope]}).encode("ascii")
         tries = 0
         while True:
             try:
@@ -547,7 +707,8 @@ class AdminApiScanner:
                 continue
             break
         if response.status != 200:
-            raise SignInFailed(scrub(sign_in_failed_message(response), self.secrets()))
+            raise SignInFailed(scrub(sign_in_failed_message(response) if scope == "powerbi"
+                                     else fabric_sign_in_failed_message(response), self.secrets()))
         try:
             data = json.loads(response.body.decode("utf-8"))
             value, lifetime = data["access_token"], float(data.get("expires_in", 3599))
@@ -555,8 +716,9 @@ class AdminApiScanner:
         except (ValueError, KeyError, TypeError, AssertionError):
             raise SignInFailed("sign-in failed: Microsoft sign-in answered 200 without a usable bearer token. "
                                f"No Power BI call was made. See {SETUP_DOC}.") from None
-        self._token = _Token(value, self.clock.now() + lifetime)
+        self._tokens[scope] = _Token(value, self.clock.now() + lifetime)
         self.sign_ins += 1
+        self.sign_ins_by_scope[scope] = self.sign_ins_by_scope.get(scope, 0) + 1
         server = _http_date(response.header("Date"))
         if server is not None:
             self._server_at = (server, self.clock.now())
@@ -568,6 +730,8 @@ class AdminApiScanner:
               body: bytes | None = None) -> object:
         throttled = server = 0
         renewed = False
+        scope = ALLOWED_CALLS[name].scope or "powerbi"
+        service = "Fabric" if scope == "fabric" else "Power BI"
         while True:
             try:
                 response = self._send(name, ident, query, body, "application/json" if body else None)
@@ -592,12 +756,12 @@ class AdminApiScanner:
                     raise ScanError(f"{name} was throttled (429) {throttled} times; gave up", "throttled", throttled)
                 retry_after = _retry_after(response)
                 if retry_after is not None and retry_after > RETRY_AFTER_CAP:
-                    raise ScanError(f"{name} was throttled (429) and Power BI asked us to wait {retry_after} seconds, "
+                    raise ScanError(f"{name} was throttled (429) and {service} asked us to wait {retry_after} seconds, "
                                     f"longer than the {RETRY_AFTER_CAP}-second limit", "throttled", throttled)
                 wait = retry_after if retry_after is not None else min(
                     THROTTLE_BACKOFF[min(throttled - 1, len(THROTTLE_BACKOFF) - 1)], BACKOFF_CAP)
                 because = "as its Retry-After says" if retry_after is not None else "no Retry-After, so backing off"
-                self._say(f"Power BI asked us to slow down (429 on {name}). Waiting {wait} seconds, {because} "
+                self._say(f"{service} asked us to slow down (429 on {name}). Waiting {wait} seconds, {because} "
                           f"(try {throttled + 1} of {THROTTLE_TRIES}).")
                 self.clock.sleep(wait)
                 continue
@@ -606,16 +770,18 @@ class AdminApiScanner:
                 if server > len(SERVER_RETRIES):
                     raise ScanError(f"{name} answered {describe(name, response)} {server} times; gave up after "
                                     f"{len(SERVER_RETRIES)} retries", "server_error", server)
-                self._say(f"Power BI had a problem ({describe(name, response)}). Trying again in "
+                self._say(f"{service} had a problem ({describe(name, response)}). Trying again in "
                           f"{SERVER_RETRIES[server - 1]} seconds (retry {server} of {len(SERVER_RETRIES)}).")
                 self.clock.sleep(SERVER_RETRIES[server - 1])
                 continue
             if status == 401 and not renewed:
                 renewed = True
-                self._token = None                     # one fresh sign-in, then one retry of this call
+                self._tokens.pop(scope, None)          # one fresh sign-in, then one retry of this call
                 continue
             if status in (401, 403):
-                raise AccessRefused(scrub(access_refused_message(name, response, twice=status == 401), self.secrets()))
+                short = describe(name, response) + (" (401 twice, even with a fresh sign-in)" if status == 401 else "")
+                raise AccessRefused(scrub(access_refused_message(name, response, twice=status == 401), self.secrets()),
+                                    short=scrub(short, self.secrets()))
             if name == "scanResult" and status in (404, 410):
                 raise ScanError(f"the scan result is no longer available ({describe(name, response)}); Microsoft "
                                 "keeps results for 24 hours", "result_expired")
@@ -673,6 +839,55 @@ class AdminApiScanner:
             raise ScanError("scanResult answered something that isn't a scan result", "refused")
         return data
 
+    # ---- the tenant capture (C4b)
+    def begin(self) -> None:
+        """Sign in for Power BI first. If that is refused, the secret or tenant is wrong and nothing could work, so
+        the whole capture stops (SignInFailed); a refused Fabric sign-in later only marks the Fabric parts missing."""
+        self._bearer("powerbi")
+
+    def fetch_tenant_part(self, part: str, max_pages: int, page_size: int = 1000) -> tuple[list, int, str | None]:
+        """One part of a tenant capture: (items, pages read, why it is partial or None). Raises ScanError,
+        AccessRefused or SignInFailed when the part can't be read; the capture marks it missing."""
+        name = TENANT_PART_CALLS[part]
+        if name in FABRIC_CALLS:
+            return self._continuation_pages(name, max_pages)
+        if name == "capacities":
+            return _values(self._call(name), name), 1, None
+        query: dict[str, int | str] = {"$expand": "users,stages"} if name == "pipelines" else {}
+        items: list = []
+        for page in range(max_pages):
+            query["$top"] = page_size
+            if page:
+                query["$skip"] = page * page_size
+            batch = _values(self._call(name, query=dict(query)), name)
+            items += batch
+            if len(batch) < page_size:
+                return items, page + 1, None
+        return items, max_pages, f"stopped after {max_pages} pages (tenant_capture.max_pages)"
+
+    def _continuation_pages(self, name: str, max_pages: int) -> tuple[list, int, str | None]:
+        items: list = []
+        self._continuation.pop(name, None)
+        try:
+            for page in range(max_pages):
+                token = self._continuation.get(name)
+                data = self._call(name, query={"continuationToken": token} if token else None)
+                items += _values(data, name)
+                following = data.get("continuationToken") if isinstance(data, dict) else None
+                if following is None or following == "":
+                    return items, page + 1, None
+                if not (isinstance(following, str) and CONTINUATION_TEXT.match(following)):
+                    raise ScanError(f"{name} answered a continuationToken Countersign doesn't accept", "refused")
+                self._continuation[name] = following            # memory only: never saved or printed
+            return items, max_pages, f"stopped after {max_pages} pages (tenant_capture.max_pages)"
+        finally:
+            self._continuation.pop(name, None)
+
+    def fetch_app_users(self, app_id: str) -> list:
+        if not (isinstance(app_id, str) and GUID_ONLY.match(app_id)):
+            raise ScanError("an app ID isn't a GUID", "refused")
+        return _values(self._call("appUsers", app_id), "appUsers")
+
     def call_record(self) -> dict:
         """Calls this run made, by kind, with their times (UTC, to the second): saved in the scan, so the next run's
         budget counts them."""
@@ -683,6 +898,18 @@ class AdminApiScanner:
         header)") and the body's field paths with their types. Never a header value or a body value; the token answer's
         body and scanResult's result are not recorded at all."""
         return self._responses.record()
+
+
+TENANT_PART_CALLS = {"tenant_settings": "tenantSettings", "connections": "connections", "gateways": "gateways",
+                     "capacities": "capacities", "pipelines": "pipelines", "apps": "apps"}
+
+
+def _values(data: object, name: str) -> list:
+    """The `value` list of a list answer (Fabric and Power BI both wrap lists so). Anything else fails the part."""
+    items = data.get("value") if isinstance(data, dict) else None
+    if not (isinstance(items, list) and all(isinstance(i, dict) for i in items)):
+        raise ScanError(f"{name} answered something that isn't a list of items", "refused")
+    return items
 
 
 def _http_date(value: str | None) -> dt.datetime | None:
@@ -811,8 +1038,45 @@ def dry_run_lines(project, options: Mapping[str, bool], filters: Mapping[str, bo
     return lines
 
 
+def tenant_dry_run_lines(project, parts: Mapping[str, bool], *, max_pages: int, max_app_user_calls: int,
+                         page_size: int = 1000) -> list[str]:
+    """Every call a real tenant capture (C4b) would make, in order, making none."""
+    c = ALLOWED_CALLS
+    lines = ["Dry run, tenant capture, adapter powerbi_admin_api (real tenant, read only): nothing will be called.",
+             key_status(project), "Would call, in order:",
+             f"  POST {c['token'].host}/<tenant>/oauth2/v2.0/token   sign in for Power BI (scope "
+             "analysis.windows.net/powerbi/api); again before the token expires"]
+    fabric = [p for p in ("tenant_settings", "connections", "gateways") if parts.get(p)]
+    if fabric:
+        lines.append(f"  POST {c['token'].host}/<tenant>/oauth2/v2.0/token   sign in for Fabric (scope "
+                     f"{FABRIC_HOST}); again before the token expires")
+    shared = {"connections": " (connections shared with the scanner only)",
+              "gateways": " (gateways shared with the scanner only)"}
+    for part in fabric:
+        call = c[TENANT_PART_CALLS[part]]
+        lines.append(f"  GET  {call.host}{call.path:<28} then each continuationToken, at most {max_pages} pages"
+                     + shared.get(part, ""))
+    if parts.get("capacities"):
+        lines.append(f"  GET  {POWERBI_HOST}{c['capacities'].path:<34} once")
+    if parts.get("pipelines"):
+        lines.append(f"  GET  {POWERBI_HOST}{c['pipelines'].path:<34} $expand=users,stages, $top={page_size}, $skip in "
+                     f"steps of {page_size}, at most {max_pages} pages")
+    if parts.get("apps"):
+        lines.append(f"  GET  {POWERBI_HOST}{c['apps'].path:<34} $top={page_size}, $skip the same")
+        if parts.get("app_users"):
+            lines.append(f"  GET  {POWERBI_HOST}{PBI_ADMIN}/apps/<id>/users{'':<12} once per app, at most "
+                         f"{max_app_user_calls}")
+    lines += [f"Budget: tenantSettings {BUDGET['tenantSettings']} a minute, connections {BUDGET['connections']}, "
+              f"gateways {BUDGET['gateways']} (Fabric {BUDGET[FABRIC_PLATFORM]} together); capacities, pipelines, apps, "
+              f"appUsers {BUDGET['capacities']} an hour each (Microsoft's limits less 10%).",
+              "No other call can be made (ALLOWED_CALLS in scripts/powerbi_admin_api.py). Run again with --live to "
+              "capture."]
+    return lines
+
+
 def prior_calls_from(saved_scans: Iterable[dict], now: dt.datetime, clock_now: float) -> dict[str, list[float]]:
-    """Clock times (before clock_now) of calls that real scans saved in the last hour made, for the budget."""
+    """Clock times (before clock_now) of calls that real scans and tenant captures (C4b) saved in the last hour made,
+    for the budget."""
     prior: dict[str, list[float]] = {}
     for saved in saved_scans:
         if saved.get("adapter") != AdminApiScanner.name:
@@ -827,5 +1091,6 @@ def prior_calls_from(saved_scans: Iterable[dict], now: dt.datetime, clock_now: f
                     continue
                 ago = (now - moment).total_seconds()
                 if 0 <= ago < WINDOW:
-                    prior.setdefault(name, []).append(clock_now - ago)
+                    for key in CallBudget.counters(name):           # a Fabric call also counts against Fabric's quota
+                        prior.setdefault(key, []).append(clock_now - ago)
     return prior

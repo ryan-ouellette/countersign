@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-11T06:49:24",
+  "checked_at": "2026-12-11T23:59:21",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 100,
+  "passed": 105,
   "failed": 0,
   "not_checked": 0,
-  "total": 100,
+  "total": 105,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "34 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "35 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -165,7 +165,7 @@
       "check": "only ai_gateway.py can reach a model",
       "status": "passed",
       "passed": true,
-      "detail": "no model endpoints or network libraries outside the gateway; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.powerbi.com and login.microsoftonline.com only"
+      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "92 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "103 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "230 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "240 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -459,21 +459,21 @@
       "check": "the fixture tenant holds only made-up addresses and hosts",
       "status": "passed",
       "passed": true,
-      "detail": "8 fixture files: every address and host is on a reserved example domain"
+      "detail": "15 fixture files: every address and host is on a reserved example domain"
     },
     {
       "group": "connectors",
-      "check": "the real client sends only calls in ALLOWED_CALLS, to its two hosts, refused before the transport",
+      "check": "the real client sends only calls in ALLOWED_CALLS, to its three hosts, refused before the transport",
       "status": "passed",
       "passed": true,
-      "detail": "8 requests outside the list refused before the transport; a full scan used only getInfo, modified, scanResult, scanStatus, token on api.powerbi.com, login.microsoftonline.com"
+      "detail": "14 requests outside the list refused before the transport; a full scan and a tenant capture used only appUsers, apps, capacities, connections, gateways, getInfo, modified, pipelines, scanResult, scanStatus, tenantSettings, token on api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com"
     },
     {
       "group": "connectors",
-      "check": "the real client has no write call: GET plus two POSTs, one sending function, no redirects",
+      "check": "the real client has no write call: ten GETs plus two POSTs, one sending function, no redirects",
       "status": "passed",
       "passed": true,
-      "detail": "token and getInfo are the only POSTs; no PUT, PATCH or DELETE; one sending function; redirects refused"
+      "detail": "token and getInfo are the only POSTs; the 3 Fabric calls are GETs; no PUT, PATCH or DELETE; one sending function; redirects refused"
     },
     {
       "group": "connectors",
@@ -690,7 +690,42 @@
       "check": "CI never reaches Power BI or Microsoft sign-in",
       "status": "passed",
       "passed": true,
-      "detail": "no POWERBI_ variable or secret in the workflow; its scan step uses --if-configured; the client reads its keys from .env only and refuses in CI before reading it"
+      "detail": "no POWERBI_ variable or secret in the workflow; its scan and capture steps use --if-configured; the client reads its keys from .env only and refuses in CI before reading it"
+    },
+    {
+      "group": "connectors",
+      "check": "each tenant call carries only its own host's token: Power BI's to api.powerbi.com, Fabric's to api.fabric.microsoft.com, none to sign-in",
+      "status": "passed",
+      "passed": true,
+      "detail": "11 requests on api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com: each carried its own host's token (1 Power BI sign-in, 1 Fabric sign-in)"
+    },
+    {
+      "group": "connectors",
+      "check": "tenant paging can't run away or be steered: a continuation only as the previous page gave it, stopped at max_pages",
+      "status": "passed",
+      "passed": true,
+      "detail": "3 continuations not given by the previous page refused; endless paging on 3 Fabric calls stopped at max_pages (4 each), parts partial, the capture incomplete; continuationUri never followed"
+    },
+    {
+      "group": "connectors",
+      "check": "the tenant capture never saves credential details, public keys, continuation tokens or tokens, and saves only in the git-ignored scans/tenant/",
+      "status": "passed",
+      "passed": true,
+      "detail": "a live capture over the fake: credentials removed from 4 connections, public keys from 2 gateways; no token, secret or continuation in 7 files written or the output; refused outside a git-ignored folder"
+    },
+    {
+      "group": "connectors",
+      "check": "a failed tenant call is a missing part with its reason, never an empty list",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 failures: each a missing part with its reason, no data, the capture incomplete"
+    },
+    {
+      "group": "ci",
+      "check": "the tenant capture runs only --if-configured in the pipeline and CI, never --live",
+      "status": "passed",
+      "passed": true,
+      "detail": "the workflow and run_pipeline.ps1 each run the tenant capture with --if-configured; neither names --live; with the real adapter it says it runs only by hand"
     },
     {
       "group": "reports",

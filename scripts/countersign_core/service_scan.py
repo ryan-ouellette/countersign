@@ -107,6 +107,11 @@ class ScanStopped(Exception):
     """The whole scan must stop (for example sign-in refused). Nothing is saved."""
 
 
+class Refused(ScanStopped):
+    """Microsoft refused a sign-in or a call (C4b). A scan stops, as for any ScanStopped; a tenant capture marks only
+    the part it was reading missing, with the reason, and goes on with the others."""
+
+
 class Scanner(Protocol):
     name: str
     stand_in: bool

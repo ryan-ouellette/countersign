@@ -1,0 +1,32 @@
+{
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/capacities: an active capacity with 2 admins, a suspended trial with 1 (admins are people: restricted).",
+ "answers": [
+  {
+   "value": [
+    {
+     "id": "00000000-0000-4000-8000-000000001001",
+     "displayName": "Contoso P1",
+     "admins": [
+      "capacity.admin1@contoso.example",
+      "capacity.admin2@contoso.example"
+     ],
+     "sku": "P1",
+     "state": "Active",
+     "capacityUserAccessRight": "Admin",
+     "region": "West US"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000001002",
+     "displayName": "Contoso Trial",
+     "admins": [
+      "trial.owner@contoso.example"
+     ],
+     "sku": "FT1",
+     "state": "Suspended",
+     "capacityUserAccessRight": "None",
+     "region": "West US"
+    }
+   ]
+  }
+ ]
+}

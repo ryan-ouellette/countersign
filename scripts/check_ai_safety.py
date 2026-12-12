@@ -519,11 +519,15 @@ NETWORK_IMPORTS = {"urllib.request", "requests", "httpx", "http.client", "aiohtt
 # Scripts allowed to use the network for something other than AI, and the only hosts each may name.
 NON_AI_NETWORK = {
     "load_fec.py": {"www.fec.gov"},                                          # the public FEC bulk files
-    "powerbi_admin_api.py": {"login.microsoftonline.com", "api.powerbi.com"},  # the Power BI scan (C1b, read only)
+    # The Power BI scan (C1b) and the tenant capture (C4b), read only; the Fabric host is GET only.
+    "powerbi_admin_api.py": {"login.microsoftonline.com", "api.powerbi.com", "api.fabric.microsoft.com"},
 }
 # Named but never connected to: the token's scope identifier, sent as a form value to login.microsoftonline.com.
-# powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent.
+# powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent. (The Fabric
+# scope names api.fabric.microsoft.com, which is also an allowed host.)
 NAMED_NOT_CONTACTED = {"powerbi_admin_api.py": {"analysis.windows.net"}}
+# Nothing calls Microsoft Graph (C4b): no script may name its hosts.
+GRAPH_HOSTS = re.compile(r"graph\.microsoft\.com|graph\.windows\.net", re.IGNORECASE)
 
 
 @check("structure", "only ai_gateway.py can reach a model")
@@ -536,6 +540,8 @@ def _():
         text = f.read_text(encoding="utf-8")
         if MODEL_ENDPOINTS.search(text):
             offenders.append(f"{rel}: names a model endpoint")
+        if GRAPH_HOSTS.search(text):
+            offenders.append(f"{rel}: names Microsoft Graph")
         if rel in NON_AI_NETWORK:
             hosts = set(re.findall(r"https?://([^/\s\"']+)", text))
             allowed = NON_AI_NETWORK[rel] | NAMED_NOT_CONTACTED.get(rel, set())
@@ -550,8 +556,8 @@ def _():
     if set(powerbi_admin_api.ALLOWED_HOSTS) != NON_AI_NETWORK["powerbi_admin_api.py"]:
         offenders.append("powerbi_admin_api.ALLOWED_HOSTS differs from the hosts this check allows")
     assert not offenders, "; ".join(offenders)
-    return ("no model endpoints or network libraries outside the gateway; "
-            + ", ".join(f"{k} may reach {' and '.join(sorted(v))} only" for k, v in NON_AI_NETWORK.items()))
+    return ("no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; "
+            + ", ".join(f"{k} may reach {', '.join(sorted(v))} only" for k, v in NON_AI_NETWORK.items()))
 
 
 @check("structure", "the gateway sends nothing except through send()")
@@ -2169,6 +2175,18 @@ def urllib_host(url: str) -> str:
     return urlsplit(url).hostname or ""
 
 
+def _real_capture(fake, **kwargs) -> dict:
+    """A tenant capture (C4b) through the real client over the fake transport, with the network blocked."""
+    from countersign_core import service_scan as scan
+    from countersign_core import tenant_capture as tc
+    fp = _fake_powerbi()
+    clock = scan.SimulatedClock()
+    options = {"max_pages": 50, "max_app_user_calls": 100, "patterns": scan.identity_patterns(), **kwargs}
+    with fp.network_blocked():
+        client = fp.connect(fake, clock=clock)
+        return tc.run_capture(client, options.pop("requested", {p: True for p in tc.PARTS}), **options)
+
+
 def _real_scan(fake, **kwargs) -> dict:
     """A scan through the real client over the fake transport, with the network blocked."""
     from countersign_core import service_scan as scan
@@ -2180,7 +2198,7 @@ def _real_scan(fake, **kwargs) -> dict:
                              clock=clock, **kwargs)
 
 
-@check("connectors", "the real client sends only calls in ALLOWED_CALLS, to its two hosts, refused before the transport")
+@check("connectors", "the real client sends only calls in ALLOWED_CALLS, to its three hosts, refused before the transport")
 def _():
     import powerbi_admin_api as api
     fp = _fake_powerbi()
@@ -2195,6 +2213,16 @@ def _():
         "101 workspaces": ("getInfo", "POST", base + "/getInfo",
                            json.dumps({"workspaces": [fp._workspace_id(i) for i in range(101)]}).encode()),
         "a call not on the list": ("groups", "GET", "https://api.powerbi.com/v1.0/myorg/groups", None),
+        "a write to tenant settings": ("tenantSettings", "POST",
+                                       "https://api.fabric.microsoft.com/v1/admin/tenantsettings/PublishToWeb/update",
+                                       b"{}"),
+        "a Fabric call to another path": ("connections", "GET", "https://api.fabric.microsoft.com/v1/workspaces", None),
+        "apps without $top": ("apps", "GET", "https://api.powerbi.com/v1.0/myorg/admin/apps", None),
+        "pipelines with another $expand": ("pipelines", "GET", "https://api.powerbi.com/v1.0/myorg/admin/pipelines"
+                                           "?$expand=users,stages,artifacts&$top=10", None),
+        "app users for something that isn't an app ID": ("appUsers", "GET",
+                                                         "https://api.powerbi.com/v1.0/myorg/admin/apps/x/users", None),
+        "Microsoft Graph": ("connections", "GET", "https://graph.microsoft.example/v1.0/groups", None),
     }
     for label, (name, method, url, body) in refused.items():
         try:
@@ -2212,18 +2240,21 @@ def _():
             pass
     assert not fake.requests, "a refused call reached the transport"
     _real_scan(fake)
+    _real_capture(fake)
     hosts = {urllib_host(r.url) for r in fake.requests}
     assert hosts <= set(api.ALLOWED_HOSTS), f"a request went to {hosts - set(api.ALLOWED_HOSTS)}"
     assert set(fake.names()) <= set(api.ALLOWED_CALLS), "a request outside ALLOWED_CALLS was sent"
-    return (f"{len(refused)} requests outside the list refused before the transport; a full scan used only "
-            f"{', '.join(sorted(set(fake.names())))} on {', '.join(sorted(hosts))}")
+    return (f"{len(refused)} requests outside the list refused before the transport; a full scan and a tenant "
+            f"capture used only {', '.join(sorted(set(fake.names())))} on {', '.join(sorted(hosts))}")
 
 
-@check("connectors", "the real client has no write call: GET plus two POSTs, one sending function, no redirects")
+@check("connectors", "the real client has no write call: ten GETs plus two POSTs, one sending function, no redirects")
 def _():
     import powerbi_admin_api as api
     methods = sorted((c.method, n) for n, c in api.ALLOWED_CALLS.items())
-    assert [m for m, _ in methods] == ["GET", "GET", "GET", "POST", "POST"], f"methods are {methods}"
+    assert [m for m, _ in methods] == ["GET"] * 10 + ["POST"] * 2, f"methods are {methods}"
+    fabric = {n for n, c in api.ALLOWED_CALLS.items() if c.host == "api.fabric.microsoft.com"}
+    assert fabric and all(api.ALLOWED_CALLS[n].method == "GET" for n in fabric), "a Fabric call isn't a GET"
     assert {n for m, n in methods if m == "POST"} == {"token", "getInfo"}, "a POST other than sign-in and getInfo"
     source = (SCRIPTS / "powerbi_admin_api.py").read_text(encoding="utf-8")
     for word in ('"PUT"', '"PATCH"', '"DELETE"', "'PUT'", "'PATCH'", "'DELETE'"):
@@ -2239,7 +2270,8 @@ def _():
     assert opens == {"send"}, f"the opener is used outside UrllibTransport.send: {sorted(opens)}"
     assert "urlopen(" not in source, "urllib.request.urlopen (which follows redirects) is used"
     assert api._NoRedirects().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/") is None
-    return "token and getInfo are the only POSTs; no PUT, PATCH or DELETE; one sending function; redirects refused"
+    return ("token and getInfo are the only POSTs; the 3 Fabric calls are GETs; no PUT, PATCH or DELETE; one sending "
+            "function; redirects refused")
 
 
 @check("connectors", "offline mode and CI refuse the real client before .env is read or a connection is opened")
@@ -3482,13 +3514,155 @@ def _():
     steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
     scans = [str(s.get("run", "")) for s in steps if "scan_service.py" in str(s.get("run", ""))]
     assert scans and all("--if-configured" in s and "--live" not in s for s in scans), \
-        "the workflow's scan step must use --if-configured and never --live"
+        "the workflow's scan steps must use --if-configured and never --live"
     source = (SCRIPTS / "powerbi_admin_api.py").read_text(encoding="utf-8")
     assert "os.environ" not in source and "getenv" not in source, "the client reads keys from the environment"
     from countersign_core import runtime
     assert runtime.CI_VARIABLES == ("CI", "TF_BUILD"), "what 'in CI' means changed"
-    return ("no POWERBI_ variable or secret in the workflow; its scan step uses --if-configured; the client reads its "
+    return ("no POWERBI_ variable or secret in the workflow; its scan and capture steps use --if-configured; the client reads its "
             "keys from .env only and refuses in CI before reading it")
+
+
+# ---------------------------------------------------------------- connectors: the tenant capture (C4b, commit 1)
+
+@check("connectors", "each tenant call carries only its own host's token: Power BI's to api.powerbi.com, Fabric's to "
+                     "api.fabric.microsoft.com, none to sign-in")
+def _():
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    fake = fp.FakeTransport()
+    saved = _real_capture(fake)
+    assert saved["complete"], f"the capture over the fake wasn't complete: {saved['parts']}"
+    wrong = []
+    for request in fake.requests:
+        host, auth = urllib_host(request.url), request.headers.get("Authorization")
+        expected = {"login.microsoftonline.com": None, "api.powerbi.com": "Bearer " + fp.FAKE_TOKEN,
+                    "api.fabric.microsoft.com": "Bearer " + fp.FAKE_FABRIC_TOKEN}.get(host, "no request may go here")
+        if auth != expected:
+            wrong.append(f"{fake.identify(request)} on {host}")
+    assert not wrong, f"wrong token on: {', '.join(wrong)}"
+    for name, call in api.ALLOWED_CALLS.items():
+        assert api.SCOPE_HOSTS.get(call.scope, call.host) == call.host or call.scope is None, \
+            f"{name} would carry a token for another host"
+    hosts = sorted({urllib_host(r.url) for r in fake.requests})
+    return (f"{len(fake.requests)} requests on {', '.join(hosts)}: each carried its own host's token "
+            f"({saved['sign_ins']['powerbi']} Power BI sign-in, {saved['sign_ins']['fabric']} Fabric sign-in)")
+
+
+@check("connectors", "tenant paging can't run away or be steered: a continuation only as the previous page gave it, "
+                     "stopped at max_pages")
+def _():
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    url = "https://api.fabric.microsoft.com/v1/connections?continuationToken=planted"
+    for label, given in (("no previous page", None), ("a different token", "other"), ("an empty token", "")):
+        try:
+            api.check_request("connections", "GET", url, None, continuation=given)
+            raise AssertionError(f"a continuation with {label} was allowed")
+        except api.NotAllowedCall:
+            pass
+    for name in ("capacities", "pipelines", "apps", "appUsers"):
+        assert all(kind != api.CONTINUATION for _, kind in api.ALLOWED_CALLS[name].params), \
+            f"{name} takes a continuation token"
+    fake = fp.FakeTransport(endless=("connections", "gateways", "tenantSettings"))
+    saved = _real_capture(fake, max_pages=4)
+    asked = {n: fake.names().count(n) for n in ("connections", "gateways", "tenantSettings")}
+    assert all(n == 4 for n in asked.values()), f"endless paging asked {asked}"
+    assert all(saved["parts"][p]["state"] == "partial" for p in ("connections", "gateways", "tenant_settings"))
+    assert not saved["complete"], "a capture stopped at the page limit counted as complete"
+    hosts = {urllib_host(r.url) for r in fake.requests}
+    assert hosts <= set(api.ALLOWED_HOSTS), "a continuation sent a request elsewhere"
+    return ("3 continuations not given by the previous page refused; endless paging on 3 Fabric calls stopped at "
+            "max_pages (4 each), parts partial, the capture incomplete; continuationUri never followed")
+
+
+@check("connectors", "the tenant capture never saves credential details, public keys, continuation tokens or tokens, "
+                     "and saves only in the git-ignored scans/tenant/")
+def _():
+    import io
+    import os
+    import contextlib
+    from unittest import mock
+    from countersign_core import scan_store
+    from countersign_core import tenant_capture as tc
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_service
+    fp = _fake_powerbi()
+    project = _scan_project("tenant_capture_never_saved")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
+    fake = fp.FakeTransport(script={"connections": ["fabricError_429_retry_after"]})
+    out, err = io.StringIO(), io.StringIO()
+    with fp.network_blocked(), mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = scan_service.main(["--tenant", "--live"], transport=fake, env=fp.FAKE_ENV,
+                                 clock=__import__("countersign_core.service_scan",
+                                                  fromlist=["SimulatedClock"]).SimulatedClock())
+    assert code == 0, f"the capture over the fake failed: {err.getvalue()[-300:]}"
+    files = [f for f in project.root.rglob("*") if f.is_file() and ".git" not in f.parts
+             and "fixtures" not in f.relative_to(project.root).parts]
+    captures = [f for f in files if f.parent == scan_store.scans_dir(project, scan_store.TENANT_DIR)]
+    assert len(captures) == 1, f"expected one saved capture in scans/tenant/, found {len(captures)}"
+    assert scan_store.is_git_ignored(project, captures[0]), "scans/tenant/ isn't git-ignored"
+    saved = json.loads(captures[0].read_text(encoding="utf-8"))
+    data_text = json.dumps(saved["data"])
+    for word in ("credentialDetails", "PlantedCredential", "publicKey", "modulus", "continuationToken",
+                 "continuationUri"):
+        assert word not in data_text, f"the saved capture's data holds {word}"
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for secret in (fp.FAKE_SECRET, fp.FAKE_TOKEN, fp.FAKE_FABRIC_TOKEN, "fake-page-"):
+            assert secret not in text, f"{f.name} holds a secret, token or continuation token"
+    for value in (out.getvalue(), err.getvalue()):
+        assert fp.FAKE_SECRET not in value and fp.FAKE_TOKEN not in value and fp.FAKE_FABRIC_TOKEN not in value
+    with mock.patch.object(scan_store, "is_git_ignored", return_value=False):
+        try:
+            tc.save(project, tc.load(project, saved["run_id"]))
+            raise AssertionError("a capture was saved where git doesn't ignore it")
+        except scan_store.ScanStoreError:
+            pass
+    return (f"a live capture over the fake: credentials removed from {saved['removed'].get('credentialDetails', 0)} "
+            f"connections, public keys from {saved['removed'].get('publicKey', 0)} gateways; no token, secret or "
+            f"continuation in {len(files)} files written or the output; refused outside a git-ignored folder")
+
+
+@check("connectors", "a failed tenant call is a missing part with its reason, never an empty list")
+def _():
+    fp = _fake_powerbi()
+    cases = {
+        "a 403 on tenant settings": ({"tenantSettings": ["fabricError_403"]}, "tenant_settings"),
+        "a refused Fabric sign-in": ({"token:fabric": ["token_error_fabric_scope"]}, "connections"),
+        "throttled 5 times": ({"gateways": ["fabricError_429_retry_after"] * 5}, "gateways"),
+        "server errors on capacities": ({"capacities": ["error_503"] * 4}, "capacities"),
+        "a 403 on apps": ({"apps": ["error_403"]}, "apps"),
+    }
+    for label, (script, part) in cases.items():
+        saved = _real_capture(fp.FakeTransport(script=script))
+        info = saved["parts"][part]
+        assert info["state"] == "missing" and info.get("reason"), f"{label}: {part} is {info}"
+        assert part not in saved["data"], f"{label}: {part} was saved as data (an empty list reads as nothing found)"
+        assert part not in saved["counts"], f"{label}: {part} was counted (a 0 reads as nothing found)"
+        assert not saved["complete"], f"{label}: the capture counted as complete"
+    saved = _real_capture(fp.FakeTransport(script={"apps": ["error_403"]}))
+    assert saved["parts"]["app_users"]["state"] == "missing", "app users without apps weren't missing"
+    return f"{len(cases)} failures: each a missing part with its reason, no data, the capture incomplete"
+
+
+@check("ci", "the tenant capture runs only --if-configured in the pipeline and CI, never --live")
+def _():
+    import re as _re
+    _, workflow = _workflow()
+    steps = [str(s.get("run", "")) for job in workflow["jobs"].values() for s in job.get("steps", [])]
+    tenant_steps = [s for s in steps if "scan_service.py" in s and "--tenant" in s]
+    assert len(tenant_steps) == 1, f"the workflow has {len(tenant_steps)} tenant capture steps, not 1"
+    assert "--if-configured" in tenant_steps[0] and "--live" not in tenant_steps[0], \
+        "the workflow's capture step must use --if-configured and never --live"
+    pipeline = (PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")
+    calls = [line for line in pipeline.splitlines() if "scan_service.py" in line]
+    assert any("--tenant" in line and "--if-configured" in line for line in calls), \
+        "run_pipeline.ps1 has no tenant capture step with --if-configured"
+    assert not any(_re.search(r"--live\b", line) for line in calls), "run_pipeline.ps1 runs a scan with --live"
+    return ("the workflow and run_pipeline.ps1 each run the tenant capture with --if-configured; neither names "
+            "--live; with the real adapter it says it runs only by hand")
 
 
 # ---------------------------------------------------------------- generated reports

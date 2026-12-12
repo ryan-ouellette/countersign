@@ -63,6 +63,10 @@ administrator):
 - **Enhance admin APIs responses with DAX and mashup expressions**: Enabled (needs the previous one).
 - Leave **Service principals can access admin APIs used for updates** off. Countersign never writes.
 
+For the tenant capture (9g, Connectors C4b) there is one more, under **Developer settings**: **Service principals can
+call Fabric public APIs**. Microsoft turns it on by default for new tenants. If it is already on for the whole
+organization or for `countersign-scanners`, change nothing; if it is off, turn it on for `countersign-scanners` only.
+
 Settings can take a while to apply. Microsoft doesn't give a time; on the first trial tenant they worked after
 about 20 minutes (one data point, not a promise).
 
@@ -341,16 +345,79 @@ trials, as far as Microsoft's pages say; if the Service doesn't offer one, skip 
    (Finance - Reports) and 2 failed; separation Finance - Reports **passed**, Sales Demo passed with a note; admins
    **3 failed**; label **2 failed**; source model **2 passed** with step 1 (else 2 failed); endorsement **1 failed**
    (the copy sits in a `Finance*` workspace and isn't endorsed); owner **2 passed** (`Sales*` and `Finance*`). Undo:
-   delete the workspace, then run a full scan again.
+   delete the workspace, then run a full scan again. (Skipped on 2026-12-12; it is now 9g e.)
 
 **c) Switch back:** set the adapter back to `fixture` (save without formatting) and remove any local owning-team or
 environment lines. Never commit them; `git status` should show `organization.yml` unchanged.
+
+## 9g. The tenant capture (Connectors C4b)
+
+The tenant capture reads tenant settings, the connections and gateways shared with the scanner, capacities, deployment
+pipelines, apps and app users, and saves them in `scans/tenant/` (git-ignored). It is read only: every call is a GET,
+and nothing is written to Power BI or Fabric. It never saves credential details or gateway public keys; security group
+names and IDs, capacity admins, pipeline and app users and app publishers are restricted. It prints counts, statuses and
+setting names, never a person, group, path or credential. No rules run on it yet: they come in C4b's later commits and
+judge the captures you save now (`--rules` on a saved capture), so these tests need only commit 1. Write down each run ID
+it prints.
+
+Set `adapters.service_scanner: powerbi_admin_api` locally first (as in 9), and back to `fixture` afterwards.
+
+**Evening 1: a, b, e**
+
+a) **The Fabric setting and the first capture.** Check the Developer setting in section 7 (**Service principals can
+   call Fabric public APIs**). If you turned it on, wait 15 minutes. Then:
+
+   ```powershell
+   python scripts/scan_service.py --tenant --dry-run
+   python scripts/scan_service.py --tenant --live
+   python scripts/scan_service.py --tenant --compare-fixture
+   python scripts/scan_service.py --tenant --setting-names
+   ```
+
+   Save the last two outputs in `Requirements/`. Expect: tenant settings **about 150** (Microsoft's number;
+   `--setting-names` lists the same number of lines), connections 0, gateways 0, capacities **0 or 1** (1 if the admin
+   call lists the Fabric trial capacity; Microsoft doesn't say), pipelines 0, apps 0; missing parts none. If tenant
+   settings is missing with 403, add the scanner's group nowhere new: report the error code (the likely causes are
+   printed). If the Fabric sign-in is refused, report the AADSTS code: the scope is wrong and only that changes.
+
+b) **One shared connection.** Settings, Manage connections and gateways, New, Cloud: a **Web** connection to a public
+   URL (for example `https://www.fec.gov/`), **Anonymous** authentication, named **"PROD - Public Data"**. Manage users:
+   add the scanner app (or `countersign-scanners`) as **User**. If neither can be added, note that and skip: connections
+   stay fixture-only. Then `--tenant --live`. Expect: connections **1**, credential details removed from 1 connection,
+   people found unchanged.
+
+e) **The thin report (9f b3).** Create a workspace named **"Finance - Reports"**; open the Retail Analysis report, File,
+   **Save a copy**, into it. A full `scan_service.py --live`, then `--rules` and `--compare-fixture`. Expect (Retail
+   Analysis isn't endorsed any more): 3 workspaces, 2 reports; `reports/datasetWorkspaceId` in both; naming **1 passed,
+   2 failed**; separation **3 passed** (Sales Demo with a note); admins **3 failed**; roles **3 nothing to check**;
+   report owner **2 passed** (with local `Sales*` and `Finance*` owning teams); report endorsement **1 failed**, 1
+   nothing to check; label **2 failed**; source model **2 failed**; R-079 2 failed; R-080 2 nothing to check. Undo:
+   delete the workspace, then run a full scan again.
+
+**Evening 2: c, d**
+
+c) **Material for the baseline.** Capture (run **C1**). Admin portal, Tenant settings, Export and sharing: turn **off
+   "Print dashboards and reports"**, wait 15 minutes, capture (run **C2**). Turn it back **on**, wait 15 minutes,
+   capture (run **C3**). Expect: the same number of tenant settings each time as in a. Later (commit 2), with no
+   Microsoft call: a baseline from C1, then C2 shows **1 changed** and C3 **0 changed**.
+
+d) **An app and a pipeline.** Publish an app from **Sales Demo** to yourself only. If Finance Sandbox can be switched to
+   the Fabric trial (Workspace settings, License info, Trial), do it, create a deployment pipeline "Test Pipeline" and
+   assign Finance Sandbox to its first stage; if the trial doesn't allow it, skip the pipeline. Capture, then a full
+   `--live` scan. Expect: apps **1**, app users **1** (1 person, restricted); pipelines **1** or 0 if skipped;
+   capacities as in a. Report the scan's counts too. Undo: unpublish the app, delete the pipeline, set Finance Sandbox
+   back to Pro, run a full scan again; turn the Fabric setting off if you turned it on in a; delete "PROD - Public Data".
+
+**Switch back:** set the adapter back to `fixture` (save without formatting). `git status` should show
+`organization.yml` unchanged.
 
 ## 10. When the trial ends
 
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter
 back to `fixture` or `none`, and delete the saved scans in `scans/service/`. If you ran the RLS test (9e b), remove its
 roles and the test group, and any owning-team lines in your local `organization.yml`. If you ran 9f b, delete the "Finance - Reports" workspace and the "Certifiers Test" group, and turn Certification off.
+If you ran 9g, delete the "PROD - Public Data" connection; the saved captures in `scans/tenant/` keep working for the
+later rules (delete them when you no longer need them).
 
 ## Later: stronger than a secret
 
@@ -366,3 +433,17 @@ approved change. The enterprise edition keeps credentials in Key Vault (N-005).
 - [GetScanResult](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/workspace-info-get-scan-result)
 - [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)
 - [Power BI REST API overview](https://learn.microsoft.com/en-us/rest/api/power-bi/) (throttling: 429 with Retry-After)
+
+For the tenant capture (9g):
+
+- [List Tenant Settings](https://learn.microsoft.com/en-us/rest/api/fabric/admin/tenants/list-tenant-settings)
+- [List Connections](https://learn.microsoft.com/en-us/rest/api/fabric/core/connections/list-connections)
+- [List Gateways](https://learn.microsoft.com/en-us/rest/api/fabric/core/gateways/list-gateways)
+- [Get Capacities As Admin](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/get-capacities-as-admin)
+- [Get Pipelines As Admin](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/pipelines-get-pipelines-as-admin)
+- [Get Apps As Admin](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/apps-get-apps-as-admin)
+- [Get App Users As Admin](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/apps-get-app-users-as-admin)
+- Fabric: [pagination](https://learn.microsoft.com/en-us/rest/api/fabric/articles/pagination),
+  [throttling](https://learn.microsoft.com/en-us/rest/api/fabric/articles/throttling),
+  [service principal support](https://learn.microsoft.com/en-us/rest/api/fabric/articles/identity-support),
+  [Developer settings](https://learn.microsoft.com/en-us/fabric/admin/service-admin-portal-developer)

@@ -1,0 +1,43 @@
+{
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/apps/{appId}/users, by app ID: a group only; an individual, a guest and a group (all restricted but their type and access).",
+ "by_app": {
+  "00000000-0000-4000-8000-000000001201": {
+   "value": [
+    {
+     "displayName": "Sales Team",
+     "graphId": "00000000-0000-4000-8000-000000000302",
+     "identifier": "00000000-0000-4000-8000-000000000302",
+     "principalType": "Group",
+     "appUserAccessRight": "Read"
+    }
+   ]
+  },
+  "00000000-0000-4000-8000-000000001202": {
+   "value": [
+    {
+     "displayName": "Riley Example",
+     "emailAddress": "riley@contoso.example",
+     "identifier": "riley@contoso.example",
+     "graphId": "00000000-0000-4000-8000-000000000401",
+     "principalType": "User",
+     "appUserAccessRight": "Read"
+    },
+    {
+     "displayName": "Partner Guest",
+     "emailAddress": "partner@fabrikam.example",
+     "identifier": "partner_fabrikam.example#EXT#@contoso.example",
+     "graphId": "00000000-0000-4000-8000-000000000402",
+     "principalType": "User",
+     "appUserAccessRight": "Read"
+    },
+    {
+     "displayName": "Marketing Team",
+     "graphId": "00000000-0000-4000-8000-000000000307",
+     "identifier": "00000000-0000-4000-8000-000000000307",
+     "principalType": "Group",
+     "appUserAccessRight": "ReadReshare"
+    }
+   ]
+  }
+ }
+}

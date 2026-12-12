@@ -37,7 +37,10 @@ ITEM = "(item)"
 TYPE_WORDS = ("text", "number", "true/false", "list", "object", "null")
 NOT_JSON = "not JSON"
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]{0,63}")
-CALLS = ("token", "modified", "getInfo", "scanStatus", "scanResult")
+SCAN_CALLS = ("token", "modified", "getInfo", "scanStatus", "scanResult")
+TENANT_CALLS = ("token", "tenantSettings", "connections", "gateways", "capacities", "pipelines", "apps", "appUsers")
+CALLS = SCAN_CALLS + TENANT_CALLS[1:]
+ANY_CALL, ANY_FABRIC_CALL = "any call", "any Fabric call"
 
 
 class VocabularyError(Exception):
@@ -60,7 +63,7 @@ def load_vocabulary(root: Path | None = None) -> Vocabulary:
     path = (root or ROOT) / VOCABULARY_FILE
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        fields, headers = data["scan_fields"], data["header_names"]
+        fields, headers = list(data["scan_fields"]) + list(data.get("tenant_fields", [])), data["header_names"]
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise VocabularyError(f"{VOCABULARY_FILE.as_posix()} can't be read ({e.__class__.__name__}); nothing was "
                               "compared") from None
@@ -226,16 +229,27 @@ def _call_of(entry_name: str) -> str:
     if entry_name == "error_404_result":
         return "scanResult"
     prefix = entry_name.split("_", 1)[0]
-    return prefix if prefix in CALLS else "any call"
+    if prefix == "fabricError":
+        return ANY_FABRIC_CALL
+    return prefix if prefix in CALLS else ANY_CALL
 
 
 def fixture_responses(root: Path | None, vocabulary: Vocabulary) -> dict[str, dict]:
     """What the recorded responses assume, by call, in the same shape as ResponsesSeen.record(). modified_200 and
-    scanResult_200 are the headers tests/fake_powerbi.py answers those calls with (bodies from the fixture tenant)."""
+    scanResult_200 are the headers tests/fake_powerbi.py answers those calls with (bodies from the fixture tenant).
+    From C4b an entry may name `body_from`, a file of the made-up tenant capture (each of its answers is a page)."""
+    folder = (root or ROOT) / RESPONSES_FILE.parent.parent
     data = json.loads(((root or ROOT) / RESPONSES_FILE).read_text(encoding="utf-8"))
     seen = ResponsesSeen(vocabulary)
     for name, entry in data.items():
         if name.startswith("_"):
+            continue
+        if entry.get("body_from"):
+            source = json.loads((folder / entry["body_from"]).read_text(encoding="utf-8"))
+            answers = source.get("answers") or list((source.get("by_app") or {}).values())
+            for answer in answers:
+                seen.add(_call_of(name), int(entry["status"]), entry.get("headers") or {},
+                         json.dumps(answer).encode("utf-8"))
             continue
         body = json.dumps(entry.get("body")).encode("utf-8")
         seen.add(_call_of(name), int(entry["status"]), entry.get("headers") or {}, body)
@@ -251,8 +265,10 @@ def _side_by_side(label: str, real: Iterable, fixture: Iterable) -> list[str]:
     return out
 
 
-def responses_lines(saved: dict, root: Path | None, vocabulary: Vocabulary) -> list[str]:
-    """The saved run's answers against responses.json, by call. A run from before C2 kept call counts only."""
+def responses_lines(saved: dict, root: Path | None, vocabulary: Vocabulary,
+                    calls: tuple[str, ...] = SCAN_CALLS) -> list[str]:
+    """The saved run's answers against responses.json, by call (a scan's calls, or a tenant capture's: C4b). A run
+    from before C2 kept call counts only."""
     counts = (saved.get("calls") or {}).get("counts") or {}
     fixture = fixture_responses(root, vocabulary)
     lines = ["Calls this run made: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none recorded")]
@@ -264,7 +280,8 @@ def responses_lines(saved: dict, root: Path | None, vocabulary: Vocabulary) -> l
                      "workspace IDs, a scan ID, a scan status, a scan result); a run with any other answer stops or "
                      "fails its batch.")
         return lines
-    for call in list(CALLS) + ["any call"]:
+    shared = [ANY_CALL] + ([ANY_FABRIC_CALL] if calls != SCAN_CALLS else [])
+    for call in list(calls) + shared:
         real, fix = seen.get(call) or {}, fixture.get(call) or {}
         if not real and not fix:
             continue

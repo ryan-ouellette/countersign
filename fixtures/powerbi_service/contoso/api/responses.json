@@ -1,5 +1,5 @@
 {
-  "_about": "Recorded responses for the real client's tests (tests/fake_powerbi.py), in the shapes Microsoft documents. Made up: the contoso.example tenant, fake tokens, fake request IDs. {scan_id} and {planted_secret} are filled in by the fake transport. The bodies of modified_200 and scanResult_200 come from the fixture tenant next door (the body shown for modified_200 is its shape only). Headers on successful Power BI answers match the trial tenant's (2026-12-09): RequestId and Date on every one; the other transport headers it sent (Cache-Control, Location and the like) are left out. Error answers are Microsoft's documented shapes, not recordings.",
+  "_about": "Recorded responses for the real client's tests (tests/fake_powerbi.py), in the shapes Microsoft documents. Made up: the contoso.example tenant, fake tokens, fake request IDs. {scan_id} and {planted_secret} are filled in by the fake transport. The bodies of modified_200 and scanResult_200 come from the fixture tenant next door (the body shown for modified_200 is its shape only). Headers on successful Power BI answers match the trial tenant's (2026-12-09): RequestId and Date on every one; the other transport headers it sent (Cache-Control, Location and the like) are left out. Error answers are Microsoft's documented shapes, not recordings. From Connectors C4b: token_fabric is the Fabric sign-in's answer (a second fake token); the tenant calls' successful answers take their bodies from the made-up tenant in ../tenant/ (body_from names the file, and the fake transport answers each page from it); fabricError_* are Fabric's documented error shapes (errorCode, message, requestId), and token_error_fabric_scope a refused Fabric sign-in. Header names on Fabric answers are a guess until the owner's capture records the real ones.",
   "token": {
     "status": 200,
     "headers": {"Content-Type": "application/json; charset=utf-8", "Date": "Fri, 04 Dec 2026 10:00:00 GMT", "x-ms-request-id": "5e1c0a2b-0000-4c00-9000-000000000001"},
@@ -88,5 +88,70 @@
     "status": 404,
     "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000000404"},
     "body": {"error": {"code": "PowerBIEntityNotFound", "message": "The scan result is not available."}}
+  },
+  "token_fabric": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "Date": "Fri, 04 Dec 2026 10:00:00 GMT", "x-ms-request-id": "5e1c0a2b-0000-4c00-9000-000000000002"},
+    "body": {"token_type": "Bearer", "expires_in": 3599, "ext_expires_in": 3599, "access_token": "fake-token-contoso-fabric-not-a-jwt-0002"}
+  },
+  "token_error_fabric_scope": {
+    "status": 400,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "x-ms-request-id": "5e1c0a2b-0000-4c00-9000-000000000400"},
+    "body": {"error": "invalid_resource", "error_description": "AADSTS500011: The resource principal was not found in the tenant named contoso.example.", "error_codes": [500011], "timestamp": "2026-12-04 10:00:00Z", "trace_id": "5e1c0a2b-0000-4c00-9000-000000000400", "correlation_id": "5e1c0a2b-0000-4c00-9000-0000000004a0"}
+  },
+  "tenantSettings_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001200", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/tenantsettings.json"
+  },
+  "connections_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001201", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/connections.json"
+  },
+  "gateways_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001202", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/gateways.json"
+  },
+  "capacities_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001203", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/capacities.json"
+  },
+  "pipelines_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001204", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/pipelines.json"
+  },
+  "apps_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001205", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/apps.json"
+  },
+  "appUsers_200": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001206", "Date": "Fri, 04 Dec 2026 10:00:00 GMT"},
+    "body_from": "tenant/app_users.json"
+  },
+  "fabricError_403": {
+    "status": 403,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001403"},
+    "body": {"requestId": "7c1e0d3a-0000-4c00-9000-000000001403", "errorCode": "InsufficientPrivileges", "message": "The caller does not have sufficient privileges to perform this operation."}
+  },
+  "fabricError_429_retry_after": {
+    "status": 429,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "Retry-After": "23", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001429"},
+    "body": {"requestId": "7c1e0d3a-0000-4c00-9000-000000001429", "errorCode": "RequestBlocked", "message": "Request is blocked by the upstream service until: 12/04/2026 10:00:23 (UTC)"}
+  },
+  "fabricError_429_capacity": {
+    "status": 429,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001430"},
+    "body": {"requestId": "7c1e0d3a-0000-4c00-9000-000000001430", "errorCode": "CapacityLimitExceeded", "message": "Capacity limit exceeded."}
+  },
+  "fabricError_503": {
+    "status": 503,
+    "headers": {"Content-Type": "application/json; charset=utf-8", "RequestId": "7c1e0d3a-0000-4c00-9000-000000001503"},
+    "body": {"requestId": "7c1e0d3a-0000-4c00-9000-000000001503", "errorCode": "ServiceUnavailable", "message": "The service is temporarily unavailable."}
   }
 }

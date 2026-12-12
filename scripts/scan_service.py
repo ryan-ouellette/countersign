@@ -34,6 +34,21 @@ Usage (from the project root):
     python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
                                                      the real adapter, say it runs only by hand and exit 0
 
+The tenant capture (Connectors C4b), on its own, never inside a scan; saved in scans/tenant/ (git-ignored):
+    python scripts/scan_service.py --tenant --dry-run        the calls a real capture would make; none made
+    python scripts/scan_service.py --tenant --live           capture the real tenant: tenant settings, connections and
+                                                             gateways shared with the scanner, capacities, pipelines,
+                                                             apps and app users (needed on every real run)
+    python scripts/scan_service.py --tenant                  with the fixture adapter: capture the made-up tenant
+    python scripts/scan_service.py --tenant --list           saved captures, newest first (--show RUN_ID: one of them)
+    python scripts/scan_service.py --tenant --compare-fixture [RUN_ID]
+                                                             a capture's shape against the fixture: field paths, types
+                                                             and counts only, never a value
+    python scripts/scan_service.py --tenant --setting-names [RUN_ID]
+                                                             Microsoft's setting catalogue in a capture: names, titles,
+                                                             groups, property names and types; never state or a value
+    python scripts/scan_service.py --tenant --if-configured  for the pipeline: never reaches a real tenant
+
 Exit code 1 when the settings are invalid, no scan is configured (without --if-configured), the scan stopped, or
 the scan is incomplete.
 """
@@ -51,6 +66,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from countersign_core import scan_changed  # noqa: E402
 from countersign_core import scan_store  # noqa: E402
 from countersign_core import service_scan as scan  # noqa: E402
+from countersign_core import tenant_capture  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 
@@ -180,14 +196,16 @@ def _texts(node) -> list[str]:
 
 
 def _recent_saved(project: Project) -> list[dict]:
-    """Saved real-tenant scans, newest first, for the call budget (only their call times are read)."""
+    """Saved real-tenant scans and tenant captures (C4b), newest first, for the call budget (only their call times
+    are read)."""
     found = []
-    for run_id in scan_store.runs(project)[:20]:
-        if f"-{REAL}-" in run_id:
-            try:
-                found.append(scan_store.load(project, run_id))
-            except scan_store.ScanStoreError:
-                continue
+    for where in (scan_store.SCANS_DIR, scan_store.TENANT_DIR):
+        for run_id in scan_store.runs(project, where)[:20]:
+            if f"-{REAL}-" in run_id:
+                try:
+                    found.append(scan_store.load(project, run_id, where))
+                except scan_store.ScanStoreError:
+                    continue
     return found
 
 
@@ -284,8 +302,20 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
                              "difference")
     parser.add_argument("--if-configured", action="store_true",
                         help="for run_pipeline.ps1: never scans a real tenant; with none, exit 0")
+    parser.add_argument("--tenant", action="store_true",
+                        help="the tenant capture (C4b) instead of a scan: tenant settings, connections, gateways, "
+                             "capacities, pipelines, apps; saved in scans/tenant/")
+    parser.add_argument("--setting-names", nargs="?", const="", metavar="RUN_ID",
+                        help="with --tenant: Microsoft's setting catalogue in a capture (names, titles, groups, property "
+                             "names and types); never state, scope, groups or values")
     args = parser.parse_args(argv)
     project = Project()
+
+    if args.tenant:
+        return tenant_command(project, args, transport=transport, env=env, clock=clock)
+    if args.setting_names is not None:
+        print("--setting-names goes with --tenant.", file=sys.stderr)
+        return 1
 
     if args.rules is not None:
         return rules_command(project, args.rules or None, where=args.where, expect=args.expect_fixture,
@@ -465,6 +495,184 @@ def _scan_and_save(project, scanner, args, options, filters, every, kwargs, bloc
     removed = scan_store.prune(project, block["keep_runs"])
     print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI."
           + (f" Removed {len(removed)} older run{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
+             if removed else ""))
+    return 0 if saved.get("complete") is True else 1
+
+
+# ---------------------------------------------------------------- the tenant capture (Connectors C4b)
+
+TENANT_ONLY_WITH_SCAN = ("changed", "identities", "rules", "where", "expect_fixture") + tuple(TURN_OFF)
+
+
+def _newest_real_capture(project: Project) -> str | None:
+    return next((r for r in tenant_capture.runs(project) if f"-{REAL}-" in r), None)
+
+
+def tenant_compare_report(project: Project, run_id: str | None) -> tuple[list[str], int]:
+    """--tenant --compare-fixture: a saved capture's shape against the fixture capture, part by part, and its answers
+    against the recorded responses. Only words from field_names.json, fixed labels, type words and counts."""
+    from countersign_core import scan_shape
+    run_id = run_id or _newest_real_capture(project)
+    if run_id is None:
+        return ["No saved real-tenant capture to compare: run python scripts/scan_service.py --tenant --live first "
+                "(docs/setup/powerbi-trial-tenant.md, 9g)."], 1
+    saved = tenant_capture.load(project, run_id)
+    vocabulary = scan_shape.load_vocabulary(project.root)
+    fixture = tenant_capture.run_capture(tenant_capture.FixtureTenant(project.root / tenant_capture.FIXTURE_TENANT_DIR),
+                                         {p: True for p in tenant_capture.PARTS}, max_pages=500, max_app_user_calls=1000,
+                                         patterns=scan.identity_patterns(), started=scan.utc_now())
+    kind = "real tenant" if saved.get("adapter") == REAL else "stand-in" if saved.get("stand_in") else "saved"
+    lines = [f"Structure check: capture {saved.get('run_id', run_id)} ({saved.get('adapter')}, {kind}) against "
+             f"{tenant_capture.FIXTURE_TENANT_DIR.as_posix()}",
+             "Field paths, types and counts only. No value, name or ID is printed; a key that isn't in "
+             f"{scan_shape.VOCABULARY_FILE.as_posix()} shows as {scan_shape.UNLISTED}."]
+    real_data, fixture_data = saved.get("data") or {}, fixture["data"]
+    for part in tenant_capture.PARTS:
+        state = ((saved.get("parts") or {}).get(part) or {}).get("state", "not recorded")
+        lines += ["", f"{tenant_capture.LABELS[part].capitalize()} (real: {state}):"]
+        real_part, fixture_part = real_data.get(part), fixture_data.get(part)
+        if part == "app_users":                      # keyed by app ID: compare the users, never the IDs
+            real_part = [u for users in (real_part or {}).values() for u in users or []]
+            fixture_part = [u for users in (fixture_part or {}).values() for u in users or []]
+        lines += scan_shape.compare_lines(scan_shape.shape(real_part or [], vocabulary),
+                                          scan_shape.shape(fixture_part or [], vocabulary))
+    lines += ["", f"Responses against {scan_shape.RESPONSES_FILE.as_posix()}:"]
+    lines += scan_shape.responses_lines(saved, project.root, vocabulary, calls=scan_shape.TENANT_CALLS)
+    lines += ["", "No value was printed."]
+    return lines, 0
+
+
+def tenant_command(project: Project, args, *, transport=None, env: Mapping[str, str] | None = None,
+                   clock: scan.Clock | None = None) -> int:
+    """--tenant: capture, dry run, list, show, compare or the setting catalogue. A real tenant is reached only with
+    the real adapter, --live, offline mode off and the .env keys, run by hand; the pipeline never reaches one."""
+    used = [f"--{name.replace('_', '-')}" for name in TENANT_ONLY_WITH_SCAN
+            if getattr(args, name, None) not in (None, False)]
+    if used:
+        print(f"{', '.join(used)} can't be used with --tenant.", file=sys.stderr)
+        return 1
+    try:
+        if args.setting_names is not None:
+            run_id = args.setting_names or _newest_real_capture(project)
+            if run_id is None:
+                print("No saved real-tenant capture yet: run python scripts/scan_service.py --tenant --live first.")
+                return 1
+            for line in tenant_capture.setting_names_lines(tenant_capture.load(project, run_id)):
+                print(line)
+            return 0
+        if args.compare_fixture is not None:
+            lines, code = tenant_compare_report(project, args.compare_fixture or None)
+            for line in lines:
+                print(line)
+            return code
+        if args.show:
+            for line in tenant_capture.summary_lines(tenant_capture.load(project, args.show)):
+                print(line)
+            return 0
+        if args.list:
+            found = tenant_capture.runs(project)
+            if not found:
+                print("No saved tenant captures yet.")
+            for run_id in found:
+                saved = tenant_capture.load(project, run_id)
+                missing = [tenant_capture.LABELS.get(p, p) for p, i in (saved.get("parts") or {}).items()
+                           if i.get("state") != tenant_capture.PRESENT]
+                print(f"{run_id}  {'complete' if saved.get('complete') is True else 'INCOMPLETE'}  "
+                      f"tenant settings {(saved.get('counts') or {}).get('tenant_settings', 0)}  "
+                      f"not present: {', '.join(missing) if missing else 'none'}")
+            return 0
+    except scan_store.ScanStoreError as e:
+        print(e, file=sys.stderr)
+        return 1
+    except Exception as e:                                   # the vocabulary or a fixture file can't be read
+        from countersign_core.scan_shape import VocabularyError
+        if isinstance(e, VocabularyError):
+            print(e, file=sys.stderr)
+            return 1
+        raise
+
+    try:
+        adapter = load_setting(project, "adapters.service_scanner")
+        block = load_setting(project, "tenant_capture")
+        unclassified_as = load_setting(project, "sensitivity.unclassified_as")
+        patterns = scan.identity_patterns_for(project)
+    except SettingsError as e:
+        print(f"Tenant capture stopped before anything was read.\n{e}", file=sys.stderr)
+        return 1
+    if adapter == "none":
+        print("No tenant capture is configured (adapters.service_scanner is none in "
+              f"{project.rel(project.settings)}).")
+        return 0 if args.if_configured else 1
+    requested = {p: bool(block[p]) for p in tenant_capture.PARTS}
+    limits = {"max_pages": int(block["max_pages"]), "max_app_user_calls": int(block["max_app_user_calls"])}
+    label = ADAPTER_LABEL.get(adapter, adapter)
+    if adapter == REAL and args.if_configured:
+        print(f"Adapter {label}: real tenant captures run only by hand: python scripts/scan_service.py --tenant "
+              "--live. The pipeline never reaches a tenant.")
+        return 0
+    if adapter == REAL and (args.dry_run or not args.live):
+        import powerbi_admin_api as api            # imported only for the real adapter; no call in a dry run
+        for line in api.tenant_dry_run_lines(project, requested, **limits):
+            print(line)
+        if not args.dry_run:
+            print("Nothing was captured: a real tenant is captured only with --live.")
+        return 0
+    if args.dry_run:
+        asked = [tenant_capture.LABELS[p] for p in tenant_capture.PARTS if requested[p]]
+        print(f"Dry run, tenant capture, adapter {label}: nothing will be read or saved.")
+        print(f"It would read (the fixture answers these itself; no network): {', '.join(asked) or 'nothing'}; at most "
+              f"{limits['max_pages']} pages per call and {limits['max_app_user_calls']} app user calls.")
+        print(f"It would save to {project.rel(scan_store.scans_dir(project, scan_store.TENANT_DIR))}/ (git-ignored) "
+              f"and keep the newest {block['keep_runs']} captures of each adapter and tenant. Nothing is sent to AI.")
+        return 0
+
+    print(f"Tenant capture, adapter {label}")
+    if adapter == REAL:
+        import powerbi_admin_api as api
+        real_clock = clock or scan.Clock()
+        prior = api.prior_calls_from(_recent_saved(project), dt.datetime.now(dt.timezone.utc), real_clock.now())
+        try:
+            source = api.connect(project, transport=transport, env=env, clock=real_clock, notify=print,
+                                 prior_calls=prior, max_budget_wait=600)
+        except scan.ScanStopped as e:
+            print(f"Tenant capture stopped: {api.scrub(str(e))}", file=sys.stderr)
+            return 1
+        secrets_of, scrub = source.secrets, api.scrub
+    else:
+        source = tenant_capture.source_for(project, adapter)
+        secrets_of = lambda: []  # noqa: E731
+        scrub = lambda text, _secrets=(): text  # noqa: E731
+    try:
+        if adapter == REAL:
+            with scan_store.run_lock(project):           # one real scan or capture at a time
+                return _capture_and_save(project, source, requested, limits, block, unclassified_as, patterns,
+                                         scrub, secrets_of)
+        return _capture_and_save(project, source, requested, limits, block, unclassified_as, patterns, scrub,
+                                 secrets_of)
+    except scan_store.ScanStoreError as e:
+        print(f"Tenant capture stopped before anything was read: {e}", file=sys.stderr)
+        return 1
+
+
+def _capture_and_save(project, source, requested, limits, block, unclassified_as, patterns, scrub, secrets_of) -> int:
+    try:
+        record = tenant_capture.run_capture(source, requested, patterns=patterns, unclassified_as=unclassified_as,
+                                            notify=lambda m: print(scrub(m, secrets_of())), **limits)
+    except scan.ScanStopped as e:
+        print(f"Tenant capture stopped: {scrub(str(e), secrets_of())}\nNothing was saved.", file=sys.stderr)
+        return 1
+    secrets = secrets_of()
+    try:
+        path = tenant_capture.save(project, record, secrets=secrets)
+    except scan_store.ScanStoreError as e:
+        print(f"Tenant capture finished but was not saved: {e}", file=sys.stderr)
+        return 1
+    saved = tenant_capture.load(project, record["run_id"])      # every count printed comes from the saved file
+    for line in tenant_capture.summary_lines(saved):
+        print(scrub(line, secrets))
+    removed = tenant_capture.prune(project, int(block["keep_runs"]))
+    print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI."
+          + (f" Removed {len(removed)} older capture{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
              if removed else ""))
     return 0 if saved.get("complete") is True else 1
 

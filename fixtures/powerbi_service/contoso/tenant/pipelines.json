@@ -1,0 +1,55 @@
+{
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/pipelines?$expand=users,stages: one pipeline with a group user and an unassigned stage; one orphaned pipeline (no users) on a workspace the scan doesn't have.",
+ "answers": [
+  {
+   "value": [
+    {
+     "id": "00000000-0000-4000-8000-000000001101",
+     "displayName": "Finance Release",
+     "description": "Finance model releases",
+     "users": [
+      {
+       "identifier": "00000000-0000-4000-8000-000000000306",
+       "accessRight": "Admin",
+       "principalType": "Group"
+      }
+     ],
+     "stages": [
+      {
+       "order": 0,
+       "workspaceId": "00000000-0000-4000-8000-000000000102",
+       "workspaceName": "Finance"
+      },
+      {
+       "order": 1,
+       "workspaceId": "00000000-0000-4000-8000-000000000106",
+       "workspaceName": "Finance - Reports"
+      },
+      {
+       "order": 2
+      }
+     ]
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000001102",
+     "displayName": "Old Pipeline",
+     "description": "",
+     "users": [],
+     "stages": [
+      {
+       "order": 0,
+       "workspaceId": "00000000-0000-4000-8000-000000000199",
+       "workspaceName": "Retired Workspace"
+      },
+      {
+       "order": 1
+      },
+      {
+       "order": 2
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

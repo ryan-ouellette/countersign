@@ -790,6 +790,19 @@ SHAPE: dict = {
         "identity_patterns": Leaf(_identity_patterns, "built; added to the built-in identity patterns ("
                                   + ", ".join(IDENTITY_PATTERNS_BUILT_IN) + "), which are always on"),
     },
+    "tenant_capture": {
+        "tenant_settings": Leaf(_flag, "built; asked of the tenant capture (C4b): tenant settings (groups restricted)"),
+        "connections": Leaf(_flag, "built; asked of the tenant capture: connections shared with the scanner"),
+        "gateways": Leaf(_flag, "built; asked of the tenant capture: gateways shared with the scanner"),
+        "capacities": Leaf(_flag, "built; asked of the tenant capture: capacities (admins restricted)"),
+        "pipelines": Leaf(_flag, "built; asked of the tenant capture: deployment pipelines (users restricted)"),
+        "apps": Leaf(_flag, "built; asked of the tenant capture: apps (publisher restricted)"),
+        "app_users": Leaf(_flag, "built; asked of the tenant capture: each app's users (restricted); needs apps"),
+        "max_pages": Leaf(_whole_number(1, 500), "built; pages read per tenant call before the part is partial"),
+        "max_app_user_calls": Leaf(_whole_number(0, 1000), "built; app user calls per capture"),
+        "keep_runs": Leaf(_keep_runs, "built; captures kept in scans/tenant/ per adapter and tenant"),
+        "max_age_hours": Leaf(_whole_number(1, 720), "built; recorded for the C4b rules: older captures are not checked"),
+    },
     "service_rules": {
         "sensitivity_labels": Leaf(_label_map, "built; Power BI label ID -> level, for the Service rules (C3)"),
         "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces (service.rls.bypass, "
@@ -920,6 +933,16 @@ SHAPE: dict = {
 
 BLOCK_RULES["sensitivity"] = _sensitivity_block
 BLOCK_RULES["service_rules.connections"] = _connections_block
+
+
+def _tenant_capture_block(key: str, value: dict, _: Project | None) -> list[str]:
+    """App users are read per app, so asking for them without the apps list can't work (C4b)."""
+    if value.get("app_users") is True and value.get("apps") is False:
+        return [f"{key}.app_users: needs {key}.apps to be true (app users are read for each app listed)"]
+    return []
+
+
+BLOCK_RULES["tenant_capture"] = _tenant_capture_block
 
 
 # ---------------------------------------------------------------- walking the file against the shape

@@ -11,7 +11,7 @@ own detailed plan and the owner's approval before it is built.
 | C2 | **First live scan, then changed workspaces only** | Plan: `docs/plans/service_scan_changed.md`. The first live run is done (2026-12-08, below). Built: `scan_service.py --compare-fixture` (field paths, types and counts only), a record of each answer's shape on live runs, `modifiedSince` by Microsoft's time, and changed-only runs (`--changed`) merged into the last snapshot, with removals, stale workspaces, one real scan at a time and a full scan every `full_scan_every_hours`. Proven on the trial tenant by hand on 2026-12-09 (a full scan; changed-only with 0 and with 1 changed workspace), and the fixture corrected to the real scan's shape (`docs/plans/service_scan_fixture.md`). Scheduled hourly runs come later | R-073, N-013 |
 | C3 | **Service rules, first set: RLS** | Built (`docs/plans/service_rules_rls.md`): the runner (`countersign_core/service_rules.py`), access per workspace and model, stale workspaces and old access as not checked, and R-075 to R-078 on the fixture; `scan_service.py --rules`; the Status screen's Service rules section; `docs/service_rules.md` for admins. Proven on the trial tenant on 2026-12-09 (the owner's test in `docs/setup/powerbi-trial-tenant.md`, 9e; see "Real-tenant test of the RLS rules" below) | R-072, R-075 to R-078 |
 | C4a | **Service rules, second set, on the saved scan** | Built (`docs/plans/service_rules_second_set.md`): data sources and environments (`countersign_core/source_key.py`, the environment map), R-079 (properties), R-080 (certified models read only production sources), R-081 (workspace admins, roles, naming, separation) and R-082 (report owner, endorsement, label, source model; visual checks reserved), all on the saved scan with no new Microsoft call. The owner's real-tenant test is section 9f of `docs/setup/powerbi-trial-tenant.md` | R-079 (properties), R-080, R-081, R-082 |
-| C4b | **Service rules, second set, with new calls** | Planned: connection names, a tenant settings baseline, capacities, deployment pipelines, apps and gateways (new read-only calls, outlined in section 11 of `docs/plans/service_rules_second_set.md`) | R-079 (names), R-083, R-070 |
+| C4b | **Service rules, second set, with new calls** | Approved plan: `docs/plans/service_tenant_calls.md` (three commits). **Commit 1 is built:** the tenant capture (`scan_service.py --tenant`, `countersign_core/tenant_capture.py`): seven read-only calls (tenant settings, connections and gateways on the Fabric host, GET only; capacities, pipelines, apps and app users on Power BI's), a second token for Fabric, paging and per-minute budgets, saved in the git-ignored `scans/tenant/`. No rules yet. Next: commit 2 (R-070 baseline, R-083 tenant settings), then commit 3 (connection names, capacities, pipelines, apps, gateways). The owner's real-tenant tests are section 9g of `docs/setup/powerbi-trial-tenant.md` | R-079 (names), R-083, R-070 |
 | C5 | **Model metadata from PBIP/TMDL** | The Power BI checker on a FEC PBIP model: tables, columns, measures, descriptions through the rubric; lineage from each table's own query; ID columns set to Sum (R-074: the Service scanner returned no summarize setting on the trial tenant, 0 of 69 columns, 2026-12-09) | R-047, R-051, R-074 |
 | C6 | **Drafting for Power BI items** | AI drafts descriptions and best guesses for measures and columns through the gateway, people's identities withheld. Needs a deliberate policy change (new content kinds), so the fingerprint pin moves then | R-037, principle 4 |
 | C7 | **Write-back to the model** | Signed metadata written to PBIP/TMDL with a dry-run diff and a backup first | R-048 |
@@ -56,6 +56,26 @@ but the scan listed none" was 0. What the runs showed:
 
 Afterwards the owner removed the roles and the test group, ran a full scan again, and restored `organization.yml`. The
 committed demo stays on `fixture`.
+
+## Real-tenant test of the second set of Service rules (2026-12-11 to 12)
+
+The owner ran section 9f of `docs/setup/powerbi-trial-tenant.md` by hand against the trial tenant. Every scan was a full
+`--live` scan, followed by `scan_service.py --rules`. Counts only:
+
+1. As the tenant was (9f a): run `27ed70`. R-079: 2 failed (1 data source in no environment, 1 in personal storage).
+   R-080: 2 nothing to check. Workspace admins: 2 failed. Roles: 2 nothing to check. Naming: 2 failed. Separation:
+   2 passed (1 note). Report owner: 1 passed. Report endorsement: 1 nothing to check. Report label: 1 failed. Source
+   model: 1 failed. Endorsed items: 0.
+2. With Retail Analysis promoted (9f b1): run `4b068f`. Endorsed items: 1. Source model: 1 passed.
+3. With the FEC model certified as well (9f b2): run `8d6ea1`. Endorsed items: 2. R-080: 1 failed (it reads 1 data
+   source in personal storage), 1 nothing to check. Between b1 and b2 the temporary admin group was removed from
+   Finance Sandbox, and workspace admins went from passed to failed there, as it should.
+4. 9f b3 (a thin report in a new workspace) was skipped and moved to C4b's section 9g e.
+
+Every result matched the plan (`docs/plans/service_rules_second_set.md`). The scanner returned `endorsementDetails` once
+an item was endorsed, which settles that plan's question 10. Afterwards the owner removed the endorsements, turned the
+Certification setting back, removed the test group and access, and restored `organization.yml`. The committed demo stays
+on `fixture`.
 
 ## Follow-up: identities inside paths and expressions (R-037)
 

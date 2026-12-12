@@ -129,13 +129,19 @@ class Vocabulary(unittest.TestCase):
         for name, entry in responses.items():
             if name.startswith("_"):
                 continue
+            bodies = [entry.get("body")]
+            if entry.get("body_from"):                      # C4b: a tenant answer's pages, from the made-up tenant
+                source = json.loads((ROOT / scan_shape.RESPONSES_FILE.parent.parent / entry["body_from"])
+                                    .read_text(encoding="utf-8"))
+                bodies = source.get("answers") or list(source["by_app"].values())
             if not name.startswith("token"):                # a token answer's body is never recorded
-                self.assertFalse([p for p in scan_shape.shape(entry["body"], VOCABULARY) if scan_shape.UNLISTED in p], name)
+                for body in bodies:
+                    self.assertFalse([p for p in scan_shape.shape(body, VOCABULARY) if scan_shape.UNLISTED in p], name)
             self.assertFalse([h for h in entry["headers"] if VOCABULARY.header(h) == scan_shape.UNLISTED_HEADER], name)
 
     def test_every_word_is_a_plain_field_name(self):
         data = json.loads((ROOT / scan_shape.VOCABULARY_FILE).read_text(encoding="utf-8"))
-        for word in data["scan_fields"] + data["header_names"]:
+        for word in data["scan_fields"] + data["tenant_fields"] + data["header_names"]:
             self.assertRegex(word, scan_shape.WORD)
             self.assertNotIn("@", word)
 

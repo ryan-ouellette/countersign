@@ -1,6 +1,6 @@
 <#
   Runs the pipeline end to end: load FEC data -> dbt build (models + tests) ->
-  MetricFlow validation -> profile -> organization settings -> Service scan -> Service rules -> governance check -> sign-off ledger check -> commit identity -> unit tests ->
+  MetricFlow validation -> profile -> organization settings -> Service scan -> tenant capture -> Service rules -> governance check -> sign-off ledger check -> commit identity -> unit tests ->
   AI safety checks -> AI exposure report. Stops at the first failure.
 
   The ledger check stops the run on a broken chain, an invalid entry or an altered or missing snapshot
@@ -48,6 +48,7 @@ finally { Pop-Location }
 Invoke-Step "Profile the fact table" { & $venvPython scripts\profile_data.py }
 Invoke-Step "Organization settings (every key present and valid)" { & $venvPython scripts\check_settings.py }
 Invoke-Step "Power BI Service scan (read only; the adapter in organization.yml)" { & $venvPython scripts\scan_service.py --if-configured }
+Invoke-Step "Tenant capture (read only; the adapter in organization.yml)" { & $venvPython scripts\scan_service.py --tenant --if-configured }
 Invoke-Step "Service rules on the latest scan (findings on the made-up tenant are expected; a different result fails)" { & $venvPython scripts\scan_service.py --rules --if-configured --expect-fixture }
 Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_governance.py }
 $verifyArgs = @("scripts\sign.py", "verify")

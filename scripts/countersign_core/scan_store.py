@@ -14,7 +14,11 @@ doesn't ignore. A file is written whole (temporary file, then rename), so a cras
     prune(project, keep)           deletes all but the newest `keep` runs, never the newest complete run or the
                                    newest run of each adapter and tenant, and never a file whose name isn't a run ID
     run_lock(project)              one real scan at a time (scans/service/.lock); a lock older than 2 hours is
-                                   left over from a crash and is taken over (C2)
+                                   left over from a crash and is taken over (C2). A tenant capture takes it too (C4b)
+
+From Connectors C4b, tenant captures (countersign_core/tenant_capture.py) are kept in scans/tenant/ the same way:
+runs, load, latest_for and prune take `where=TENANT_DIR`; prune(per_group=True) keeps `keep` runs per adapter and
+tenant, so fixture pipeline runs can never push out a real tenant's captures.
 
 Counts shown anywhere come from a saved file's "counts", which service_scan.count() computed. Nothing here
 reaches the network or the AI side.
@@ -36,6 +40,7 @@ from typing import Iterable
 from .project import Project
 
 SCANS_DIR = Path("scans") / "service"
+TENANT_DIR = Path("scans") / "tenant"     # tenant captures (C4b)
 RUN_ID = re.compile(r"(?P<at>\d{8}T\d{6}Z)-(?P<adapter>[a-z][a-z0-9_]{0,31})-(?P<tag>[0-9a-f]{6})")
 # A bearer token (a JWT) as Microsoft sign-in issues: three base64url parts, the first starting eyJ.
 TOKEN_SHAPED = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*")
@@ -45,8 +50,8 @@ class ScanStoreError(Exception):
     """A scan can't be saved or read. Nothing was written."""
 
 
-def scans_dir(project: Project) -> Path:
-    return project.root / SCANS_DIR
+def scans_dir(project: Project, where: Path = SCANS_DIR) -> Path:
+    return project.root / where
 
 
 def new_run_id(adapter: str, started: dt.datetime) -> str:
@@ -154,19 +159,20 @@ def run_lock(project: Project):
             folder.rmdir()
 
 
-def runs(project: Project) -> list[str]:
-    folder = scans_dir(project)
+def runs(project: Project, where: Path = SCANS_DIR) -> list[str]:
+    folder = scans_dir(project, where)
     if not folder.is_dir():
         return []
     return sorted((p.stem for p in folder.glob("*.json") if RUN_ID.fullmatch(p.stem)), reverse=True)
 
 
-def load(project: Project, run_id: str) -> dict:
+def load(project: Project, run_id: str, where: Path = SCANS_DIR) -> dict:
     if not RUN_ID.fullmatch(run_id):
         raise ScanStoreError(f"{run_id!r} is not a run ID (for example 20261204T143005Z-fixture-3f9a1c)")
-    path = scans_dir(project) / f"{run_id}.json"
+    path = scans_dir(project, where) / f"{run_id}.json"
     if not path.is_file():
-        raise ScanStoreError(f"no saved scan {run_id} in {project.rel(scans_dir(project))}")
+        what = "capture" if where == TENANT_DIR else "scan"
+        raise ScanStoreError(f"no saved {what} {run_id} in {project.rel(scans_dir(project, where))}")
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
@@ -178,11 +184,11 @@ def latest(project: Project) -> dict | None:
     return load(project, found[0]) if found else None
 
 
-def latest_for(project: Project, adapter: str) -> dict | None:
+def latest_for(project: Project, adapter: str, where: Path = SCANS_DIR) -> dict | None:
     """The newest saved scan of one adapter, or None (Connectors C3: the Service rules read this). Picked by run ID, so
     no other adapter's file is ever opened: with the fixture adapter, a real tenant's scan is never read."""
-    found = [r for r in runs(project) if (m := RUN_ID.fullmatch(r)) and m.group("adapter") == adapter]
-    return load(project, found[0]) if found else None
+    found = [r for r in runs(project, where) if (m := RUN_ID.fullmatch(r)) and m.group("adapter") == adapter]
+    return load(project, found[0], where) if found else None
 
 
 def group_of(run_id: str, saved: dict) -> tuple[str, str | None]:
@@ -194,24 +200,31 @@ def group_of(run_id: str, saved: dict) -> tuple[str, str | None]:
     return adapter, key if isinstance(key, str) else None
 
 
-def prune(project: Project, keep: int) -> list[str]:
-    """Delete all but the newest `keep` runs. For each adapter and tenant, the newest complete run and the newest
-    run are always kept, so a string of failed scans can never leave nothing to check against, and fixture runs
-    (one per pipeline run) can never push out a real tenant's scans (Connectors C2). A file that can't be read is
-    kept. Returns the run IDs deleted."""
+def prune(project: Project, keep: int, where: Path = SCANS_DIR, *, per_group: bool = False,
+          protect: Iterable[str] = ()) -> list[str]:
+    """Delete all but the newest `keep` runs (with per_group, the newest `keep` of each adapter and tenant: C4b's
+    captures). For each adapter and tenant, the newest complete run and the newest run are always kept, so a string
+    of failed scans can never leave nothing to check against, and fixture runs (one per pipeline run) can never push
+    out a real tenant's scans (Connectors C2). A file that can't be read, and any run in `protect`, is kept. Returns
+    the run IDs deleted."""
     if keep < 1:
         raise ScanStoreError("keep must be at least 1")
-    found = runs(project)
-    kept = set(found[:keep])
+    found = runs(project, where)
+    kept = (set() if per_group else set(found[:keep])) | set(protect)
+    per: dict[tuple, int] = {}
     seen_newest: set[tuple] = set()
     seen_complete: set[tuple] = set()
     for run_id in found:                                   # newest first
         try:
-            saved = load(project, run_id)
+            saved = load(project, run_id, where)
         except ScanStoreError:
             kept.add(run_id)
             continue
         group = group_of(run_id, saved)
+        if per_group:
+            per[group] = per.get(group, 0) + 1
+            if per[group] <= keep:
+                kept.add(run_id)
         if group not in seen_newest:
             seen_newest.add(group)
             kept.add(run_id)
@@ -220,5 +233,5 @@ def prune(project: Project, keep: int) -> list[str]:
             kept.add(run_id)
     removed = [r for r in found if r not in kept]
     for run_id in removed:
-        (scans_dir(project) / f"{run_id}.json").unlink()
+        (scans_dir(project, where) / f"{run_id}.json").unlink()
     return removed

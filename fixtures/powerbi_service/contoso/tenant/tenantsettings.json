@@ -1,0 +1,174 @@
+{
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/admin/tenantsettings. Setting names other than CertifyDatasets and AdminApisIncludeDetailedMetadata (Microsoft's sample) are illustrations until the owner's capture confirms Microsoft's names (plan: docs/plans/service_tenant_calls.md, commit 2). Cases: off, whole organization, specific groups, an excluded group, workspace and capacity delegation, every property type including one this version doesn't know.",
+ "answers": [
+  {
+   "value": [
+    {
+     "settingName": "PublishToWeb",
+     "title": "Publish to web",
+     "enabled": true,
+     "canSpecifySecurityGroups": true,
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "ExportAndSharing"
+    },
+    {
+     "settingName": "ExportToExcelSetting",
+     "title": "Export to Excel",
+     "enabled": true,
+     "canSpecifySecurityGroups": true,
+     "enabledSecurityGroups": [
+      {
+       "graphId": "00000000-0000-4000-8000-000000000301",
+       "name": "Finance Team"
+      },
+      {
+       "graphId": "00000000-0000-4000-8000-000000000302",
+       "name": "Sales Team"
+      }
+     ],
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "ExportAndSharing"
+    },
+    {
+     "settingName": "CertifyDatasets",
+     "title": "Certification",
+     "enabled": true,
+     "canSpecifySecurityGroups": true,
+     "enabledSecurityGroups": [
+      {
+       "graphId": "00000000-0000-4000-8000-000000000303",
+       "name": "Certifiers"
+      }
+     ],
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": true,
+     "tenantSettingGroup": "ExportAndSharing",
+     "properties": [
+      {
+       "name": "CertificationDocumentationUrl",
+       "type": "Url",
+       "value": "https://wiki.contoso.example/certification"
+      }
+     ]
+    },
+    {
+     "settingName": "ExternalSharingV2",
+     "title": "Users can invite guest users to collaborate through item sharing and permissions",
+     "enabled": false,
+     "canSpecifySecurityGroups": true,
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "ExportAndSharing"
+    },
+    {
+     "settingName": "PrintDashboardsAndReports",
+     "title": "Print dashboards and reports",
+     "enabled": true,
+     "canSpecifySecurityGroups": true,
+     "excludedSecurityGroups": [
+      {
+       "graphId": "00000000-0000-4000-8000-000000000304",
+       "name": "Contractors"
+      }
+     ],
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "ExportAndSharing"
+    },
+    {
+     "settingName": "AdminApisIncludeDetailedMetadata",
+     "title": "Enhance admin APIs responses with detailed metadata",
+     "enabled": true,
+     "canSpecifySecurityGroups": true,
+     "enabledSecurityGroups": [
+      {
+       "graphId": "00000000-0000-4000-8000-000000000305",
+       "name": "Scanner Apps"
+      }
+     ],
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "AdminApiSettings"
+    },
+    {
+     "settingName": "ServicePrincipalAccessFabricApis",
+     "title": "Service principals can call Fabric public APIs",
+     "enabled": true,
+     "canSpecifySecurityGroups": true,
+     "enabledSecurityGroups": [
+      {
+       "graphId": "00000000-0000-4000-8000-000000000305",
+       "name": "Scanner Apps"
+      }
+     ],
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "DeveloperSettings"
+    },
+    {
+     "settingName": "ExportRowLimitSetting",
+     "title": "Export row limit",
+     "enabled": true,
+     "canSpecifySecurityGroups": false,
+     "delegateToCapacity": true,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "ExportAndSharing",
+     "properties": [
+      {
+       "name": "MaxRows",
+       "type": "Integer",
+       "value": "150000"
+      },
+      {
+       "name": "AllowUnlimited",
+       "type": "Boolean",
+       "value": "false"
+      }
+     ]
+    },
+    {
+     "settingName": "HelpLinkSetting",
+     "title": "Get help link",
+     "enabled": true,
+     "canSpecifySecurityGroups": false,
+     "delegateToCapacity": false,
+     "delegateToDomain": false,
+     "delegateToWorkspace": false,
+     "tenantSettingGroup": "HelpAndSupportSettings",
+     "properties": [
+      {
+       "name": "SupportText",
+       "type": "FreeText",
+       "value": "Ask the data team: data-help@contoso.example"
+      },
+      {
+       "name": "HelpGroup",
+       "type": "MailEnabledSecurityGroup",
+       "value": "data-help@contoso.example"
+      },
+      {
+       "name": "HelpUrl",
+       "type": "Url",
+       "value": "https://help.contoso.example/powerbi"
+      },
+      {
+       "name": "BannerColor",
+       "type": "Color",
+       "value": "#004578"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
