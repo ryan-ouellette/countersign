@@ -315,48 +315,73 @@ def _restricted_key(path: tuple[str, ...], key: str) -> bool:
             or (part == "apps" and len(path) == 1 and key in ("publishedBy", "users")))
 
 
-def _person_key(user: Mapping) -> str | None:
-    for key in ("graphId", "identifier", "emailAddress", "displayName"):
-        value = user.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip().lower()
-    return None
+ALIAS_KEYS = ("graphId", "identifier", "emailAddress")     # forms of one principal that can be matched safely
+
+
+def _aliases(user: Mapping) -> set[str]:
+    """The forms of one principal that identify it: Microsoft's graph ID, its identifier (a sign-in name or an object
+    ID) and its address. Never a display name: two people can share one."""
+    return {v.strip().lower() for k in ALIAS_KEYS if isinstance(v := user.get(k), str) and v.strip()}
+
+
+def _distinct(entries: list[set[str]]) -> int:
+    """How many principals a list of alias sets stands for: two entries sharing any alias are one (merged in memory,
+    never saved)."""
+    groups: list[set[str]] = []
+    for aliases in entries:
+        if not aliases:
+            continue
+        joined = [g for g in groups if g & aliases]
+        merged = set(aliases).union(*joined)
+        groups = [g for g in groups if not any(g is j for j in joined)] + [merged]
+    return len(groups)
+
+
+def people_and_groups(data: Mapping) -> tuple[int, int]:
+    """Distinct people and groups in a capture's data, worked out in memory. People: capacity admins, app publishers,
+    and pipeline and app users of type User; groups: tenant settings' security groups, and pipeline and app users of
+    type Group. The same person written as a graph ID, a sign-in name or an address in different parts (an app user
+    is listed with all three; a pipeline user and a capacity admin with one) is counted once. A publisher or admin
+    given only as a display name can't be matched safely, so it may be counted again."""
+    people: list[set[str]] = []
+    groups: list[set[str]] = []
+    for capacity in data.get("capacities") or []:
+        if isinstance(capacity, dict):
+            people += [{a.strip().lower()} for a in capacity.get("admins") or [] if isinstance(a, str) and a.strip()]
+    for app in data.get("apps") or []:
+        if isinstance(app, dict) and isinstance(app.get("publishedBy"), str) and app["publishedBy"].strip():
+            people.append({app["publishedBy"].strip().lower()})
+    principals = [u for p in data.get("pipelines") or [] if isinstance(p, dict) for u in p.get("users") or []
+                  if isinstance(u, dict)]
+    principals += [u for users in (data.get("app_users") or {}).values() for u in users or [] if isinstance(u, dict)]
+    for user in principals:
+        aliases = _aliases(user) or ({f"name:{user['displayName'].strip().lower()}"}
+                                     if isinstance(user.get("displayName"), str) and user["displayName"].strip() else set())
+        if user.get("principalType") == "Group":
+            groups.append(aliases)
+        elif user.get("principalType") == "User":
+            people.append(aliases)
+    for setting in data.get("tenant_settings") or []:
+        for list_key in SETTING_GROUP_KEYS:
+            for group in (setting.get(list_key) or []) if isinstance(setting, dict) else []:
+                if isinstance(group, dict):
+                    groups.append(_aliases(group) or ({f"name:{group['name'].strip().lower()}"}
+                                                      if isinstance(group.get("name"), str) and group["name"].strip()
+                                                      else set()))
+    return _distinct(people), _distinct(groups)
 
 
 def counts(data: Mapping, patterns: IdentityPatterns) -> dict[str, int]:
-    """Every count a capture shows. People: capacity admins, app publishers, and pipeline and app users of type User.
-    Groups: tenant settings' security groups, and pipeline and app users of type Group. Distinct, never named. A part
-    that wasn't captured has no count at all (never 0, which would read as "none found")."""
-    people: set[str] = set()
-    groups: set[str] = set()
-    for capacity in data.get("capacities") or []:
-        people.update(a.strip().lower() for a in capacity.get("admins") or [] if isinstance(a, str) and a.strip())
-    for app in data.get("apps") or []:
-        if isinstance(app.get("publishedBy"), str) and app["publishedBy"].strip():
-            people.add(app["publishedBy"].strip().lower())
-    principals = [u for p in data.get("pipelines") or [] for u in p.get("users") or [] if isinstance(u, dict)]
-    principals += [u for users in (data.get("app_users") or {}).values() for u in users or [] if isinstance(u, dict)]
-    for user in principals:
-        key = _person_key(user)
-        if key is None:
-            continue
-        if user.get("principalType") == "Group":
-            groups.add(key)
-        elif user.get("principalType") == "User":
-            people.add(key)
-    for setting in data.get("tenant_settings") or []:
-        for list_key in SETTING_GROUP_KEYS:
-            for group in setting.get(list_key) or []:
-                key = _person_key(group) if isinstance(group, dict) else None
-                if key:
-                    groups.add(key)
+    """Every count a capture shows. People and groups: people_and_groups. Distinct, never named. A part that wasn't
+    captured has no count at all (never 0, which would read as "none found")."""
+    people, groups = people_and_groups(data)
     app_users = data.get("app_users") or {}
     users = {"app_users": sum(len(v or []) for v in app_users.values()), "apps_with_users_read": len(app_users)}
     return {
         **{part: len(data.get(part) or []) for part in LIST_PARTS if part in data},
         **(users if "app_users" in data else {}),
-        "people": len(people),
-        "groups": len(groups),
+        "people": people,
+        "groups": groups,
         "people_in_text": sum(1 for *_, found in pieces(data, "confidential", patterns) if found),
     }
 
@@ -455,7 +480,10 @@ def summary_lines(saved: Mapping) -> list[str]:
         lines.append("Stand-in: the made-up fixture tenant, not a real tenant")
     lines.append(f"Captured: {counts_line(c, saved.get('parts'))}")
     lines += parts_lines(saved.get("parts") or {})
-    lines.append(f"People found: {c.get('people', 0)} (classified restricted). Groups found: {c.get('groups', 0)}. "
+    people, groups = (people_and_groups(saved["data"]) if isinstance(saved.get("data"), dict)
+                      else (c.get("people", 0), c.get("groups", 0)))
+    lines.append(f"People found: {people} (classified restricted; one person written as a graph ID, sign-in name or "
+                 f"address in several places is counted once). Groups found: {groups}. "
                  f"Values with a person inside text: {c.get('people_in_text', 0)}")
     lines.append(f"Never saved: credential details removed from {_plural(removed.get('credentialDetails', 0), 'connection')}; "
                  f"public keys removed from {_plural(removed.get('publicKey', 0), 'gateway')}")

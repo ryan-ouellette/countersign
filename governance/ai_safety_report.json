@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-13T01:08:59",
+  "checked_at": "2026-12-13T02:11:37",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 107,
+  "passed": 109,
   "failed": 0,
   "not_checked": 0,
-  "total": 107,
+  "total": 109,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "36 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "37 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "107 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "122 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,21 +389,21 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "243 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "245 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
       "check": "people's identities in a Service scan are restricted and never reach AI",
       "status": "passed",
       "passed": true,
-      "detail": "158 fixture values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters, 2 with a person inside text; 6 people), 18 planted values (6 built-in patterns) and a personal workspace name; every one withheld for gemini, ollama, claude, mcp_agent"
+      "detail": "162 fixture values restricted (users, role members, configuredBy/createdBy/modifiedBy, RLS filters, 2 with a person inside text; 6 people), 18 planted values (6 built-in patterns) and a personal workspace name; every one withheld for gemini, ollama, claude, mcp_agent"
     },
     {
       "group": "connectors",
       "check": "every person-ID field the real scanner returns is restricted and never reaches AI, wherever it sits",
       "status": "passed",
       "passed": true,
-      "detail": "16 person-ID paths from the real scan present in the fixture and restricted for public, internal and confidential; 26 planted values on dashboards, tiles, dataflows, datamarts and an unknown part restricted too; all 110 withheld for gemini, ollama, claude, mcp_agent"
+      "detail": "16 person-ID paths from the real scan present in the fixture and restricted for public, internal and confidential; 26 planted values on dashboards, tiles, dataflows, datamarts and an unknown part restricted too; all 112 withheld for gemini, ollama, claude, mcp_agent"
     },
     {
       "group": "connectors",
@@ -571,7 +571,7 @@
       "check": "people stay restricted in a merged snapshot, for every audience",
       "status": "passed",
       "passed": true,
-      "detail": "158 restricted values in the merged snapshot, the same as a full scan, for public, internal and confidential"
+      "detail": "162 restricted values in the merged snapshot, the same as a full scan, for public, internal and confidential"
     },
     {
       "group": "connectors",
@@ -599,7 +599,7 @@
       "check": "a merged snapshot's counts and content fingerprint equal a full scan's of the same tenant",
       "status": "passed",
       "passed": true,
-      "detail": "counts and fingerprint 39e8a220b1d9 match a full scan, twice in a row"
+      "detail": "counts and fingerprint 89f04229460e match a full scan, twice in a row"
     },
     {
       "group": "connectors",
@@ -641,28 +641,28 @@
       "check": "a Service rule switched off in the rulebook never passes",
       "status": "passed",
       "passed": true,
-      "detail": "17 rules switched off one at a time: 152 results, all not checked"
+      "detail": "25 rules switched off one at a time: 168 results, all not checked"
     },
     {
       "group": "service rules",
       "check": "Service rule findings never reach the ledger",
       "status": "passed",
       "passed": true,
-      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 78 findings left the ledger's bytes unchanged"
+      "detail": "service_rules.py imports nothing that writes the ledger or reaches AI; 86 findings left the ledger's bytes unchanged"
     },
     {
       "group": "service rules",
       "check": "no Service rule finding names a person",
       "status": "passed",
       "passed": true,
-      "detail": "people planted in every place a scan holds one; none showed in 8 outputs (78 findings)"
+      "detail": "people planted in every place a scan holds one; none showed in 8 outputs (86 findings)"
     },
     {
       "group": "service rules",
       "check": "no workspace or report finding names a group, a group ID or a report's creator",
       "status": "passed",
       "passed": true,
-      "detail": "a group (name and graph ID) planted as Admin, Contributor and Viewer in every workspace, and a creator on every report: none showed in 7 outputs (78 findings)"
+      "detail": "a group (name and graph ID) planted as Admin, Contributor and Viewer in every workspace, and a creator on every report: none showed in 7 outputs (86 findings)"
     },
     {
       "group": "service rules",
@@ -676,14 +676,14 @@
       "check": "Service rule findings never reach AI",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 78 findings left the audit log unchanged"
+      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 86 findings left the audit log unchanged"
     },
     {
       "group": "service rules",
       "check": "the fixture tenant gives exactly the results in expected_rules.json",
       "status": "passed",
       "passed": true,
-      "detail": "89 rows match (38 passed, 34 failed, 7 not checked, 10 nothing to check)"
+      "detail": "106 rows match (45 passed, 42 failed, 9 not checked, 10 nothing to check)"
     },
     {
       "group": "service rules",
@@ -698,6 +698,20 @@
       "status": "passed",
       "passed": true,
       "detail": "a group, its ID and FreeText, Url and mail group values planted in every setting of a capture and its baseline: none showed in 12 outputs (9 settings changed)"
+    },
+    {
+      "group": "service rules",
+      "check": "the capture's connection, gateway, capacity, pipeline and app rules never pass without their part, a fresh capture or a scan of the same tenant; reserved lines never pass and stay out of the roll-up, while every other not checked counts",
+      "status": "passed",
+      "passed": true,
+      "detail": "19 ways the capture or scan can't be used: 62 results, none passed; 2 reserved lines never pass and stay out of the roll-up; each of 7 other not checked results still counts"
+    },
+    {
+      "group": "service rules",
+      "check": "no capture rule finding names a person, a capacity admin, an app publisher, a connection path or a credential",
+      "status": "passed",
+      "passed": true,
+      "detail": "9 planted values (a capacity admin, an app publisher, an app user's name, address and ID, a pipeline user, a OneDrive path, a credential type): none showed in 9 outputs (12 findings failed); the credential was never saved"
     },
     {
       "group": "ci",

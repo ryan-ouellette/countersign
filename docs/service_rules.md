@@ -2,7 +2,7 @@
 
 This page is for a Power BI admin. It explains what Countersign checks in your Power BI Service: row-level security
 (RLS) on semantic models, where data sources point, how workspaces are set up, how reports are labelled and
-endorsed, and from step C4b your tenant settings. It covers what each result means and what the checks can't see.
+endorsed, and from step C4b your tenant settings, connections, gateways, capacities, deployment pipelines and apps. It covers what each result means and what the checks can't see.
 
 The rules run on the newest saved scan (`python scripts/scan_service.py --rules`, and the Status screen's
 "Service rules" section). They only read the saved scan: nothing is sent to Microsoft, to AI or to the sign-off
@@ -10,10 +10,10 @@ ledger, and results are worked out each time you look, never stored. A finding n
 reports, tables and data sources (by type, server or host and database only), and counts people and groups. It never
 names a person, an email address, an ID, a group, a path, a URL past its host or a filter's text.
 
-The tenant settings rules run on the newest saved **tenant capture** instead (`python scripts/scan_service.py --tenant`,
-step C4b), in the same output and the same section.
+The tenant settings, connection, gateway, capacity, pipeline and app rules run on the newest saved **tenant capture**
+instead (`python scripts/scan_service.py --tenant`, step C4b), in the same output and the same section.
 
-## The seventeen rules
+## The twenty-five rules
 
 | Rule | Checks | Looks at |
 |---|---|---|
@@ -39,6 +39,16 @@ step C4b), in the same output and the same section.
 | **Tenant settings** (on the tenant capture) | | |
 | `service.tenant.baseline` (R-070) | No tenant setting has changed since the baseline you set | each tenant setting |
 | `service.tenant.settings` (R-083) | The tenant settings your rulebook names are set as it expects | each setting the rulebook names |
+| `service.security_groups` (R-083) | Reserved: security group reviews aren't built (they need Microsoft Graph) | the tenant |
+| **Connections and gateways** (on the tenant capture) | | |
+| `service.connections.names` (R-079) | A connection's name says the environment it points at | each connection shared with the scanner |
+| `service.gateway.setup` (R-083) | No personal gateways; on-premises clusters have enough member gateways | each gateway shared with the scanner |
+| **Capacities, pipelines and apps** (on the tenant capture) | | |
+| `service.capacity.state` (R-083) | Each capacity is Active | each capacity |
+| `service.capacity.admins` (R-083) | Each capacity lists enough admins | each capacity |
+| `service.pipeline.users` (R-083) | Each deployment pipeline has users, and they are groups | each pipeline |
+| `service.pipeline.stages` (R-083) | Each assigned stage's workspace is in the scan of the same tenant | each pipeline |
+| `service.app.users` (R-083) | Each app's users are groups, and none is a guest | each app |
 
 Each rule can be switched off in `governance/organization.yml` (its `enabled` setting under `service_rules`). A rule
 that is switched off shows **not checked**, never passed. All the examples below are made up.
@@ -190,6 +200,15 @@ and `?` is refused: to stop checking names, switch the rule off.
 - Passes: "Finance - Reports".
 - Fails: "Marketing Sandbox": "name doesn't match service_rules.workspaces.naming.patterns".
 
+### App copies of reports
+
+When you publish a workspace as an app, the scan lists a second copy of each report in it, named "[App] ..." (Microsoft
+documents this). Microsoft marks the copy with `appId` and with `originalReportId`, the ID of the report it copies. A
+report with either field whose `originalReportId` names another report in the same workspace is an **app copy**: the
+workspace and report rules skip it, since the original is judged already, and the output shows one count line, "App
+copies of reports not judged separately (...): N". The name alone never makes a report a copy, and a copy whose original
+isn't in the scan is judged like any report.
+
 ### R-081 separation: thin reports
 
 A report that reads a semantic model in its own workspace is noted by default (`same_workspace: note`), because many
@@ -243,8 +262,8 @@ A paginated report with no model has nothing to check.
 
 Visual checks need the report's definition files (PBIR), not the scan. Until they are built, this line always shows
 **not checked**: "visual checks aren't built (reserved: they will read report definition files, PBIR, later)", and its
-switch must stay `false`. Because of this line, the tenant's result is never "passed" on its own: it is failed or not
-checked.
+switch must stay `false`. The line shows **not built**, and it is left out of the tenant's roll-up, which says so
+("Tenant: failed (2 reserved checks not built: not counted)"). Every other not checked still counts.
 
 ## Tenant settings
 
@@ -253,8 +272,11 @@ read with `python scripts/scan_service.py --tenant --live` (`docs/setup/powerbi-
 Microsoft call themselves, so a capture saved while a tenant existed can still be judged later:
 `python scripts/scan_service.py --rules --tenant-run RUN_ID` judges that capture as of its own time (the output says
 "judged as of DATE, not today"). A RUN_ID may be given whole or as its last six characters. With `--tenant-run` only
-these two rules are shown, with their own roll-up line ("Tenant settings: ..."): no scan is read, so a scan's results
-and a capture's are never added up as one tenant.
+the rules on the capture are shown (this section and the next two), with their own roll-up line ("Tenant capture rules:
+..."): no rule on a scan is run, so a scan's results and a capture's are never added up as one tenant. Where a capture
+rule needs a workspace (pipeline stages, an app's workspace), it is looked up in the saved scan of the same adapter and
+the same tenant taken nearest the capture, within `service_scan.full_scan_every_hours` either side; the output names
+that scan, or says why none was used.
 
 Settings are named by Microsoft's `settingName` and title, for example `PublishToWeb ("Publish to web")`. Security
 groups are only ever counted: a group's name or ID is never shown, and a setting's property value is shown only when
@@ -327,6 +349,88 @@ expected:
 | The capture is older than `tenant_capture.max_age_hours` (168) | not checked: capture again (a capture named with `--tenant-run` is judged as of its own time) |
 | `service_rules.tenant_settings.baseline.enabled` is false | the baseline rule shows not checked |
 
+### Security groups: reserved
+
+Reviewing who is in a security group needs Microsoft Graph with admin consent, which Countersign doesn't use. The
+`service.security_groups` line always shows **not built**, its switch must stay `false`, and it isn't counted in the
+roll-up, like R-082 visuals.
+
+## Connections and gateways
+
+These rules read the connections and gateways in the tenant capture. Microsoft returns only those **shared with the
+scanner's app**, so how many others exist is unknown: when none are shared, one tenant line says so (not checked), and
+the output adds "only connections shared with the scanner are seen". A connection's credential details are never saved,
+and its path is never shown.
+
+### R-079 names: the name says the environment
+
+You give name patterns per environment (`service_rules.connections.names.patterns`, each environment one of
+`connections.environments`):
+
+```yaml
+names:
+  enabled: true
+  patterns:
+    production: ["PROD - *"]
+    test: ["TEST - *"]
+  no_pattern: fail          # fail | note
+```
+
+The connection's own target (its type and path, turned into the same key as a scan's data sources) is matched against
+the environment map, and its name against the patterns:
+
+- **Passed**: the name matches a pattern of the environment it points at.
+- **Failed**: the name says one environment and the target is in another ("the name says production, but it points at
+  test (Sql sql-test.contoso.example)"); the name matches no pattern (or a note, with `no_pattern: note`); the target is
+  in personal storage.
+- **Not checked**: the target matches no environment in the map ("can't tell which environment it points at"). A
+  public web source such as `www.fec.gov` needs its own source in the map, for example `{type: Web, host: www.fec.gov}` under the
+  production environment's `sources`.
+- **Nothing to check**: `patterns: {}`, as in the template.
+
+Two counts go with these rules: data sources in the scan that use a gateway or connection the scanner can't see, and
+workspaces in the scan on a capacity the capacity list doesn't show.
+
+### R-083 gateway setup
+
+- **Failed**: a personal gateway (unless `gateways.setup.allow_personal: true`); an on-premises cluster with fewer
+  member gateways than `min_members` (2).
+- **Passed**: an on-premises cluster with enough members; a virtual network gateway.
+- **Not checked**: Microsoft didn't give the member count, or a gateway type Countersign doesn't know.
+
+## Capacities, pipelines and apps
+
+### R-083 capacity state and admins
+
+- `service.capacity.state`: **Active** passes; Suspended, Deleted, ProvisionFailed and Invalid fail with the state;
+  any other state is not checked.
+- `service.capacity.admins`: the capacity lists at least `min_admins` (2) admins. Microsoft gives the list as plain
+  text, so a group can't be told from a person: they are only counted ("1 admin listed (at least 2)"). A list below
+  `min_admins` fails. An empty list is not checked ("Microsoft listed no admins for this capacity (trial capacities may
+  not report them)"): every capacity has at least one admin, so an empty list means Microsoft didn't report them. A
+  missing list is not checked too.
+
+### R-083 pipeline users and stages
+
+- `service.pipeline.users`: a pipeline with no users is **orphaned** and fails. With `users_must_be_groups: true` an
+  individual or app user fails; a guest always fails. Users are counted, never named.
+- `service.pipeline.stages`: each stage with a workspace assigned must name a workspace in the scan of the same tenant
+  (a stale workspace, or no such scan, is not checked). A stage with no workspace is a note. A pipeline whose stages
+  are all unassigned has nothing to check.
+
+### R-083 app users
+
+`service.app.users` reads the app users (`tenant_capture.app_users`). With `users_must_be_groups: true` an individual
+or app user fails; a guest always fails. An app whose users weren't read is not checked; an app with no users has
+nothing to check. If the app's workspace is in the scan and stale, the app is not checked.
+
+### People in the capture
+
+The capture's summary counts each person once, even when the same person is an app publisher, an app user and a
+pipeline user: forms that can be matched safely in memory (a graph ID, a sign-in name, an email address, ignoring case)
+are joined. A display name is never used to match, so a person written only by display name in one place may still be
+counted twice.
+
 ## What the results mean
 
 - **Passed**: the rule ran on everything it needs, and nothing was wrong.
@@ -349,8 +453,8 @@ The tenant's result is failed if anything failed, else not checked if anything w
 - **What a filter returns.** Countersign reads the filter's text; it doesn't run it against data.
 - **Roles Microsoft left out.** Shown as not checked (R-075 above).
 - **A report's visuals.** Not in the scan (R-082 visuals above).
-- **Named connections, gateways, capacities, pipelines and apps.** The tenant capture reads them (step C4b); their
-  rules come in its next commit.
+- **Connections and gateways not shared with the scanner.** Microsoft returns only those shared with its app.
+- **Who a capacity admin is.** The list is plain text; it is counted, never matched to a group.
 - **Who is in a tenant setting's security groups.** Only the number of groups is compared, never their members (that
   needs Microsoft Graph, which Countersign doesn't use).
 
@@ -371,6 +475,10 @@ values that would weaken a rule:
 - `tenant_settings.expected` names each setting once (Microsoft's `settingName`, a plain word), at most 500; each entry
   has `enabled`; `scope` and `excluded_groups` only go with `enabled: true`; `delegation` keys are `capacity`, `domain`
   and `workspace`. `new_settings` and `removed_settings` are `note` or `fail`.
+- `connections.names.patterns` maps environments to non-empty pattern lists, never a pattern of only `*` and `?`;
+  `no_pattern` is `fail` or `note`. `capacities.admins.min_admins` is 1 to 20; `gateways.setup.min_members` is 1 to 11.
+  `security_groups.enabled` must stay `false`.
 
 A new organization starts from `governance/templates/organization.yml`, which has no owning teams and no environment
-map, so the rules that need them show not checked until you add them, and no expected tenant settings.
+map, so the rules that need them show not checked until you add them, no expected tenant settings and no connection
+name patterns.

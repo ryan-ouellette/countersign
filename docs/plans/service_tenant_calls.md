@@ -3,7 +3,9 @@
 Status: **approved 2026-12-11**, with all 12 recommendations under "Questions for me" and the CLAUDE.md lines exactly
 as quoted in sections 4 and 15. **Commit 1 is built** (the capture, the client changes, the `tenant/` fixture, setup 9g,
 the Dec 11 to 12 record in `connectors.md`, the CLAUDE.md lines). **Commit 2 is built** (the baseline, R-070, and the
-tenant settings rulebook, R-083: `countersign_core/tenant_rules.py`). Commit 3 is not.
+tenant settings rulebook, R-083: `countersign_core/tenant_rules.py`). **Commit 3 is built** (connection names, gateways,
+capacities, pipelines, apps, the reserved security groups line: `countersign_core/capture_rules.py`; app copies; the
+Status screen's "Tenant capture" line).
 
 Build notes, commit 1:
 
@@ -55,6 +57,42 @@ Build notes, commit 2:
   `--compare-fixture`, `--rules --tenant-run`); two matches are refused.
 - The Status screen already lists the two new lines (a "Tenant settings" group, from `RULE_GROUPS`); its "Tenant
   capture" line stays in commit 3.
+
+Build notes, commit 3:
+
+- The eight new lines live in `countersign_core/capture_rules.py`; `service_rules.py` turns its rows into findings under
+  "(connections)", "(gateways)", "(capacities)", "(pipelines)" and "(apps)" (the reserved line under "(tenant)"). 25
+  rule lines in seven Status groups; `expected_rules.json` gains 17 rows (106 in all).
+- Reserved lines (`service.report.visuals`, `service.security_groups`) show "not built", are listed apart and are left
+  out of the roll-up, which says so ("Tenant: failed (2 reserved checks not built: not counted)"). Every other not
+  checked still counts; a safety check proves both.
+- **App copies** (owner's test d, Dec 13): publishing an app put an "[App] ..." copy of each report in the scan, so the
+  report rules counted it twice. Microsoft's `WorkspaceInfoReport` documents `appId` ("returned only if the report
+  belongs to an app") and `originalReportId` ("the actual report ID when the workspace is published as an app"), and
+  says app reports start with "[App]". A report with `appId` or `originalReportId` whose `originalReportId` names another
+  report in the same workspace is an app copy: R-081 (separation) and R-082 skip it, and one count line says "App copies
+  of reports not judged separately: N". The name prefix alone never counts, and a copy whose original isn't in the scan
+  is judged. The fixture gains "[App] Sales Overview" in Sales Analytics (the scan fingerprint moves from 39e8a220b1d9
+  to 89f04229460e); no existing row changes.
+- **People found** (test d counted 3 for one person): the capture's count now joins a person's forms that can be matched
+  safely in memory (graph ID, identifier, email address, ignoring case; a display name never), recomputed from the saved
+  capture, so older captures count again correctly. Chosen over renaming the count to "person mentions", which would be
+  accurate but useless for the question "how many people". A publisher given only by display name can't be joined, so
+  the d capture may still show 2. The fixture stays 7 people, 7 groups; the capture fingerprint doesn't move.
+- `--rules --tenant-run` stays tenant-only (no rule on a scan is run, shown or counted; heading "Tenant capture rules
+  only", roll-up "Tenant capture rules: ..."), but pipeline stages, an app's workspace and the two count lines look
+  workspaces up in the saved scan of the **same adapter and tenant** nearest the capture, within
+  `service_scan.full_scan_every_hours` either side, and the output names it. Commit 2's "reads no scan" no longer holds
+  for these lookups; a scan of another tenant is never used, so fixture and real results still never mix. Plain
+  `--rules` uses the scan being judged only if it is of the capture's tenant.
+- Connection names: a connection's target becomes the same key as a scan's data source (`source_key.source_of_connection`)
+  and is matched against `connections.environments`. A cross-check that every `names.patterns` environment appears in
+  the map was tried in `check_settings.py` and dropped: it refused settings the C4a tests rely on; an environment with
+  no source simply never matches.
+- `service.capacity.admins`: an empty admins list is **not checked** ("Microsoft listed no admins for this capacity
+  (trial capacities may not report them)"), not failed: every capacity has at least one admin, so an empty list means
+  Microsoft didn't report them (the owner's trial capacity on `c72ebb`). A non-empty list below `min_admins` still
+  fails. Section 10's "expect 1 failed (1 admin: you)" assumed Microsoft would list the admin.
 
 Parent plan: `docs/plans/connectors.md` (C4b row). Outline approved in principle: section 11 of
 `docs/plans/service_rules_second_set.md`. Builds on C1b (`service_scan_client.md`: the real client, allow-list, sign-in,

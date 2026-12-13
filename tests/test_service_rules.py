@@ -98,7 +98,7 @@ class ExpectedTable(unittest.TestCase):
     def test_fixture_matches_expected_rules_json(self):
         expected = sr.load_expected(ROOT)
         self.assertEqual(sr.differences(evaluate(), expected), [])
-        self.assertEqual(len(expected["rows"]), 89)             # C4b commit 2: 13 tenant settings rows
+        self.assertEqual(len(expected["rows"]), 106)            # C4b: 13 tenant settings rows, then 17 capture rows
         c3 = [r for r in expected["rows"] if r["rule"] in sr.RLS_RULES]
         self.assertEqual(len(c3), 21)              # C3's 20 rows, plus R-078 on Finance - Reports (no models)
 
@@ -126,7 +126,8 @@ class ExpectedTable(unittest.TestCase):
     def test_personal_and_deleted_workspaces_are_left_out_by_default(self):
         names = {f.workspace for f in evaluate().findings}
         self.assertEqual(names, {"Sales Analytics", "Finance", "Marketing Sandbox", "Finance - Reports",
-                                 sr.DATA_SOURCES, sr.TENANT})
+                                 sr.DATA_SOURCES, sr.TENANT, "(connections)", "(gateways)", "(capacities)",
+                                 "(pipelines)", "(apps)"})
 
     def test_tenant_lines(self):
         r = evaluate()
@@ -270,7 +271,7 @@ class NotChecked(unittest.TestCase):
         r = evaluate(enabled={rule: False for rule in sr.RULE_ORDER})
         self.assertTrue(r.findings)
         for f in r.findings:
-            want = ("not_built",) if f.rule_id == sr.VISUALS else ("switched_off",)    # reserved: always not built
+            want = ("not_built",) if f.rule_id in sr.RESERVED else ("switched_off",)   # reserved: always not built
             self.assertEqual((f.status, f.codes), (rules.NOT_CHECKED, want))
         self.assertIn("switched off in the rulebook (service_rules.rls.has_role.enabled is false)",
                       find(r, HAS, "Sales Model").result.not_checked)
@@ -1256,7 +1257,8 @@ class Reports(unittest.TestCase):
         self.assertEqual(sr.rule_line(r, LAB), "service.report.label (R-082): reports: 2 passed, 5 failed")
         self.assertEqual(sr.rule_line(r, SRC), "service.report.source_model (R-082): reports: 5 passed, "
                                                "1 not checked, 1 nothing to check")
-        self.assertEqual(sr.rule_line(r, sr.VISUALS), "service.report.visuals (R-082): tenant: 1 not checked")
+        self.assertEqual(sr.rule_line(r, sr.VISUALS), "service.report.visuals (R-082): not built (reserved: always "
+                                                      "not checked, and not counted in the roll-up)")
 
     def test_visuals_is_always_not_checked(self):
         for enabled in (False, True):                 # load refuses true; the runner never runs it either way
@@ -1472,16 +1474,23 @@ class Command(ScanProject):
         section = status._service_rules(self.project)
         self.assertIsNone(section.problem)
         self.assertEqual(section.overall, rules.FAILED)
-        self.assertEqual(len(section.rule_lines), 17)
+        self.assertEqual(len(section.rule_lines), 25)
         self.assertEqual([(title, len(lines)) for title, lines in section.rule_groups],
                          [("Row-level security", 4), ("Data sources", 2), ("Workspaces", 4), ("Reports", 5),
-                          ("Tenant settings", 2)])
+                          ("Tenant settings", 3), ("Connections and gateways", 2),
+                          ("Capacities, pipelines and apps", 5)])
+        self.assertEqual(section.rollup_line, "Tenant: failed (2 reserved checks not built: not counted)")
+        self.assertEqual(len(section.not_built), 2)
+        self.assertIn("App copies of reports not judged separately (an app's [App] copy of a report in the scan; the "
+                      "original is judged): 1", section.count_lines)
         self.assertEqual(section.endorsed_line, "Endorsed items seen in this scan (promoted or certified models and "
                                                 "reports): 6")
-        self.assertEqual(len(section.failed), 37)             # C4b: 5 baseline changes, 2 rulebook failures
-        self.assertEqual(len(section.not_checked), 9)
-        self.assertEqual(len(section.notes), 7)               # C4b: a new setting, a removed one
-        self.assertEqual(len(section.rows), 89)
+        self.assertEqual(len(section.failed), 46)             # C4b: 5 baseline changes, 2 rulebook failures, then 9
+                                                              # lines on connections, gateways, capacities, pipelines, apps
+        self.assertEqual(len(section.not_checked), 9)         # C4b: a pipeline stage; the reserved visuals line is
+                                                              # listed as not built instead
+        self.assertEqual(len(section.notes), 9)               # C4b: a new setting, a removed one, unassigned stages
+        self.assertEqual(len(section.rows), 106)
         self.assertTrue(all(line.endswith(")") or ":" in line for line in section.failed))
 
     def test_status_screen_section_with_a_broken_rulebook(self):

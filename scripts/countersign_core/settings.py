@@ -796,6 +796,26 @@ def _tenant_expected(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+# ---------------------------------------------------------------- the rest of the capture's rules (C4b, commit 3)
+
+NO_PATTERN_CHOICES = ("fail", "note")
+
+
+def _name_patterns(key: str, value: Any, project: Project | None) -> list[str]:
+    """service_rules.connections.names.patterns: environment -> connection name patterns ({} = nothing to check)."""
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map of environment -> list of name patterns ({{}} = nothing to check), found "
+                f"{_kind(value)}"]
+    problems = []
+    each = _patterns(False, False, "name patterns")
+    for env, patterns in value.items():
+        if not isinstance(env, str) or not env.strip():
+            problems.append(f"{key}: an environment name must be text")
+            continue
+        problems += each(f"{key}.{env}", patterns, project)
+    return problems
+
+
 RECORDED = "recorded only"
 
 # Rules across one block's keys, run after each key's own rule: {block name: check(block name, value, project)}.
@@ -904,6 +924,12 @@ SHAPE: dict = {
                 "personal_storage": Leaf(_one_of(UNKNOWN_SOURCE_CHOICES), "built; a source in personal storage: fail "
                                                                           "or note"),
             },
+            "names": {
+                "enabled": Leaf(_flag, "built; service.connections.names (R-079, names) on the tenant capture"),
+                "patterns": Leaf(_name_patterns, "built; environment -> connection name patterns ({} = nothing to "
+                                                 "check)"),
+                "no_pattern": Leaf(_one_of(NO_PATTERN_CHOICES), "built; a name matching no pattern: fail or note"),
+            },
             "production_only": {
                 "enabled": Leaf(_flag, "built; service.connections.production_only (R-080); off shows not checked"),
                 "endorsements_checked": Leaf(_words_from(ENDORSEMENTS, ENDORSEMENTS_FLOOR, "endorsements", False,
@@ -973,6 +999,38 @@ SHAPE: dict = {
             },
             "expected": Leaf(_tenant_expected, "built; service.tenant.settings (R-083): expected tenant settings by "
                                                "Microsoft's settingName ([] = nothing to check)"),
+        },
+        "capacities": {
+            "state": {"enabled": Leaf(_flag, "built; service.capacity.state (R-083) on the tenant capture")},
+            "admins": {
+                "enabled": Leaf(_flag, "built; service.capacity.admins (R-083) on the tenant capture"),
+                "min_admins": Leaf(_whole_number(1, 20), "built; admins each capacity lists (1 to 20)"),
+            },
+        },
+        "pipelines": {
+            "users": {
+                "enabled": Leaf(_flag, "built; service.pipeline.users (R-083) on the tenant capture"),
+                "users_must_be_groups": Leaf(_flag, "built; an individual or app pipeline user fails (guests always)"),
+            },
+            "stages": {"enabled": Leaf(_flag, "built; service.pipeline.stages (R-083) on the tenant capture")},
+        },
+        "apps": {
+            "users": {
+                "enabled": Leaf(_flag, "built; service.app.users (R-083) on the tenant capture"),
+                "users_must_be_groups": Leaf(_flag, "built; an individual or app user fails (guests always)"),
+            },
+        },
+        "gateways": {
+            "setup": {
+                "enabled": Leaf(_flag, "built; service.gateway.setup (R-083) on the tenant capture"),
+                "allow_personal": Leaf(_flag, "built; whether personal gateways are allowed"),
+                "min_members": Leaf(_whole_number(1, 11), "built; member gateways each on-premises cluster has (1 to "
+                                                          "11)"),
+            },
+        },
+        "security_groups": {
+            "enabled": Leaf(_toggle_off("service.security_groups"), "not built: must stay false (needs Microsoft "
+                                                                    "Graph, which Countersign doesn't use)"),
         },
     },
     "toggles": {

@@ -3289,7 +3289,7 @@ def _():
         for saved in (good, _rules_fixture()):
             found = [f for f in sr.evaluate(saved, "fixture", off, soon).findings if f.rule_id == rule]
             assert found, f"{rule}: nothing was reported when switched off"
-            want = ("not_built",) if rule == sr.VISUALS else ("switched_off",)    # reserved: never runs
+            want = ("not_built",) if rule in sr.RESERVED else ("switched_off",)   # reserved: never runs
             for f in found:
                 assert f.status == NOT_CHECKED and f.codes == want, f"{rule} on {f.subject}: {f.status}"
                 checked += 1
@@ -3572,13 +3572,14 @@ def _():
     checked = 0
     for label, (inp, now, only, code) in cases.items():
         report = sr.evaluate(None, "fixture", book, now, inp)
-        found = [f for f in report.findings if f.rule_id in sr.TENANT_RULES and (only is None or f.rule_id == only)]
+        found = [f for f in report.findings if f.rule_id in sr.TENANT_SETTINGS_RULES
+                 and (only is None or f.rule_id == only)]
         assert found, f"{label}: no tenant settings result"
         for f in found:
             assert f.status == NOT_CHECKED and f.codes == (code,), f"{label}: {f.rule_id} {f.status} {f.codes}"
             checked += 1
     report = sr.evaluate(None, "fixture", book, soon, _rules_tenant(changed(partial)))
-    lacking = [f for f in report.findings if f.rule_id in sr.TENANT_RULES and "part_partial" in f.codes]
+    lacking = [f for f in report.findings if f.rule_id in sr.TENANT_SETTINGS_RULES and "part_partial" in f.codes]
     assert len(lacking) == 2 and all(f.status == NOT_CHECKED for f in lacking), \
         "a partial part: the setting it lacks and the removed count must be not checked"
     missing = replace(book, tenant=replace(book.tenant, expected=(tr.Expectation("NotARealSetting", False),)))
@@ -3663,6 +3664,156 @@ def _():
     assert not leaks, f"a planted value showed: {', '.join(leaks[:5])}"
     return (f"a group, its ID and FreeText, Url and mail group values planted in every setting of a capture and its "
             f"baseline: none showed in {len(shown)} outputs ({len(failed)} settings changed)")
+
+
+@check("service rules", "the capture's connection, gateway, capacity, pipeline and app rules never pass without their "
+                        "part, a fresh capture or a scan of the same tenant; reserved lines never pass and stay out of "
+                        "the roll-up, while every other not checked counts")
+def _():
+    import copy
+    from dataclasses import replace
+    from countersign_core import capture_rules as cr
+    from countersign_core import service_rules as sr
+    from countersign_core import tenant_capture as tc
+    from countersign_core import tenant_rules as tr
+    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    soon = _RULES_T0 + dt.timedelta(hours=1)
+    late = _RULES_T0 + dt.timedelta(hours=book.tenant.max_age_hours + 2)
+    good = _rules_capture()
+    saved = _rules_fixture()
+    cases: dict[str, tuple] = {"adapter none": (tr.TenantInput("none"), soon, saved),
+                               "no capture": (tr.TenantInput("fixture"), soon, saved),
+                               "capture too old": (_rules_tenant(good), late, saved)}
+    for part in tc.PARTS:
+        for state in ("missing", "partial-empty"):
+            broken = copy.deepcopy(good)
+            if state == "missing":
+                broken["parts"][part] = {"state": "missing", "reason": "planted failure"}
+                broken["data"].pop(part, None)
+            else:
+                broken["parts"][part] = {"state": "partial", "pages": 1, "reason": "planted limit"}
+                broken["data"][part] = {} if part == "app_users" else []
+            cases[f"{part} {state}"] = (_rules_tenant(broken), soon, saved)
+    cases["another tenant's scan"] = (_rules_tenant(good), soon, {**saved, "tenant_key": "000000000000"})
+    cases["no scan"] = (_rules_tenant(good), soon, None)
+    wrong, judged = [], 0
+    for label, (inp, now, scan_) in cases.items():
+        report = sr.evaluate(scan_, inp.adapter, book, now, inp)
+        for rule in cr.CAPTURE_RULES:
+            found = report.of(rule)
+            part = cr.PART_OF.get(rule)
+            affected = (label in ("adapter none", "no capture", "capture too old") or rule == cr.SECURITY_GROUPS
+                        or (part and label.startswith(part + " ")) or (rule == cr.APP_USERS and label.startswith("apps "))
+                        or (label in ("another tenant's scan", "no scan") and rule == cr.PIPELINE_STAGES))
+            if not affected:
+                continue
+            if rule == cr.NAMES and not book.capture.name_patterns:
+                continue
+            if not found:
+                wrong.append(f"{label}: {rule} gave no result")
+            for f in found:
+                judged += 1
+                if f.status == PASSED:
+                    wrong.append(f"{label}: {rule} {f.item} passed")
+    assert not wrong, "; ".join(wrong[:5])
+    # reserved: never passed, out of the roll-up; any other not checked counts
+    report = sr.evaluate(saved, "fixture", book, soon, _rules_tenant(good))
+    reserved = [f for f in report.findings if f.rule_id in sr.RESERVED]
+    assert len(reserved) == 2 and all(f.status == NOT_CHECKED and f.codes == ("not_built",) for f in reserved), \
+        "a reserved line isn't always not built"
+    for rule_id in sr.RESERVED:
+        assert "not built" in sr.rule_line(report, rule_id), f"{rule_id}'s line doesn't say not built"
+    passing = copy.copy(report)
+    passing.findings = [f for f in report.findings if f.rule_id in sr.RESERVED or f.status == PASSED]
+    assert passing.overall.status == PASSED, "reserved lines still count in the roll-up"
+    others = [f for f in report.findings if f.status == NOT_CHECKED and f.rule_id not in sr.RESERVED]
+    assert others, "test setup: no other not checked"
+    for f in others:
+        one = copy.copy(passing)
+        one.findings = passing.findings + [f]
+        assert one.overall.status == NOT_CHECKED, f"{f.rule_id}'s not checked was left out of the roll-up"
+    switched = replace(book, enabled={**book.enabled, sr.VISUALS: True, sr.SECURITY_GROUPS: True})
+    report = sr.evaluate(saved, "fixture", switched, soon, _rules_tenant(good))
+    assert all(f.status == NOT_CHECKED for f in report.findings if f.rule_id in sr.RESERVED), \
+        "a reserved rule switched on in code passed"
+    return (f"{len(cases)} ways the capture or scan can't be used: {judged} results, none passed; 2 reserved lines "
+            f"never pass and stay out of the roll-up; each of {len(others)} other not checked results still counts")
+
+
+@check("service rules", "no capture rule finding names a person, a capacity admin, an app publisher, a connection "
+                        "path or a credential")
+def _():
+    import contextlib
+    import copy
+    import io
+    import os
+    from unittest import mock
+    import scan_service
+    from countersign_core import scan_store as store
+    from countersign_core import status
+    from countersign_core import tenant_capture as tc
+    from countersign_core.project import ROOT_VARIABLE
+    at = "@" + "contoso.example"
+    planted = {"admin": "planted.capacity.admin" + at, "publisher": "planted.publisher" + at,
+               "user": "planted.app.user" + at, "user_name": "Planted App Person", "graph": "00000000-0000-4000-8000-0000000b10b1",
+               "pipeline_user": "planted.pipeline.user" + at, "person_path": "planted_person_contoso_example",
+               "credential": "PlantedCredentialType", "server": "planted-path-folder"}
+    project = _scan_project("capture_rules_planted")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
+    record = copy.deepcopy(_rules_capture())
+    data = record["data"]
+    for c in data["capacities"]:
+        c["admins"] = [planted["admin"]]
+    for a in data["apps"]:
+        a["publishedBy"] = planted["publisher"]
+    for users in data["app_users"].values():
+        users.append({"displayName": planted["user_name"], "emailAddress": planted["user"], "identifier": planted["user"],
+                      "graphId": planted["graph"], "principalType": "User", "appUserAccessRight": "Read"})
+    for p_ in data["pipelines"]:
+        p_["users"] = [{"identifier": planted["pipeline_user"], "principalType": "User", "accessRight": "Admin"}]
+    data["connections"].append({"id": "c-planted", "displayName": "PROD - Planted Files", "connectivityType": "PersonalCloud",
+                                "connectionDetails": {"type": "Web", "path": "https://contoso-my.sharepoint.example/"
+                                                      f"personal/{planted['person_path']}/{planted['server']}/x.csv"}})
+    raw_credentials = {"credentialType": planted["credential"]}
+    data["connections"][0]["credentialDetails"] = raw_credentials
+    removed = tc._strip("connections", data["connections"])
+    assert removed == 1 and "credentialDetails" not in data["connections"][0], "credential details weren't removed"
+    record.update(adapter="powerbi_admin_api", stand_in=False, tenant_key="a1b2c3d4e5f6")
+    record.pop("run_id", None)
+    path = tc.save(project, record)
+    run_id = record["run_id"]
+    shown = {"the saved capture (credential only)": path.read_text(encoding="utf-8")}
+    assert planted["credential"] not in shown["the saved capture (credential only)"], "a credential was saved"
+    shown.pop("the saved capture (credential only)")
+    scan_record = copy.deepcopy(_rules_fixture())
+    scan_record.update(adapter="powerbi_admin_api", stand_in=False, tenant_key="a1b2c3d4e5f6")
+    scan_record.pop("run_id", None)
+    store.save(project, scan_record)
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}):
+        for args in (["--rules"], ["--rules", "--where"], ["--rules", "--tenant-run", run_id[-6:]],
+                     ["--rules", "--tenant-run", run_id, "--where"], ["--tenant", "--show", run_id]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = scan_service.main(args)
+            assert code == 0, f"scan_service.py {' '.join(args)} exited {code}: {out.getvalue()[-300:]}"
+            shown[f"scan_service.py {' '.join(args)}"] = out.getvalue()
+        section = status._service_rules(project)
+        assert section.problem is None and section.failed, "test setup: the Status section found nothing"
+        shown["the Status screen's Service rules section"] = json.dumps(section.__dict__, default=str)
+        shown["the Status screen's tenant capture line"] = json.dumps(status._tenant_capture(project).__dict__,
+                                                                      default=str)
+        from countersign_core import service_rules as sr
+        report = sr.run(project, tenant_run=run_id)
+    failed = [f for f in report.findings if f.status == FAILED and f.rule_id in sr.capture_rules.CAPTURE_RULES]
+    assert len(failed) >= 4, "test setup: the planted people weren't judged"
+    shown["the findings"] = "\n".join(line for f in report.findings for line in f.lines() + list(f.notes))
+    shown["the expected-results rows"] = json.dumps(sr.expected_rows(report))
+    leaks = [f"{name} in {where}" for where, text in shown.items() for name, value in planted.items()
+             if value.lower() in text.lower()]
+    assert not leaks, f"a planted value showed: {', '.join(leaks[:5])}"
+    return (f"{len(planted)} planted values (a capacity admin, an app publisher, an app user's name, address and ID, a "
+            f"pipeline user, a OneDrive path, a credential type): none showed in {len(shown)} outputs "
+            f"({len(failed)} findings failed); the credential was never saved")
 
 
 @check("ci", "CI never reaches Power BI or Microsoft sign-in")

@@ -21,9 +21,10 @@ from countersign_core.status import _service_scan
 ALL_ON = {o: True for o in scan.OPTIONS}
 FILTERS_ON = {f: True for f in scan.WORKSPACE_FILTERS}
 # Counted by hand from fixtures/powerbi_service/contoso/scan_result.json, default options (personal and deleted
-# workspaces left out).
+# workspaces left out). Reports include the app copy "[App] Sales Overview" (C4b commit 3): the scan counts what
+# Microsoft returns; only the rules skip it.
 HAND_COUNT = {"workspaces": 4, "semantic_models": 5, "tables": 8, "columns": 28, "measures": 8, "roles": 4,
-              "reports": 7, "dashboards": 1, "dataflows": 1, "data_sources": 5, "people": 6}
+              "reports": 8, "dashboards": 1, "dataflows": 1, "data_sources": 5, "people": 6}
 # The uploaded CSV (Connectors C1c): its OneDrive path names the uploader in these two values.
 ONEDRIVE_PATHS = ["workspaces/datasets/tables/source/expression", "datasourceInstances/connectionDetails/url"]
 BUILT_IN = scan.identity_patterns()

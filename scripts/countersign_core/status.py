@@ -14,10 +14,14 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 off, and each signer with their role (no email addresses)
     service_scan  the Power BI Service scan: adapter, latest saved run, complete or not, counts (from the saved
                 file), and parts missing or partial. Counts only: never a person's name or address
-    service_rules the Service rules (C3, C4a) on the newest saved scan of the configured adapter: one line of counts
-                per rule, grouped (RLS, data sources, workspaces, reports), the tenant result, then failed and not
+    tenant_capture the newest saved tenant capture (C4b) of the configured adapter: when, complete or not, counts,
+                people and groups (counted, never named), parts missing or partial
+    service_rules the Service rules (C3, C4a) on the newest saved scan of the configured adapter and the rules on the
+                newest tenant capture (C4b): one line of counts per rule, grouped (RLS, data sources, workspaces,
+                reports, tenant settings, connections and gateways, capacities, pipelines and apps; reserved lines say
+                "not built"), the tenant result (reserved rules left out, and it says how many), then failed and not
                 checked findings and notes. Worked out on read, never stored; findings name workspaces, models, roles,
-                reports and data sources, never a person
+                reports, data sources, settings, connections, gateways, capacities, pipelines and apps, never a person
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -69,6 +73,7 @@ from . import scan_changed
 from . import scan_store
 from . import service_rules
 from . import service_scan as scan
+from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
 from .governance import evaluate
 from .identity import Identity, IdentityError, acting, allowed_roles, identity_source, leftover_problems, role_allowed
@@ -183,6 +188,32 @@ class ServiceScanSection:
 
 
 @dataclass
+class TenantCaptureSection:
+    adapter: str | None = None
+    problem: str | None = None            # why the adapter or the newest capture can't be read
+    run_id: str | None = None
+    taken: str | None = None
+    complete: bool = False
+    stand_in: bool = False
+    counts_line: str = ""
+    people_line: str = ""
+    parts: list[str] = field(default_factory=list)
+
+    @property
+    def headline(self) -> str:
+        if self.adapter == "none":
+            return "Tenant capture: none (adapters.service_scanner is none): every rule on it shows not checked"
+        if self.run_id is None:
+            live = " --live" if self.adapter == "powerbi_admin_api" else ""
+            return (f"Tenant capture: none saved yet for adapter {self.adapter}. Run python scripts/scan_service.py "
+                    f"--tenant{live}")
+        kind = (", stand-in: the made-up fixture tenant" if self.stand_in
+                else ", real tenant (read only)" if self.adapter == "powerbi_admin_api" else "")
+        state = "complete" if self.complete else "incomplete (rules needing a missing part show not checked)"
+        return f"Tenant capture: {self.run_id}, {self.taken}, {state}{kind}"
+
+
+@dataclass
 class ServiceRulesSection:
     problem: str | None = None            # why the rules couldn't run at all (the rulebook or the scan can't be read)
     header: str = ""
@@ -190,7 +221,10 @@ class ServiceRulesSection:
     rule_groups: list[tuple[str, list[str]]] = field(default_factory=list)   # the same lines, under RLS, data
                                                                              # sources, workspaces and reports
     endorsed_line: str = ""
+    count_lines: list[str] = field(default_factory=list)   # app copies; the capture's scan and its two counts
     overall: str = rules.NOT_CHECKED
+    rollup_line: str = ""                 # "Tenant: failed (2 reserved checks not built: not counted)"
+    not_built: list[str] = field(default_factory=list)     # reserved rules: always not checked, out of the roll-up
     failed: list[str] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -214,6 +248,7 @@ class Status:
     signing_problems: list[str] = field(default_factory=list)   # settings or leftover problems: signing is off
     service_scan: ServiceScanSection = field(default_factory=ServiceScanSection)
     service_rules: ServiceRulesSection = field(default_factory=ServiceRulesSection)
+    tenant_capture: TenantCaptureSection = field(default_factory=TenantCaptureSection)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -318,6 +353,33 @@ def _service_scan(project: Project) -> ServiceScanSection:
     return section
 
 
+def _tenant_capture(project: Project) -> TenantCaptureSection:
+    section = TenantCaptureSection()
+    try:
+        section.adapter = load_setting(project, "adapters.service_scanner")
+    except SettingsError as e:
+        section.problem = e.problems[0] if e.problems else str(e)
+        return section
+    if section.adapter == "none":
+        return section
+    try:
+        saved = tenant_capture.latest_for(project, section.adapter)
+    except scan_store.ScanStoreError as e:
+        section.problem = str(e)
+        return section
+    if saved is None:
+        return section
+    section.run_id = saved.get("run_id")
+    section.taken = friendly_time(saved.get("server_started_at") or saved.get("started_at"))
+    section.complete, section.stand_in = saved.get("complete") is True, bool(saved.get("stand_in"))
+    section.counts_line = tenant_capture.counts_line(saved.get("counts") or {}, saved.get("parts"))
+    people, groups = tenant_capture.people_and_groups(saved.get("data") or {})
+    section.people_line = (f"People found: {people}, groups found: {groups}; classified restricted, never named and "
+                           "never sent to AI")
+    section.parts = tenant_capture.parts_lines(saved.get("parts") or {})
+    return section
+
+
 def _service_rules(project: Project, now: dt.datetime | None = None) -> ServiceRulesSection:
     section = ServiceRulesSection()
     try:
@@ -335,8 +397,17 @@ def _service_rules(project: Project, now: dt.datetime | None = None) -> ServiceR
     if not report.gate:
         section.endorsed_line = ("Endorsed items seen in this scan (promoted or certified models and reports): "
                                  f"{report.endorsed}")
+        section.count_lines.append(service_rules.app_copies_line(report))
+    if report.capture is not None and report.tenant is not None and report.tenant.run_id is not None:
+        section.count_lines += service_rules.capture_rules.count_lines(report.capture)
     section.overall = report.overall.status
+    section.rollup_line = report.rollup_line()
     for f in report.findings:
+        if f.rule_id in service_rules.RESERVED:
+            section.not_built += [f"{f.rule_id}  {line}" for line in f.lines()]
+            section.rows.append({"rule": f.rule_id, "requirement": f.requirement, "subject": f.subject,
+                                 "result": "not built", "reasons": "; ".join(f.result.reasons) if f.result is not None else ""})
+            continue
         for line in f.lines():
             if f.status == rules.FAILED and ": not checked: " not in line:
                 section.failed.append(f"{f.rule_id}  {line}")
@@ -372,7 +443,8 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
         signing_problems.insert(0, str(e))
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
-                  project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project))
+                  project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
+                  _tenant_capture(project))
 
 
 def generated_at() -> str:

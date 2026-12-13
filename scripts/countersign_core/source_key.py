@@ -124,6 +124,33 @@ def source_of(instance: dict, patterns) -> SourceRef:
     return SourceRef(kind, server, database, host, path, key, personal, restricted, shown, tuple(found))
 
 
+URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def source_of_connection(kind: Any, path: Any, patterns) -> SourceRef:
+    """A named connection (Fabric's List Connections: connectionDetails.type and .path, Connectors C4b) read into the
+    same SourceRef as a scan's data source, so the environment map, personal storage and what may be shown work the
+    same way. Microsoft doesn't document the path's form; the forms read here: a URL; a UNC path or a local drive
+    path; "server;database" (SQL and other database types); anything else as a server name. A form that can't be
+    read gives a SourceRef with no address, whose environment then can't be told (not checked, never a guess)."""
+    details: dict[str, str] = {}
+    text = _text(path)
+    if text:
+        if URL.match(text):
+            details["url"] = text
+        elif LOCAL_DRIVE.match(text) or text.startswith(("\\\\", "//")):
+            details["path"] = text
+        elif ";" in text:
+            server, _, database = text.partition(";")
+            if server.strip():
+                details["server"] = server.strip()
+            if database.strip():
+                details["database"] = database.strip()
+        else:
+            details["server"] = text
+    return source_of({"datasourceType": _text(kind), "connectionDetails": details}, patterns)
+
+
 def matches(ref: SourceRef, entry: dict) -> bool:
     """An environment map entry ({type, server, database, host, path}, any of them, * and ? wildcards, ignoring case)
     matches when every field it gives matches. A field the source doesn't have never matches."""

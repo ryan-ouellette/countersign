@@ -142,6 +142,14 @@ service_rules:                             # Service governance rules on the lat
       enabled: true
       unknown: fail                        # a source matching no environment: fail | note
       personal_storage: fail               # a source in personal storage: fail | note
+    names:                                 # service.connections.names (R-079, names): each connection shared with
+                                           # the scanner (tenant capture) is named for the environment it points at
+      enabled: true
+      patterns: {}                         # environment -> name patterns (* and ?, ignoring case); {} = nothing to
+                                           # check. Needs environments above. For example
+                                           #   production: ["PROD - *"]
+                                           #   test: ["TEST - *"]
+      no_pattern: fail                     # a name matching no pattern: fail | note
     production_only:                       # service.connections.production_only (R-080): certified models read only
                                            # production sources (unknown and personal storage are never production)
       enabled: true
@@ -202,6 +210,30 @@ service_rules:                             # Service governance rules on the lat
                                            #     enabled: true
                                            #     delegation: {capacity: false, domain: false, workspace: false}
                                            # python scripts/scan_service.py --tenant --setting-names lists the names
+  capacities:                              # capacities in the tenant capture (R-083)
+    state:                                 # service.capacity.state: each capacity is Active (Suspended, Deleted,
+      enabled: true                        # ProvisionFailed and Invalid fail; other states are not checked)
+    admins:                                # service.capacity.admins: each capacity lists enough admins. The list is
+      enabled: true                        # plain text, so groups can't be told from people: only counted
+      min_admins: 2                        # 1 to 20
+  pipelines:                               # deployment pipelines in the tenant capture (R-083)
+    users:                                 # service.pipeline.users: a pipeline has users (none: orphaned, fails)
+      enabled: true
+      users_must_be_groups: true           # an individual or app user fails; a guest always fails
+    stages:                                # service.pipeline.stages: each assigned stage's workspace is in the scan
+      enabled: true                        # of the same tenant (an unassigned stage is a note)
+  apps:                                    # apps in the tenant capture (R-083)
+    users:                                 # service.app.users: an app's users (read with tenant_capture.app_users)
+      enabled: true
+      users_must_be_groups: true           # an individual or app user fails; a guest always fails
+  gateways:                                # gateways shared with the scanner, in the tenant capture (R-083)
+    setup:                                 # service.gateway.setup
+      enabled: true
+      allow_personal: false                # a personal gateway fails
+      min_members: 2                       # member gateways in an on-premises cluster: 1 to 11
+  security_groups:                         # service.security_groups: reserved (needs Microsoft Graph with admin
+                                           # consent, which Countersign doesn't use); always shows not built
+    enabled: false                         # not built: must stay false
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver

@@ -30,11 +30,14 @@ Usage (from the project root):
                                                      adapter (or name a RUN_ID): counts, then findings, never a person.
                                                      --where adds each finding's path in the saved scan; with
                                                      --expect-fixture a fixture scan is compared with the fixture's
-                                                     expected results (exit 3 on a difference). The tenant settings
-                                                     rules (C4b) judge the newest saved tenant capture of the same
-                                                     adapter. --rules --tenant-run RUN_ID shows only the tenant
-                                                     settings rules, on that capture, as of its own time: no scan is
-                                                     read, so a fixture scan and a real capture are never mixed
+                                                     expected results (exit 3 on a difference). The rules on the
+                                                     tenant capture (C4b: tenant settings, connections, gateways,
+                                                     capacities, pipelines, apps) judge the newest saved capture of the
+                                                     same adapter. --rules --tenant-run RUN_ID shows only those rules,
+                                                     on that capture, as of its own time: no Service rule on a scan is
+                                                     run, and workspaces are looked up only in a saved scan of the same
+                                                     tenant (the one nearest the capture), so a fixture scan and a real
+                                                     capture are never mixed
     python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
                                                      the real adapter, say it runs only by hand and exit 0
 
@@ -308,8 +311,9 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
                         help="run the Service rules on the newest saved scan of the configured adapter (or name a "
                              "RUN_ID): counts, then findings; never a person")
     parser.add_argument("--tenant-run", metavar="RUN_ID",
-                        help="with --rules: only the tenant settings rules, on this saved tenant capture (whole run ID "
-                             "or its last six characters), as of the capture's own time; no scan is read")
+                        help="with --rules: only the rules on this saved tenant capture (whole run ID or its last six "
+                             "characters), as of the capture's own time; no Service rule on a scan is run, and "
+                             "workspaces are looked up only in the same tenant's saved scan nearest the capture")
     parser.add_argument("--where", action="store_true",
                         help="with --rules: add each finding's path in the saved scan, to look it up yourself")
     parser.add_argument("--expect-fixture", action="store_true",
@@ -337,8 +341,8 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
 
     if args.rules is not None:
         if args.tenant_run and (args.rules or args.expect_fixture):
-            print("--tenant-run shows only the tenant settings rules: it can't be used with a scan RUN_ID after --rules "
-                  "or with --expect-fixture.", file=sys.stderr)
+            print("--tenant-run shows only the rules on a tenant capture: it can't be used with a scan RUN_ID after "
+                  "--rules or with --expect-fixture.", file=sys.stderr)
             return 1
         return rules_command(project, args.rules or None, where=args.where, expect=args.expect_fixture,
                              pipeline=args.if_configured, tenant_run=args.tenant_run)

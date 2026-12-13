@@ -605,11 +605,13 @@ class Command(ScanProject):
         code, out, err = self.run_main("--rules", "--tenant-run", off[-6:])
         self.assertEqual(code, 0, err)
         lines = out.splitlines()
-        self.assertTrue(lines[0].startswith("Tenant settings rules only (--tenant-run): no Service scan was read"))
-        self.assertIn("Tenant settings: failed", lines)
+        self.assertTrue(lines[0].startswith("Tenant capture rules only (--tenant-run): the Service rules on a scan "
+                                            "are not run"))
+        self.assertIn("Tenant capture rules: failed (1 reserved check not built: not counted)", lines)
         self.assertNotIn("Service rules on run", out)
         self.assertFalse([l for l in lines if l.startswith("Tenant: ")])
-        for rule in ("service.rls.", "service.connections.", "service.workspace.", "service.report."):
+        for rule in ("service.rls.", "service.connections.environment", "service.connections.production_only",
+                     "service.workspace.", "service.report."):
             with self.subTest(rule=rule):
                 self.assertNotIn(rule, out)
         self.assertIn("service.tenant.baseline (R-070)", out)
@@ -625,7 +627,7 @@ class Command(ScanProject):
             with self.subTest(args=args):
                 code, _, err = self.run_main(*args)
                 self.assertEqual(code, 1)
-                self.assertIn("--tenant-run shows only the tenant settings rules", err)
+                self.assertIn("--tenant-run shows only the rules on a tenant capture", err)
 
     def test_rules_with_an_unknown_capture(self):
         code, _, err = self.run_main("--rules", "--tenant-run", "abcdef")

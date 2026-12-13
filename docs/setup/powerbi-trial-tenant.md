@@ -407,8 +407,10 @@ c) **Material for the baseline.** Capture (run **C1**). Admin portal, Tenant set
    python scripts/scan_service.py --rules --tenant-run C3
    ```
 
-   Each run ID may be its last six characters. Each output starts "Tenant settings rules only (--tenant-run)" and shows
-   only the two tenant settings lines, ending "Tenant settings: ..."; no scan is read. Expect
+   Each run ID may be its last six characters. Each output starts "Tenant capture rules only (--tenant-run)" and shows
+   only the rules on the capture (from commit 3 also connections, gateways, capacities, pipelines and apps, and the
+   reserved security groups line), ending "Tenant capture rules: ... (1 reserved check not built: not counted)"; no
+   rule on a scan is run. Expect
    `service.tenant.baseline (R-070): settings: N-1 passed, 1 failed`
    for C2 (`Printing ("Print dashboards and reports"): changed since the baseline: enabled true -> false`) and
    `settings: N passed` for C3, where N is the number of tenant settings.
@@ -419,6 +421,26 @@ d) **An app and a pipeline.** Publish an app from **Sales Demo** to yourself onl
    `--live` scan. Expect: apps **1**, app users **1** (1 person, restricted); pipelines **1** or 0 if skipped;
    capacities as in a. Report the scan's counts too. Undo: unpublish the app, delete the pipeline, set Finance Sandbox
    back to Pro, run a full scan again; turn the Fabric setting off if you turned it on in a; delete "PROD - Public Data".
+
+   Later (commit 3), replay with no Microsoft call:
+
+   ```powershell
+   python scripts/scan_service.py --rules --tenant-run c72ebb
+   python scripts/scan_service.py --rules --tenant-run a6a1a0
+   ```
+
+   On the d capture (Dec 13: capacity admins list empty, 1 app with 1 individual user, 1 pipeline with 1 individual
+   user), with the committed rulebook expect: `service.capacity.state` 1 passed (an Active capacity),
+   `service.capacity.admins` 1 not checked ("Microsoft listed no admins for this capacity (trial capacities may not
+   report them)"), `service.pipeline.users` 1 failed,
+   `service.pipeline.stages` 1 passed with a note for its unassigned stages (if the saved scan of the same tenant
+   taken with it is within 24 hours; else not checked, with the reason), `service.app.users` 1 failed,
+   `service.gateway.setup` 1 tenant line not checked (no gateway shared with the scanner) and
+   `service.connections.names` 1 not checked ("PROD - Public Data" points at `Web www.fec.gov`, which matches no
+   environment; add `{type: Web, host: www.fec.gov}` to production's `sources` in your local copy to see it pass). The
+   a6a1a0 capture shows the same connection line. The scan taken with d should now show one "[App]" report as an app
+   copy ("App copies of reports not judged separately: 1"), one `service.report.label` failure instead of two, and
+   "1 report" under separation.
 
 **Switch back:** set the adapter back to `fixture` (save without formatting). `git status` should show
 `organization.yml` unchanged.

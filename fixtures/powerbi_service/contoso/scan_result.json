@@ -144,6 +144,10 @@
                     "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "reportUserAccessRight": "Owner"}]},
         {"id": "00000000-0000-4000-8000-000000000302", "name": "Orders Detail", "reportType": "PowerBIReport", "format": "PBIRLegacy",
          "datasetId": "00000000-0000-4000-8000-000000000202", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
+         "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901"},
+        {"id": "00000000-0000-4000-8000-000000000308", "name": "[App] Sales Overview", "reportType": "PowerBIReport", "format": "PBIR",
+         "appId": "00000000-0000-4000-8000-000000001201", "originalReportId": "00000000-0000-4000-8000-000000000301",
+         "datasetId": "00000000-0000-4000-8000-000000000201", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
          "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901"}
       ],
       "dashboards": [

@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import capture_rules
 from . import rules
 from . import scan_changed
 from . import service_scan as scan
@@ -67,16 +68,31 @@ SOURCE_MODEL = "service.report.source_model"
 VISUALS = "service.report.visuals"
 TENANT_BASELINE = tenant_rules.BASELINE
 TENANT_SETTINGS = tenant_rules.SETTINGS
-TENANT_RULES = tenant_rules.TENANT_RULES
+TENANT_SETTINGS_RULES = tenant_rules.TENANT_RULES
+NAMES = capture_rules.NAMES
+GATEWAY_SETUP = capture_rules.GATEWAY_SETUP
+CAPACITY_STATE = capture_rules.CAPACITY_STATE
+CAPACITY_ADMINS = capture_rules.CAPACITY_ADMINS
+PIPELINE_USERS = capture_rules.PIPELINE_USERS
+PIPELINE_STAGES = capture_rules.PIPELINE_STAGES
+APP_USERS = capture_rules.APP_USERS
+SECURITY_GROUPS = capture_rules.SECURITY_GROUPS
+TENANT_RULES = (*TENANT_SETTINGS_RULES, *capture_rules.CAPTURE_RULES)   # judged on the tenant capture, not the scan
+RESERVED = (VISUALS, SECURITY_GROUPS)        # not built: always not checked, shown as such, left out of the roll-up
 RLS_RULES = (HAS_ROLE, MEMBERS, FILTERS, BYPASS)
 CONNECTION_RULES = (ENVIRONMENT, PRODUCTION_ONLY)
 WORKSPACE_RULES = (ADMINS, ROLES, NAMING, SEPARATION)
 REPORT_RULES = (OWNER, REPORT_ENDORSEMENT, LABEL, SOURCE_MODEL, VISUALS)
 RULE_GROUPS = (("Row-level security", RLS_RULES), ("Data sources", CONNECTION_RULES),
-               ("Workspaces", WORKSPACE_RULES), ("Reports", REPORT_RULES), ("Tenant settings", TENANT_RULES))
+               ("Workspaces", WORKSPACE_RULES), ("Reports", REPORT_RULES),
+               ("Tenant settings", (*TENANT_SETTINGS_RULES, SECURITY_GROUPS)),
+               ("Connections and gateways", (NAMES, GATEWAY_SETUP)),
+               ("Capacities, pipelines and apps", (CAPACITY_STATE, CAPACITY_ADMINS, PIPELINE_USERS, PIPELINE_STAGES,
+                                                   APP_USERS)))
 REQUIREMENT = {HAS_ROLE: "R-075", MEMBERS: "R-076", FILTERS: "R-077", BYPASS: "R-078", ENVIRONMENT: "R-079",
                PRODUCTION_ONLY: "R-080", **{r: "R-081" for r in WORKSPACE_RULES}, **{r: "R-082" for r in REPORT_RULES},
-               TENANT_BASELINE: "R-070", TENANT_SETTINGS: "R-083"}
+               TENANT_BASELINE: "R-070", TENANT_SETTINGS: "R-083", NAMES: "R-079",
+               **{r: "R-083" for r in capture_rules.CAPTURE_RULES if r != NAMES}}
 SETTING = {HAS_ROLE: "service_rules.rls.has_role.enabled", MEMBERS: "service_rules.rls.members_are_groups.enabled",
            FILTERS: "service_rules.rls.filters.enabled", BYPASS: "service_rules.rls.bypass.enabled",
            ENVIRONMENT: "service_rules.connections.environment.enabled",
@@ -87,7 +103,13 @@ SETTING = {HAS_ROLE: "service_rules.rls.has_role.enabled", MEMBERS: "service_rul
            LABEL: "service_rules.reports.label.enabled", SOURCE_MODEL: "service_rules.reports.source_model.enabled",
            VISUALS: "service_rules.reports.visuals.enabled",
            TENANT_BASELINE: "service_rules.tenant_settings.baseline.enabled",
-           TENANT_SETTINGS: "service_rules.tenant_settings.expected"}       # no switch: [] is nothing to check
+           TENANT_SETTINGS: "service_rules.tenant_settings.expected",       # no switch: [] is nothing to check
+           NAMES: "service_rules.connections.names.enabled", GATEWAY_SETUP: "service_rules.gateways.setup.enabled",
+           CAPACITY_STATE: "service_rules.capacities.state.enabled",
+           CAPACITY_ADMINS: "service_rules.capacities.admins.enabled",
+           PIPELINE_USERS: "service_rules.pipelines.users.enabled",
+           PIPELINE_STAGES: "service_rules.pipelines.stages.enabled", APP_USERS: "service_rules.apps.users.enabled",
+           SECURITY_GROUPS: "service_rules.security_groups.enabled"}
 EXPECTED_FILE = scan.FIXTURE_DIR / "expected_rules.json"
 
 MAX_NAME = 120
@@ -135,6 +157,8 @@ class Rulebook:
     at_least_model_level: bool = True
     model_endorsement: tuple[str, ...] = ()                               # lowercased
     tenant: tenant_rules.TenantBook = tenant_rules.TenantBook()           # C4b: baseline and expected settings
+    capture: capture_rules.CaptureBook = capture_rules.CaptureBook()      # C4b: connections, capacities, pipelines,
+                                                                          # apps and gateways
 
 
 def load_rulebook(project: Project) -> Rulebook:
@@ -152,7 +176,13 @@ def load_rulebook(project: Project) -> Rulebook:
                  SEPARATION: ws["separation"]["enabled"], OWNER: rp["owner"]["enabled"],
                  REPORT_ENDORSEMENT: rp["endorsement"]["enabled"], LABEL: rp["label"]["enabled"],
                  SOURCE_MODEL: rp["source_model"]["enabled"], VISUALS: rp["visuals"]["enabled"],
-                 TENANT_BASELINE: block["tenant_settings"]["baseline"]["enabled"], TENANT_SETTINGS: True},
+                 TENANT_BASELINE: block["tenant_settings"]["baseline"]["enabled"], TENANT_SETTINGS: True,
+                 NAMES: conn["names"]["enabled"], GATEWAY_SETUP: block["gateways"]["setup"]["enabled"],
+                 CAPACITY_STATE: block["capacities"]["state"]["enabled"],
+                 CAPACITY_ADMINS: block["capacities"]["admins"]["enabled"],
+                 PIPELINE_USERS: block["pipelines"]["users"]["enabled"],
+                 PIPELINE_STAGES: block["pipelines"]["stages"]["enabled"],
+                 APP_USERS: block["apps"]["users"]["enabled"], SECURITY_GROUPS: block["security_groups"]["enabled"]},
         levels_needing_role=tuple(rls["has_role"]["levels_needing_role"]),
         allowed_member_types=tuple(str(t).lower() for t in rls["members_are_groups"]["allowed_member_types"]),
         patterns=scan.identity_patterns_for(project),
@@ -186,6 +216,7 @@ def load_rulebook(project: Project) -> Rulebook:
         at_least_model_level=rp["label"]["at_least_model_level"],
         model_endorsement=tuple(str(e).lower() for e in rp["source_model"]["model_endorsement"]),
         tenant=tenant_rules.book_from(block["tenant_settings"], load_setting(project, "tenant_capture.max_age_hours")),
+        capture=capture_rules.book_from(block),
     )
 
 
@@ -260,25 +291,42 @@ class RulesReport:
     endorsed: int = 0                        # semantic models and reports the scan says are promoted or certified
     environments: list[tuple[str, str, str]] = field(default_factory=list)   # (data source shown, where it points, path)
     tenant: tenant_rules.TenantReport | None = None   # the tenant capture the tenant settings rules judged (C4b)
-    tenant_only: bool = False                # --tenant-run: a named capture's tenant settings rules, no scan read
+    capture: capture_rules.CaptureReport | None = None   # the rest of the capture's rules: the scan used, counts
+    tenant_only: bool = False                # --tenant-run: a named capture's rules only, no Service rule on a scan
+    app_copies: int = 0                      # reports Microsoft marks as an app's copy of a report in the scan
 
     @property
     def overall(self) -> Result:
-        """The scan's rules and the tenant settings rules together: a scan that can't be judged is not checked, and
-        that never hides a tenant settings failure. With tenant_only, the tenant settings rules alone."""
-        tenant = [f.result for f in self.findings if f.rule_id in TENANT_RULES and f.result is not None]
+        """The scan's rules and the capture's rules together: a scan that can't be judged is not checked, and that
+        never hides a capture rule's failure. With tenant_only, the capture's rules alone. Reserved rules (not built)
+        are left out: they can only ever be not checked, and the roll-up line says how many were left out. Every
+        other not checked counts."""
+        tenant = [f.result for f in self.findings if f.rule_id in TENANT_RULES and f.rule_id not in RESERVED
+                  and f.result is not None]
         if self.tenant_only:
-            return rules.combine(tenant or [rules.not_checked("nothing was checked: no tenant settings rule had "
+            return rules.combine(tenant or [rules.not_checked("nothing was checked: no rule on the tenant capture had "
                                                               "anything to look at")])
         if self.gate:
             return rules.combine([rules.not_checked(self.gate)] + tenant)
-        ran = [f.result for f in self.findings if f.rule_id not in TENANT_RULES and f.result is not None]
+        ran = [f.result for f in self.findings if f.rule_id not in TENANT_RULES and f.rule_id not in RESERVED
+               and f.result is not None]
         if not ran:
             ran = [rules.not_checked("nothing was checked: the scan has nothing any rule could look at")]
         return rules.combine(ran + tenant)
 
     def of(self, rule_id: str) -> list[Finding]:
         return [f for f in self.findings if f.rule_id == rule_id]
+
+    @property
+    def reserved_shown(self) -> int:
+        """Reserved rules with a line in this report (left out of the roll-up)."""
+        return sum(1 for r in RESERVED if self.of(r))
+
+    def rollup_line(self) -> str:
+        label = "Tenant capture rules" if self.tenant_only else "Tenant"
+        n = self.reserved_shown
+        left_out = (f" ({n} reserved check{'s' if n != 1 else ''} not built: not counted)" if n else "")
+        return f"{label}: {self.overall.status}{left_out}"
 
 
 RULE_ORDER = (*RLS_RULES, *CONNECTION_RULES, *WORKSPACE_RULES, *REPORT_RULES, *TENANT_RULES)
@@ -1110,6 +1158,21 @@ def report_link(report: dict, workspace: dict, models: dict[str, tuple[dict, dic
     return (MISSING if target in workspace_ids else OUTSIDE), None, None
 
 
+def app_copies(workspace: dict) -> set[int]:
+    """Positions of the reports Microsoft marks as an app's copy of another report in this workspace: an appId or an
+    originalReportId ("the actual report ID when the workspace is published as an app"), with that original among the
+    workspace's reports, so it is judged. A copy whose original isn't there is judged itself, and a name starting
+    "[App]" alone never counts (anyone can name a report that way)."""
+    reports = [r if isinstance(r, dict) else {} for r in workspace.get("reports") or []]
+    ids = {_id(r.get("id")) for r in reports}
+    out = set()
+    for i, r in enumerate(reports):
+        original = _id(r.get("originalReportId"))
+        if (_id(r.get("appId")) or original) and original and original != _id(r.get("id")) and original in ids:
+            out.add(i)
+    return out
+
+
 def _words(endorsements: tuple[str, ...]) -> str:
     return " or ".join(e for e in ("promoted", "certified") if e in endorsements)
 
@@ -1241,11 +1304,24 @@ RULES = {
                        description="R-082: reports read a semantic model in the scan, endorsed where required"),
     VISUALS: Rule(VISUALS, frozenset({Access.SERVICE_ADMIN_SCAN}), _visuals,
                   description="R-082: visual checks (reserved: not built)"),
-    # Judged on the tenant capture, not the scan (tenant_rules.py); they need no scan access.
+    # Judged on the tenant capture, not the scan (tenant_rules.py, capture_rules.py); they need no scan access.
     TENANT_BASELINE: Rule(TENANT_BASELINE, frozenset(), None,
                           description="R-070: tenant settings unchanged since the baseline"),
     TENANT_SETTINGS: Rule(TENANT_SETTINGS, frozenset(), None,
                           description="R-083: tenant settings as the rulebook expects"),
+    NAMES: Rule(NAMES, frozenset(), None, description="R-079 (names): a connection's name says the environment it "
+                                                      "points at"),
+    GATEWAY_SETUP: Rule(GATEWAY_SETUP, frozenset(), None, description="R-083: no personal gateways; clusters have "
+                                                                      "enough members"),
+    CAPACITY_STATE: Rule(CAPACITY_STATE, frozenset(), None, description="R-083: capacities are active"),
+    CAPACITY_ADMINS: Rule(CAPACITY_ADMINS, frozenset(), None, description="R-083: capacities list enough admins"),
+    PIPELINE_USERS: Rule(PIPELINE_USERS, frozenset(), None, description="R-083: deployment pipelines have users, "
+                                                                        "and they are groups"),
+    PIPELINE_STAGES: Rule(PIPELINE_STAGES, frozenset(), None, description="R-083: each pipeline stage's workspace is "
+                                                                          "in the scan"),
+    APP_USERS: Rule(APP_USERS, frozenset(), None, description="R-083: app users are groups"),
+    SECURITY_GROUPS: Rule(SECURITY_GROUPS, frozenset(), None, description="R-083: security groups (reserved: not "
+                                                                          "built)"),
 }
 
 
@@ -1292,7 +1368,8 @@ def evaluate(saved: dict | None, adapter: str | None, book: Rulebook, now: dt.da
     report.gate = gate(saved, adapter)
     if not report.gate:
         _evaluate_scan(report, saved, book, now)
-    _tenant(report, tenant or tenant_rules.TenantInput(adapter), book, now)
+    inp = tenant or tenant_rules.TenantInput(adapter)
+    _tenant(report, inp, book, now, inp.scan if inp.scan is not None else capture_rules.scan_for(saved, inp.capture))
     return report
 
 
@@ -1300,17 +1377,23 @@ def tenant_only(inp: tenant_rules.TenantInput, book: Rulebook, now: dt.datetime 
     """--rules --tenant-run: only the tenant settings rules, on the named capture. No scan is read, so results from
     the fixture scan and a real capture (or two tenants) can never be printed or rolled up together."""
     report = RulesReport(adapter=inp.adapter, tenant_only=True)
-    _tenant(report, inp, book, now or scan.utc_now())
+    view = inp.scan if inp.scan is not None else capture_rules.view_of(None, "no scan was looked up")
+    _tenant(report, inp, book, now or scan.utc_now(), view)
     return report
 
 
-def _tenant(report: RulesReport, inp: tenant_rules.TenantInput, book: Rulebook, now: dt.datetime) -> None:
-    """The tenant settings rules (C4b), as findings under "(tenant)"."""
+def _tenant(report: RulesReport, inp: tenant_rules.TenantInput, book: Rulebook, now: dt.datetime,
+            view: capture_rules.ScanView) -> None:
+    """The rules on the tenant capture (C4b): tenant settings under "(tenant)", the rest under (connections),
+    (gateways), (capacities), (pipelines) and (apps)."""
     found = tenant_rules.evaluate(inp, book.tenant, now, book.enabled, book.patterns, SETTING)
     report.tenant = found
-    for row in found.rows:
-        report.findings.append(Finding(row.rule_id, row.kind, TENANT, None, None, row.result, row.codes, row.notes,
-                                       row.note_codes, row.where, row.item))
+    rest = capture_rules.evaluate(inp, book.capture, book.tenant, now, book.enabled, book.patterns,
+                                  lambda ref: environment_of(ref, book), view, SETTING)
+    report.capture = rest
+    for row in found.rows + rest.rows:
+        report.findings.append(Finding(row.rule_id, row.kind, row.under or TENANT, None, None, row.result, row.codes,
+                                       row.notes, row.note_codes, row.where, row.item))
 
 
 def _evaluate_scan(report: RulesReport, saved: dict, book: Rulebook, now: dt.datetime) -> None:
@@ -1427,6 +1510,9 @@ def _workspace_and_reports(report: RulesReport, ctx: Context, book: Rulebook, w:
     owners = owners_of(w.get("name"), book)
     personal = w.get("type") == scan.PERSONAL_WORKSPACE
     reports = [(ri, r) for ri, r in enumerate(w.get("reports") or []) if isinstance(r, dict)]
+    copies = app_copies(w)
+    report.app_copies += len(copies)
+    reports = [(ri, r) for ri, r in reports if ri not in copies]
     links = [report_link(r, w, models, workspace_ids, ctx) for _ri, r in reports]
     same = sum(1 for (_ri, r), (state, _m, _s) in zip(reports, links) if state in (FOUND, STALE_MODEL)
                and _id(models[_id(r.get("datasetId"))][1].get("id")) == _id(w.get("id")))
@@ -1497,7 +1583,9 @@ def run(project: Project, run_id: str | None = None, now: dt.datetime | None = N
     book = load_rulebook(project)
     adapter = load_setting(project, "adapters.service_scanner")
     if tenant_run:
-        return tenant_only(tenant_rules.load_input(project, adapter, tenant_run), book, now)
+        inp = tenant_rules.load_input(project, adapter, tenant_run)
+        inp.scan = capture_rules.scan_near(project, inp.capture, book.full_scan_every_hours)
+        return tenant_only(inp, book, now)
     if run_id:
         saved = scan_store.load(project, run_id)
         adapter = saved.get("adapter") or adapter
@@ -1510,18 +1598,29 @@ def run(project: Project, run_id: str | None = None, now: dt.datetime | None = N
 
 KIND_WORDS = {"model": ("model", "models"), "role": ("role", "roles"), "workspace": ("workspace", "workspaces"),
               "data source": ("data source", "data sources"), "report": ("report", "reports"),
-              "setting": ("setting", "settings"), "tenant": ("tenant", "tenant")}
-KIND_ORDER_SHOWN = ("role", "model", "workspace", "data source", "report", "setting", "tenant")
+              "setting": ("setting", "settings"), "connection": ("connection", "connections"),
+              "gateway": ("gateway", "gateways"), "capacity": ("capacity", "capacities"),
+              "pipeline": ("pipeline", "pipelines"), "app": ("app", "apps"), "tenant": ("tenant", "tenant")}
+KIND_ORDER_SHOWN = ("role", "model", "workspace", "data source", "report", "setting", "connection", "gateway",
+                    "capacity", "pipeline", "app", "tenant")
 NOTHING_AT_ALL = {ENVIRONMENT: "no data sources", **{r: "no workspaces" for r in WORKSPACE_RULES},
                   **{r: "no reports" for r in REPORT_RULES}, TENANT_BASELINE: "the capture has no tenant settings",
                   TENANT_SETTINGS: "the rulebook names no tenant settings (service_rules.tenant_settings.expected is "
-                                   "empty)"}
+                                   "empty)",
+                  NAMES: "the rulebook has no naming patterns (service_rules.connections.names.patterns is empty)",
+                  CAPACITY_STATE: "no capacities", CAPACITY_ADMINS: "no capacities", PIPELINE_USERS: "no pipelines",
+                  PIPELINE_STAGES: "no pipelines", APP_USERS: "no apps"}
+SHARED_ONLY = {NAMES: "only connections shared with the scanner are seen; how many others exist is unknown",
+               GATEWAY_SETUP: "only gateways shared with the scanner are seen; how many others exist is unknown"}
+NOT_BUILT = "not built (reserved: always not checked, and not counted in the roll-up)"
 
 
 def rule_line(report: RulesReport, rule_id: str) -> str:
     """One line of counts for a rule: by subject kind, passed, failed, not checked and nothing to check."""
     label = f"{rule_id} ({REQUIREMENT[rule_id]})"
-    if report.gate and rule_id not in TENANT_RULES:          # the tenant settings rules judge a capture, not the scan
+    if rule_id in RESERVED:
+        return f"{label}: {NOT_BUILT}"
+    if report.gate and rule_id not in TENANT_RULES:          # the capture's rules judge a capture, not the scan
         return f"{label}: not checked: {report.gate}"
     found = report.of(rule_id)
     if not found:
@@ -1534,11 +1633,13 @@ def rule_line(report: RulesReport, rule_id: str) -> str:
         counted = [f"{n} {status}" for status in (*rules.STATUSES, NOTHING)
                    if (n := sum(1 for f in of_kind if f.status == status))]
         chunks.append(f"{KIND_WORDS[kind][1]}: " + ", ".join(counted))
+    if rule_id in SHARED_ONLY and any(f.kind != "tenant" for f in found):
+        chunks.append(SHARED_ONLY[rule_id])
     return f"{label}: " + "; ".join(chunks)
 
 
-TENANT_ONLY_HEADER = ("Tenant settings rules only (--tenant-run): no Service scan was read, and the Service rules on a "
-                      "scan are not shown or counted here")
+TENANT_ONLY_HEADER = ("Tenant capture rules only (--tenant-run): the Service rules on a scan are not run, shown or "
+                      "counted here")
 
 
 def header(report: RulesReport) -> str:
@@ -1551,6 +1652,11 @@ def header(report: RulesReport) -> str:
     return f"Service rules on run {report.run_id} ({', '.join(bits)}{access})"
 
 
+def app_copies_line(report: RulesReport) -> str:
+    return ("App copies of reports not judged separately (an app's [App] copy of a report in the scan; the original is "
+            f"judged): {report.app_copies}")
+
+
 def report_lines(report: RulesReport, where: bool = False) -> list[str]:
     """What scan_service.py --rules prints. Names of workspaces, models and roles, counts and fixed words only."""
     if report.tenant_only:
@@ -1560,16 +1666,23 @@ def report_lines(report: RulesReport, where: bool = False) -> list[str]:
     if report.tenant is not None:
         lines += tenant_rules.header_lines(report.tenant)
     lines += [rule_line(report, r) for r in (TENANT_RULES if report.tenant_only else RULE_ORDER)]
-    lines.append(f"Tenant settings: {report.overall.status}" if report.tenant_only else f"Tenant: {report.overall.status}")
+    lines.append(report.rollup_line())
     if not report.gate and not report.tenant_only:
         lines.append(f"Models whose RLS flag says roles exist but the scan listed none: {report.roles_unreported}")
         lines.append(f"Endorsed items seen in this scan (promoted or certified models and reports): {report.endorsed}")
+        lines.append(app_copies_line(report))
+    if report.capture is not None and report.tenant is not None and report.tenant.run_id is not None:
+        lines += capture_rules.count_lines(report.capture)
     for title, status in (("Failed", rules.FAILED), ("Not checked (never counts as passed)", rules.NOT_CHECKED)):
-        found = [(f, line) for f in report.findings if f.status == status for line in f.lines()
-                 if (status == rules.FAILED) == (": not checked: " not in line)]
+        found = [(f, line) for f in report.findings if f.status == status and f.rule_id not in RESERVED
+                 for line in f.lines() if (status == rules.FAILED) == (": not checked: " not in line)]
         if found:
             lines += ["", f"{title} ({len(found)}):"]
             lines += [f"  {f.rule_id}  {line}" + (f"  [{f.where}]" if where else "") for f, line in found]
+    reserved = [f for f in report.findings if f.rule_id in RESERVED]
+    if reserved:
+        lines += ["", f"Not built (reserved; not counted in the roll-up) ({len(reserved)}):"]
+        lines += [f"  {f.rule_id}  {line}" + (f"  [{f.where}]" if where else "") for f in reserved for line in f.lines()]
     noted = [(f, n) for f in report.findings for n in f.notes]
     if noted:
         lines += ["", f"Notes ({len(noted)}):"]

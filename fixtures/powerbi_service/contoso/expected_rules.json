@@ -1,5 +1,5 @@
 {
-  "_about": "Made up (Connectors C3, C4a). What the Service rules must find on this fixture tenant, from docs/plans/service_rules_rls.md section 2 and docs/plans/service_rules_second_set.md section 2, and from C4b commit 2 the tenant settings rules on the fixture tenant capture against tenant/baseline.json (docs/plans/service_tenant_calls.md, sections 7 and 8): one row per finding (rule, subject, status, reason codes and note codes, never free text). The test, the pipeline step (scan_service.py --rules --expect-fixture) and a safety check compare against it, so findings on this tenant are expected and only a different result fails. It assumes the default options and workspace filters, the demo's service_rules settings and a full scan under full_scan_every_hours old.",
+  "_about": "Made up (Connectors C3, C4a, C4b). What the Service rules must find on this fixture tenant, from docs/plans/service_rules_rls.md section 2 and docs/plans/service_rules_second_set.md section 2, and from C4b commit 2 the tenant settings rules on the fixture tenant capture against tenant/baseline.json (docs/plans/service_tenant_calls.md, sections 7 and 8), and from commit 3 the rules on the capture's connections, gateways, capacities, pipelines and apps (sections 9 and 10; workspaces looked up in the fixture scan; the app's copy of Sales Overview in the scan is not judged separately): one row per finding (rule, subject, status, reason codes and note codes, never free text). The test, the pipeline step (scan_service.py --rules --expect-fixture) and a safety check compare against it, so findings on this tenant are expected and only a different result fails. It assumes the default options and workspace filters, the demo's service_rules settings and a full scan under full_scan_every_hours old.",
   "rows": [
     {"rule": "service.rls.has_role", "workspace": "Sales Analytics", "model": "Finance Model", "role": null, "item": null, "status": "passed", "codes": [], "notes": []},
     {"rule": "service.rls.members_are_groups", "workspace": "Sales Analytics", "model": "Finance Model", "role": "Region Managers", "item": null, "status": "failed", "codes": ["individual_member"], "notes": []},
@@ -89,6 +89,23 @@
     {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": null, "status": "passed", "codes": [], "notes": ["removed_settings"]},
     {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "PublishToWeb (\"Publish to web\")", "status": "failed", "codes": ["enabled"], "notes": []},
     {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "ExportToExcelSetting (\"Export to Excel\")", "status": "passed", "codes": [], "notes": []},
-    {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "CertifyDatasets (\"Certification\")", "status": "failed", "codes": ["delegation_workspace"], "notes": []}
+    {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "CertifyDatasets (\"Certification\")", "status": "failed", "codes": ["delegation_workspace"], "notes": []},
+    {"rule": "service.connections.names", "workspace": "(connections)", "model": null, "role": null, "item": "PROD - Finance DW", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.connections.names", "workspace": "(connections)", "model": null, "role": null, "item": "PROD - Finance DW Copy", "status": "failed", "codes": ["wrong_environment"], "notes": []},
+    {"rule": "service.connections.names", "workspace": "(connections)", "model": null, "role": null, "item": "Sales warehouse", "status": "failed", "codes": ["no_pattern"], "notes": []},
+    {"rule": "service.connections.names", "workspace": "(connections)", "model": null, "role": null, "item": "Campaign files", "status": "failed", "codes": ["no_pattern", "personal_storage"], "notes": []},
+    {"rule": "service.gateway.setup", "workspace": "(gateways)", "model": null, "role": null, "item": "Contoso Gateway", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.gateway.setup", "workspace": "(gateways)", "model": null, "role": null, "item": "(personal gateway)", "status": "failed", "codes": ["personal_gateway"], "notes": []},
+    {"rule": "service.capacity.state", "workspace": "(capacities)", "model": null, "role": null, "item": "Contoso P1", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.capacity.state", "workspace": "(capacities)", "model": null, "role": null, "item": "Contoso Trial", "status": "failed", "codes": ["state_suspended"], "notes": []},
+    {"rule": "service.capacity.admins", "workspace": "(capacities)", "model": null, "role": null, "item": "Contoso P1", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.capacity.admins", "workspace": "(capacities)", "model": null, "role": null, "item": "Contoso Trial", "status": "failed", "codes": ["few_admins"], "notes": []},
+    {"rule": "service.pipeline.users", "workspace": "(pipelines)", "model": null, "role": null, "item": "Finance Release", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.pipeline.users", "workspace": "(pipelines)", "model": null, "role": null, "item": "Old Pipeline", "status": "failed", "codes": ["orphaned"], "notes": []},
+    {"rule": "service.pipeline.stages", "workspace": "(pipelines)", "model": null, "role": null, "item": "Finance Release", "status": "passed", "codes": [], "notes": ["unassigned_stage"]},
+    {"rule": "service.pipeline.stages", "workspace": "(pipelines)", "model": null, "role": null, "item": "Old Pipeline", "status": "not checked", "codes": ["workspace_not_in_scan"], "notes": ["unassigned_stage"]},
+    {"rule": "service.app.users", "workspace": "(apps)", "model": null, "role": null, "item": "Sales App", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.app.users", "workspace": "(apps)", "model": null, "role": null, "item": "Marketing App", "status": "failed", "codes": ["guest_user", "individual_user"], "notes": []},
+    {"rule": "service.security_groups", "workspace": "(tenant)", "model": null, "role": null, "item": null, "status": "not checked", "codes": ["not_built"], "notes": []}
   ]
 }

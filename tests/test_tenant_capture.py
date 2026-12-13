@@ -480,7 +480,8 @@ class Command(ScanProject):
         code, out, err = self.run_main("--tenant")
         self.assertEqual(code, 0, out + err)
         self.assertIn("Captured: tenant settings 9, connections 4 (shared with the scanner only)", out)
-        self.assertIn("People found: 7 (classified restricted). Groups found: 7.", out)
+        self.assertIn("People found: 7 (classified restricted; one person written as a graph ID, sign-in name or "
+                      "address in several places is counted once). Groups found: 7.", out)
         self.assertIn("credential details removed from 4 connections", out)
         self.assertEqual(len(tc.runs(self.project)), 1)
         code, again, _ = self.run_main("--tenant")

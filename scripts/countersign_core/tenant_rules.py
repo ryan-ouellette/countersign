@@ -277,6 +277,8 @@ class TenantInput:
     baseline: dict | None = None
     baseline_problem: str | None = None       # the baseline file exists but can't be read
     named: bool = False                       # a capture named on the command line: judged as of its own time
+    scan: Any = None                          # commit 3: a capture_rules.ScanView to look workspaces up in (set for
+                                              # --tenant-run); None: the scan being judged, when it is of this tenant
 
 
 def baseline_path(project: Project, adapter: str | None) -> Path:
@@ -406,6 +408,8 @@ class Row:
     notes: tuple[str, ...] = ()
     note_codes: tuple[str, ...] = ()
     where: str = ""
+    under: str | None = None                  # what a finding shows before the item: (connections), (apps), ...;
+                                              # None: (tenant)
 
 
 @dataclass
@@ -430,23 +434,25 @@ def _time(value: Any) -> dt.datetime | None:
         return None
 
 
-def capture_gate(inp: TenantInput, book: TenantBook, now: dt.datetime) -> tuple[str, str] | None:
-    """(why, code) when no tenant settings rule can judge this capture, else None. Never a pass."""
+def capture_gate(inp: TenantInput, book: TenantBook, now: dt.datetime, part_name: str = PART) -> tuple[str, str] | None:
+    """(why, code) when no rule on this part of the capture can judge it, else None. Never a pass."""
     if inp.adapter == "none":
         return "no Service scanner configured (adapters.service_scanner is none)", "no_adapter"
     if inp.capture is None:
         live = " --live" if inp.adapter == REAL else ""
         return f"no tenant capture yet: run python scripts/scan_service.py --tenant{live}", "no_capture"
-    part = (inp.capture.get("parts") or {}).get(PART) or {"state": tenant_capture.MISSING,
-                                                           "reason": "not recorded in the capture"}
+    label = tenant_capture.LABELS.get(part_name, part_name)
+    part = (inp.capture.get("parts") or {}).get(part_name) or {"state": tenant_capture.MISSING,
+                                                                "reason": "not recorded in the capture"}
     if part.get("state") == tenant_capture.MISSING:
         reason = str(part.get("reason") or "no reason recorded")
-        return (f"the tenant capture's tenant settings part is missing: {reason}",
+        return (f"the tenant capture's {label} part is missing: {reason}",
                 "part_not_requested" if reason.startswith("not requested") else "part_missing")
     if part.get("state") not in (tenant_capture.PRESENT, tenant_capture.PARTIAL):
-        return "the tenant capture's tenant settings part is in a state Countersign doesn't read", "part_unreadable"
-    if not isinstance((inp.capture.get("data") or {}).get(PART), list):
-        return "the tenant capture's tenant settings part can't be read", "part_unreadable"
+        return f"the tenant capture's {label} part is in a state Countersign doesn't read", "part_unreadable"
+    shape = dict if part_name == "app_users" else list
+    if not isinstance((inp.capture.get("data") or {}).get(part_name), shape):
+        return f"the tenant capture's {label} part can't be read", "part_unreadable"
     taken = _time(inp.capture.get("server_started_at") or inp.capture.get("started_at"))
     if taken is None:
         return "the tenant capture doesn't say when it was taken: capture again", "capture_time_unknown"

@@ -1,5 +1,5 @@
-"""The Status screen: governance results, the ledger, the dbt build, signers, the Power BI Service scan, the
-Service rules and the AI safety checks.
+"""The Status screen: governance results, the ledger, the dbt build, signers, the Power BI Service scan, the tenant
+capture, the Service rules and the AI safety checks.
 
 Every rubric and safety result is passed, failed or not checked; not checked is shown with its reason and
 never counted as passed.
@@ -109,6 +109,19 @@ def _service_scan(status) -> None:
             st.caption(line)
 
 
+def _tenant_capture(status) -> None:
+    section = status.tenant_capture
+    if section.problem:
+        st.error(f"Tenant capture can't be read: {section.problem}")
+        return
+    (st.write if section.complete or section.run_id is None else st.warning)(section.headline)
+    if section.run_id:
+        st.caption(f"Captured: {section.counts_line}")
+        st.caption(section.people_line)
+        for line in section.parts:
+            st.caption(line)
+
+
 def _service_rules(status) -> None:
     section = status.service_rules
     st.subheader("Service rules")
@@ -122,19 +135,23 @@ def _service_rules(status) -> None:
             st.write(line)
     if section.endorsed_line:
         st.caption(section.endorsed_line)
+    for line in section.count_lines:
+        st.caption(line)
     (st.success if section.overall == "passed" else st.error if section.overall == "failed" else st.warning)(
-        f"Tenant: {section.overall}")
+        section.rollup_line or f"Tenant: {section.overall}")
     for line in section.failed:
         st.error(line)
     for line in section.not_checked:
         st.warning(f"{line} (never counts as passed)")
+    for line in section.not_built:
+        st.caption(f"Not built (reserved; not counted in the roll-up): {line}")
     for line in section.notes:
         st.caption(f"Note: {line}")
     if section.rows:
         with st.expander("Every result"):
             st.dataframe(section.rows, hide_index=True, width="stretch")
-    st.caption("Worked out from the saved scan each time this screen is read. Findings never name a person, are never "
-               "sent to AI and are never written to the ledger.")
+    st.caption("Worked out from the saved scan and tenant capture each time this screen is read. Findings never name a "
+               "person, are never sent to AI and are never written to the ledger.")
 
 
 def _safety(status) -> None:
@@ -173,6 +190,7 @@ def render() -> None:
     _build(status)
     _signers(status)
     _service_scan(status)
+    _tenant_capture(status)
     _service_rules(status)
     _safety(status)
     st.caption(f"Read at {generated_at()}. This screen only displays information; nothing here changes a file.")
