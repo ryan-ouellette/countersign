@@ -3489,13 +3489,33 @@ def _():
             f"unchanged; {len(report.findings)} findings left the audit log unchanged")
 
 
+def _rules_capture(started: "dt.datetime | None" = None) -> dict:
+    """The fixture tenant capture (C4b), taken at _RULES_T0."""
+    from countersign_core import service_scan as scan
+    from countersign_core import tenant_capture as tc
+    started = started or _RULES_T0
+    saved = tc.run_capture(tc.FixtureTenant(PROJECT_ROOT / tc.FIXTURE_TENANT_DIR), {p: True for p in tc.PARTS},
+                           max_pages=50, max_app_user_calls=100, patterns=scan.identity_patterns(), started=started)
+    saved["run_id"], saved["server_started_at"] = "20261214T100000Z-fixture-def456", scan.iso(started)
+    return saved
+
+
+def _rules_tenant(capture: dict | None = None, baseline: "dict | None | str" = "fixture", **more):
+    from countersign_core import tenant_rules as tr
+    base = tr.read_baseline(PROJECT_ROOT / tr.FIXTURE_BASELINE) if baseline == "fixture" else baseline
+    return tr.TenantInput(more.pop("adapter", "fixture"), _rules_capture() if capture is None else capture, base,
+                          **more)
+
+
 @check("service rules", "the fixture tenant gives exactly the results in expected_rules.json")
 def _():
     from countersign_core import service_rules as sr
     book = sr.load_rulebook(_Project(PROJECT_ROOT))
     saved = _rules_fixture()
     assert sr.matches_fixture_defaults(saved), "test setup: the fixture scan doesn't use the default options"
-    report = sr.evaluate(saved, "fixture", book, _RULES_T0 + dt.timedelta(hours=1))
+    capture = _rules_capture()
+    assert sr.capture_matches_fixture_defaults(capture), "test setup: the fixture capture doesn't ask for every part"
+    report = sr.evaluate(saved, "fixture", book, _RULES_T0 + dt.timedelta(hours=1), _rules_tenant(capture))
     expected = sr.load_expected(PROJECT_ROOT)
     problems = sr.differences(report, expected)
     assert not problems, "; ".join(problems[:5])
@@ -3503,6 +3523,146 @@ def _():
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in (PASSED, FAILED, NOT_CHECKED, sr.NOTHING)}
     return (f"{len(rows)} rows match ({counts[PASSED]} passed, {counts[FAILED]} failed, "
             f"{counts[NOT_CHECKED]} not checked, {counts[sr.NOTHING]} nothing to check)")
+
+
+@check("service rules", "the tenant settings rules never pass without a capture, its tenant settings part, a fresh "
+                        "capture, a baseline of the same tenant or a setting the tenant returns")
+def _():
+    import copy
+    from dataclasses import replace
+    from countersign_core import rules as rules_core
+    from countersign_core import service_rules as sr
+    from countersign_core import tenant_rules as tr
+    book = sr.load_rulebook(_Project(PROJECT_ROOT))
+    soon = _RULES_T0 + dt.timedelta(hours=1)
+    good = _rules_capture()
+
+    def changed(change) -> dict:
+        out = copy.deepcopy(good)
+        change(out)
+        return out
+
+    def drop_part(s, reason):
+        s["parts"]["tenant_settings"] = {"state": "missing", "reason": reason}
+        s["data"].pop("tenant_settings")
+
+    def partial(s):
+        s["parts"]["tenant_settings"] = {"state": "partial", "pages": 50, "reason": "stopped after 50 pages"}
+        s["data"]["tenant_settings"] = s["data"]["tenant_settings"][1:]
+
+    late = _RULES_T0 + dt.timedelta(hours=book.tenant.max_age_hours + 2)
+    cases = {   # label -> (input, now, rule, the code every row of that rule must carry or None, any row not passed)
+        "adapter none": (tr.TenantInput("none"), soon, None, "no_adapter"),
+        "no capture": (tr.TenantInput("fixture"), soon, None, "no_capture"),
+        "part missing": (_rules_tenant(changed(lambda s: drop_part(s, "403 on tenantSettings"))), soon, None,
+                         "part_missing"),
+        "part not requested": (_rules_tenant(changed(lambda s: drop_part(s, "not requested (tenant_capture."
+                                                                            "tenant_settings is false)"))), soon, None,
+                               "part_not_requested"),
+        "capture too old": (_rules_tenant(good), late, None, "capture_old"),
+        "capture time unknown": (_rules_tenant(changed(lambda s: s.update(server_started_at=None, started_at="?"))),
+                                 soon, None, "capture_time_unknown"),
+        "no baseline": (_rules_tenant(good, None), soon, sr.TENANT_BASELINE, "no_baseline"),
+        "another tenant's baseline": (_rules_tenant(good, {**tr.read_baseline(PROJECT_ROOT / tr.FIXTURE_BASELINE),
+                                                           "tenant_key": "000000000000"}), soon, sr.TENANT_BASELINE,
+                                      "baseline_other_tenant"),
+        "unreadable baseline": (_rules_tenant(good, None, baseline_problem="not valid JSON"), soon,
+                                sr.TENANT_BASELINE, "baseline_unreadable"),
+    }
+    checked = 0
+    for label, (inp, now, only, code) in cases.items():
+        report = sr.evaluate(None, "fixture", book, now, inp)
+        found = [f for f in report.findings if f.rule_id in sr.TENANT_RULES and (only is None or f.rule_id == only)]
+        assert found, f"{label}: no tenant settings result"
+        for f in found:
+            assert f.status == NOT_CHECKED and f.codes == (code,), f"{label}: {f.rule_id} {f.status} {f.codes}"
+            checked += 1
+    report = sr.evaluate(None, "fixture", book, soon, _rules_tenant(changed(partial)))
+    lacking = [f for f in report.findings if f.rule_id in sr.TENANT_RULES and "part_partial" in f.codes]
+    assert len(lacking) == 2 and all(f.status == NOT_CHECKED for f in lacking), \
+        "a partial part: the setting it lacks and the removed count must be not checked"
+    missing = replace(book, tenant=replace(book.tenant, expected=(tr.Expectation("NotARealSetting", False),)))
+    f = next(f for f in sr.evaluate(None, "fixture", missing, soon, _rules_tenant(good)).findings
+             if f.rule_id == sr.TENANT_SETTINGS)
+    assert f.status == NOT_CHECKED and f.codes == ("setting_not_returned",), "a setting the tenant doesn't return passed"
+    empty = replace(book, tenant=replace(book.tenant, expected=()))
+    report = sr.evaluate(None, "fixture", empty, soon, _rules_tenant(good))
+    assert not report.of(sr.TENANT_SETTINGS) and "nothing to check" in sr.rule_line(report, sr.TENANT_SETTINGS), \
+        "an empty rulebook must show nothing to check"
+    assert report.overall.status != rules_core.PASSED or not report.findings, "test setup"
+    return (f"{len(cases)} ways the capture or baseline can't be used: {checked} results, all not checked; a partial "
+            "part, a setting the tenant doesn't return and an empty rulebook never pass either")
+
+
+@check("service rules", "no tenant settings finding names a security group, a group ID or a restricted setting value")
+def _():
+    import contextlib
+    import copy
+    import io
+    import os
+    from unittest import mock
+    import ai_exposure_report
+    import scan_service
+    from countersign_core import status
+    from countersign_core import tenant_capture as tc
+    from countersign_core import tenant_rules as tr
+    from countersign_core.project import ROOT_VARIABLE
+    group, group_id = "Planted Group Name", "00000000-0000-4000-8000-00000000beef"
+    texts = ("planted free text value", "https://planted.contoso.example/x", "planted-mail-group" + "@contoso.example")
+    project = _scan_project("tenant_rules_planted")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
+
+    def save(record: dict) -> str:
+        record = copy.deepcopy(record)
+        record.update(adapter="powerbi_admin_api", stand_in=False, tenant_key="a1b2c3d4e5f6")
+        record.pop("run_id", None)
+        tc.save(project, record)
+        return record["run_id"]
+
+    def plant(s, extra_group: bool):
+        for setting in s["data"]["tenant_settings"]:
+            groups = setting.setdefault("enabledSecurityGroups", [])
+            if extra_group:
+                groups.append({"graphId": group_id, "name": group})
+            setting.setdefault("excludedSecurityGroups", []).append({"graphId": group_id, "name": group})
+            setting["properties"] = (setting.get("properties") or []) + [
+                {"name": "PlantedText", "type": "FreeText", "value": texts[0] + (" 2" if extra_group else "")},
+                {"name": "PlantedUrl", "type": "Url", "value": texts[1] + ("/2" if extra_group else "")},
+                {"name": "PlantedMail", "type": "MailEnabledSecurityGroup", "value": texts[2]}]
+    then = _rules_capture(_RULES_T0)
+    plant(then, False)
+    now = _rules_capture(_RULES_T0 + dt.timedelta(hours=1))
+    plant(now, True)
+    first = save(then)
+    tr.set_baseline(project, first, "powerbi_admin_api")
+    second = save(now)
+    shown = {}
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}):
+        for args in (["--rules"], ["--rules", "--where"], ["--rules", "--tenant-run", second[-6:]],
+                     ["--tenant", "--set-baseline", first], ["--tenant", "--show", second]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = scan_service.main(args)
+            assert code == 0, f"scan_service.py {' '.join(args)} exited {code}"
+            shown[f"scan_service.py {' '.join(args)}"] = out.getvalue()
+        section = status._service_rules(project)
+        assert section.problem is None and section.failed, "test setup: the Status section found nothing"
+        shown["the Status screen's Service rules section"] = json.dumps(section.__dict__, default=str)
+        shown["the exposure report's Service scan section"] = "\n".join(ai_exposure_report.service_scan_section([]))
+    from countersign_core import service_rules as sr
+    report = sr.run(project, tenant_run=second)
+    failed = [f for f in report.findings if f.rule_id == sr.TENANT_BASELINE and f.status == FAILED]
+    assert failed, "test setup: the planted changes weren't found"
+    shown["the findings"] = "\n".join(line for f in report.findings for line in f.lines() + list(f.notes))
+    shown["the expected-results rows"] = json.dumps(sr.expected_rows(report))
+    for name in ("governance/report.json", "governance/ai_exposure_report.md", "governance/ai_gateway_log.jsonl"):
+        if (PROJECT_ROOT / name).exists():
+            shown[name] = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+    planted = (group, group_id, *texts, "Finance Team", "Certifiers", "Scanner Apps", "data-help")
+    leaks = [f"{p!r} in {where}" for where, text in shown.items() for p in planted if p.lower() in text.lower()]
+    assert not leaks, f"a planted value showed: {', '.join(leaks[:5])}"
+    return (f"a group, its ID and FreeText, Url and mail group values planted in every setting of a capture and its "
+            f"baseline: none showed in {len(shown)} outputs ({len(failed)} settings changed)")
 
 
 @check("ci", "CI never reaches Power BI or Microsoft sign-in")

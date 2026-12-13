@@ -268,8 +268,8 @@ def _capture_app_users(source, requested, data, parts, max_calls: int, say) -> N
 
 def pieces(data: Mapping, unclassified_as: str, patterns: IdentityPatterns) -> list[tuple[str, str, str, tuple]]:
     """(path, text, level, pattern names) for every text value in a capture's data. Restricted by where it sits
-    (security groups in tenant settings, a setting property whose type isn't Boolean or Integer, capacity admins,
-    pipeline users, app publishers, app users except their type and access, anything under a part this version
+    (security groups in tenant settings, a setting property whose type isn't Boolean or Integer, capacity admins and
+    users, pipeline users, app publishers and users, app users except their type and access, anything under a part this version
     doesn't know) or by what it contains (an identity pattern matches anywhere in it: the whole value; the pattern
     names are given only then). Paths are Microsoft's keys; list positions and app IDs never appear."""
     out: list[tuple[str, str, str, tuple]] = []
@@ -310,9 +310,9 @@ def pieces(data: Mapping, unclassified_as: str, patterns: IdentityPatterns) -> l
 def _restricted_key(path: tuple[str, ...], key: str) -> bool:
     part = path[0] if path else ""
     return ((part == "tenant_settings" and key in SETTING_GROUP_KEYS)
-            or (part == "capacities" and len(path) == 1 and key == "admins")
+            or (part == "capacities" and len(path) == 1 and key in ("admins", "users"))
             or (part == "pipelines" and len(path) == 1 and key == "users")
-            or (part == "apps" and len(path) == 1 and key == "publishedBy"))
+            or (part == "apps" and len(path) == 1 and key in ("publishedBy", "users")))
 
 
 def _person_key(user: Mapping) -> str | None:
@@ -405,9 +405,10 @@ def latest_for(project: Project, adapter: str) -> dict | None:
     return scan_store.latest_for(project, adapter, TENANT_DIR)
 
 
-def prune(project: Project, keep: int) -> list[str]:
-    """Keep the newest `keep` captures of each adapter and tenant (and each one's newest complete capture)."""
-    return scan_store.prune(project, keep, TENANT_DIR, per_group=True)
+def prune(project: Project, keep: int, protect: Iterable[str] = ()) -> list[str]:
+    """Keep the newest `keep` captures of each adapter and tenant (and each one's newest complete capture), and every
+    run in `protect` (the captures a tenant settings baseline was set from: tenant_rules.protected_runs)."""
+    return scan_store.prune(project, keep, TENANT_DIR, per_group=True, protect=protect)
 
 
 # ---------------------------------------------------------------- what is printed

@@ -20,6 +20,8 @@ from countersign_core import rules
 from countersign_core import scan_store
 from countersign_core import service_rules as sr
 from countersign_core import service_scan as scan
+from countersign_core import tenant_capture as tc
+from countersign_core import tenant_rules as tr
 from countersign_core.project import ROOT_VARIABLE, Project
 from countersign_core.settings import SettingsError, load_setting, settings_problems
 
@@ -42,6 +44,22 @@ def fixture_scan(**options) -> dict:
 FIXTURE = fixture_scan()
 
 
+def fixture_capture() -> dict:
+    """The fixture tenant capture (C4b), taken at T0."""
+    saved = tc.run_capture(tc.FixtureTenant(ROOT / tc.FIXTURE_TENANT_DIR), {p: True for p in tc.PARTS}, max_pages=50,
+                           max_app_user_calls=100, patterns=scan.identity_patterns(), started=T0)
+    saved["run_id"], saved["server_started_at"] = "20261214T100000Z-fixture-def456", "2026-12-14T10:00:00Z"
+    return saved
+
+
+CAPTURE = fixture_capture()
+BASELINE = tr.read_baseline(ROOT / tr.FIXTURE_BASELINE)
+
+
+def tenant_input(adapter: str = "fixture") -> tr.TenantInput:
+    return tr.TenantInput(adapter, CAPTURE, BASELINE) if adapter != "none" else tr.TenantInput("none")
+
+
 def book(**changes) -> sr.Rulebook:
     from dataclasses import replace
     return replace(BOOK, **changes)
@@ -60,7 +78,12 @@ def find(report: sr.RulesReport, rule: str, model_name: str, role: str | None = 
 
 
 def evaluate(saved: dict | None = None, adapter: str = "fixture", now: dt.datetime = SOON, **changes) -> sr.RulesReport:
-    return sr.evaluate(FIXTURE if saved is None else saved, adapter, book(**changes) if changes else BOOK, now)
+    return sr.evaluate(FIXTURE if saved is None else saved, adapter, book(**changes) if changes else BOOK, now,
+                       tenant_input(adapter))
+
+
+def scan_findings(report: sr.RulesReport) -> list[sr.Finding]:
+    return [f for f in report.findings if f.rule_id not in sr.TENANT_RULES]
 
 
 def edited(change) -> dict:
@@ -75,7 +98,7 @@ class ExpectedTable(unittest.TestCase):
     def test_fixture_matches_expected_rules_json(self):
         expected = sr.load_expected(ROOT)
         self.assertEqual(sr.differences(evaluate(), expected), [])
-        self.assertEqual(len(expected["rows"]), 76)
+        self.assertEqual(len(expected["rows"]), 89)             # C4b commit 2: 13 tenant settings rows
         c3 = [r for r in expected["rows"] if r["rule"] in sr.RLS_RULES]
         self.assertEqual(len(c3), 21)              # C3's 20 rows, plus R-078 on Finance - Reports (no models)
 
@@ -146,9 +169,10 @@ class NotChecked(unittest.TestCase):
 
     def test_adapter_none(self):
         r = evaluate(adapter="none")
-        self.assertEqual(r.findings, [])
+        self.assertEqual(scan_findings(r), [])
         self.assertEqual(r.overall.not_checked,
-                         ("no Power BI Service scan is configured (adapters.service_scanner is none)",))
+                         ("no Power BI Service scan is configured (adapters.service_scanner is none)",
+                          "no Service scanner configured (adapters.service_scanner is none)"))
         self.assertIn("not checked: no Power BI Service scan is configured", sr.rule_line(r, HAS))
 
     def test_no_scan(self):
@@ -160,7 +184,7 @@ class NotChecked(unittest.TestCase):
         def fail_batch(s):
             s["complete"], s["missing_workspaces"] = False, 2
         r = evaluate(edited(fail_batch))
-        self.assertEqual(r.findings, [])
+        self.assertEqual(scan_findings(r), [])
         self.assertIn("is incomplete: some workspaces weren't scanned", r.overall.not_checked[0])
 
     def test_unknown_top_level_part_blocks_the_whole_tenant_even_with_stale_workspaces(self):
@@ -168,7 +192,7 @@ class NotChecked(unittest.TestCase):
             s["complete"] = False
             s["freshness"][workspace(s, "Finance")["id"]].update(stale=True, reason="throttled")
             s["result"]["somethingNew"] = []
-        self.assertEqual(evaluate(edited(change)).findings, [])
+        self.assertEqual(scan_findings(evaluate(edited(change))), [])
 
     def test_artifact_users_off(self):
         r = evaluate(fixture_scan(artifact_users=False))
@@ -1370,6 +1394,7 @@ class Command(ScanProject):
 
     def test_rules_after_a_fixture_scan_match_the_expected_results(self):
         self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.run_main("--tenant")[0], 0)
         code, out, err = self.run_main("--rules", "--expect-fixture")
         self.assertEqual(code, 0, err)
         self.assertIn("service.rls.has_role (R-075): models: 3 passed, 1 failed, 1 not checked", out)
@@ -1378,6 +1403,7 @@ class Command(ScanProject):
 
     def test_a_different_result_exits_3(self):
         self.run_main()
+        self.run_main("--tenant")
         path = self.project.root / sr.EXPECTED_FILE
         data = json.loads(path.read_text(encoding="utf-8"))
         data["rows"][0]["status"] = "failed"
@@ -1442,18 +1468,20 @@ class Command(ScanProject):
     def test_status_screen_section(self):
         from countersign_core import status
         self.run_main()
+        self.run_main("--tenant")
         section = status._service_rules(self.project)
         self.assertIsNone(section.problem)
         self.assertEqual(section.overall, rules.FAILED)
-        self.assertEqual(len(section.rule_lines), 15)
+        self.assertEqual(len(section.rule_lines), 17)
         self.assertEqual([(title, len(lines)) for title, lines in section.rule_groups],
-                         [("Row-level security", 4), ("Data sources", 2), ("Workspaces", 4), ("Reports", 5)])
+                         [("Row-level security", 4), ("Data sources", 2), ("Workspaces", 4), ("Reports", 5),
+                          ("Tenant settings", 2)])
         self.assertEqual(section.endorsed_line, "Endorsed items seen in this scan (promoted or certified models and "
                                                 "reports): 6")
-        self.assertEqual(len(section.failed), 30)
+        self.assertEqual(len(section.failed), 37)             # C4b: 5 baseline changes, 2 rulebook failures
         self.assertEqual(len(section.not_checked), 9)
-        self.assertEqual(len(section.notes), 5)
-        self.assertEqual(len(section.rows), 76)
+        self.assertEqual(len(section.notes), 7)               # C4b: a new setting, a removed one
+        self.assertEqual(len(section.rows), 89)
         self.assertTrue(all(line.endswith(")") or ":" in line for line in section.failed))
 
     def test_status_screen_section_with_a_broken_rulebook(self):

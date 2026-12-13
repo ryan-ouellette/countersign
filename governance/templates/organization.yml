@@ -93,7 +93,7 @@ tenant_capture:                            # the tenant capture (scan_service.py
   max_pages: 50                            # pages read per call before the part is partial: 1 to 500
   max_app_user_calls: 100                  # app user calls per capture: 0 to 1000
   keep_runs: 30                            # captures kept per adapter and tenant: 1 to 1000
-  max_age_hours: 168                       # the rules (next commits) show "not checked" on an older capture: 1 to 720
+  max_age_hours: 168                       # the tenant rules show "not checked" on an older capture: 1 to 720
 
 service_rules:                             # Service governance rules on the latest saved scan. A rule switched off shows
                                            # "not checked", never passed. Results are never sent to AI or written to the
@@ -183,6 +183,25 @@ service_rules:                             # Service governance rules on the lat
     visuals:                               # service.report.visuals: reserved (visual checks will read report
                                            # definition files later); always shows not checked
       enabled: false                       # not built: must stay false
+  tenant_settings:                         # tenant settings rules, judged on the newest saved tenant capture
+    baseline:                              # service.tenant.baseline (R-070): each setting against the baseline you
+                                           # set (python scripts/scan_service.py --tenant --set-baseline); a change
+                                           # fails, and no baseline shows "not checked"
+      enabled: true
+      new_settings: note                   # a setting not in the baseline (Microsoft added it): note | fail
+      removed_settings: note               # a baseline setting no longer returned: note | fail
+    expected: []                           # service.tenant.settings (R-083): your policy, by Microsoft's settingName
+                                           # ([] = nothing to check), for example
+                                           #   - setting: PublishToWeb
+                                           #     enabled: false
+                                           #   - setting: ExportToExcelSetting
+                                           #     enabled: true
+                                           #     scope: specific_groups      # whole_organization | specific_groups | any
+                                           #     excluded_groups: allowed    # allowed | not_allowed
+                                           #   - setting: CertifyDatasets
+                                           #     enabled: true
+                                           #     delegation: {capacity: false, domain: false, workspace: false}
+                                           # python scripts/scan_service.py --tenant --setting-names lists the names
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver

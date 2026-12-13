@@ -143,7 +143,14 @@ class Vocabulary(unittest.TestCase):
         data = json.loads((ROOT / scan_shape.VOCABULARY_FILE).read_text(encoding="utf-8"))
         for word in data["scan_fields"] + data["tenant_fields"] + data["header_names"]:
             self.assertRegex(word, scan_shape.WORD)
-            self.assertNotIn("@", word)
+            # the only "@" allowed is an OData annotation's prefix (@odata.context, C4b): never an address
+            self.assertNotIn("@", word.removeprefix("@odata."))
+
+    def test_an_odata_prefix_is_the_only_at_sign_a_word_may_have(self):
+        self.assertRegex("@odata.context", scan_shape.WORD)
+        for bad in ("@contoso.example", "odata@contoso.example", "@odata.@x", "@@odata.context", "@odata."):
+            with self.subTest(bad=bad):
+                self.assertIsNone(scan_shape.WORD.fullmatch(bad))
 
     def test_a_vocabulary_with_anything_else_is_refused(self):
         import tempfile

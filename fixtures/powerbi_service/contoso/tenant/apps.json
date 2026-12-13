@@ -1,7 +1,8 @@
 {
- "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/apps?$top=: two apps on workspaces the scan has (publishedBy is a person: restricted).",
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/apps?$top=: two apps on workspaces the scan has (publishedBy is a person: restricted). Corrected 2026-12-13 to the owner's real capture (--tenant --compare-fixture, run ...c72ebb): each answer has @odata.context (documented, never saved) and each app a users list, which Microsoft doesn't document; the real tenant's was empty (the capture restricts the whole list; app users come from their own call).",
  "answers": [
   {
+   "@odata.context": "https://api.powerbi.contoso.example/v1.0/myorg/admin/$metadata#apps",
    "value": [
     {
      "id": "00000000-0000-4000-8000-000000001201",
@@ -9,7 +10,8 @@
      "description": "Sales dashboards for the field",
      "publishedBy": "sales.lead@contoso.example",
      "lastUpdate": "2026-11-30T10:00:00Z",
-     "workspaceId": "00000000-0000-4000-8000-000000000101"
+     "workspaceId": "00000000-0000-4000-8000-000000000101",
+     "users": []
     },
     {
      "id": "00000000-0000-4000-8000-000000001202",
@@ -17,7 +19,8 @@
      "description": "Campaign results",
      "publishedBy": "marketing.lead@contoso.example",
      "lastUpdate": "2026-12-02T15:30:00Z",
-     "workspaceId": "00000000-0000-4000-8000-000000000103"
+     "workspaceId": "00000000-0000-4000-8000-000000000103",
+     "users": []
     }
    ]
   }

@@ -54,7 +54,29 @@
    "Power BI REST API, Admin: Pipelines - Get Pipelines As Admin",
    "Power BI REST API, Admin: Apps - Get Apps As Admin",
    "Power BI REST API, Admin: Apps - Get App Users As Admin"
-  ]
+  ],
+  "tenant_documented_elsewhere": {
+   "_about": "Tenant capture (C4b): words added 2026-12-13 after the owner's --tenant --compare-fixture of capture ...c72ebb showed them unlisted or real only.",
+   "@odata.context": "the top-level text key of Get Capacities As Admin, Get Pipelines As Admin, Get Apps As Admin and Get App Users As Admin (each page's response definition lists it). Never saved: a capture keeps only value's items; a live run records its type in responses_seen, never its value"
+  },
+  "tenant_seen_not_documented": {
+   "_about": "Returned by the trial tenant (capture ...c72ebb, 2026-12-13) where Microsoft's pages (read 2026-12-13) don't list them. The Contoso fixture carries them with made-up values.",
+   "capacities/users": "a list; Get Capacities As Admin's Capacity has no users. Empty on the trial tenant, so its items' shape is unknown; restricted as a whole",
+   "apps/users": "a list; Get Apps As Admin's AdminApp has no users. Empty on the trial tenant; restricted as a whole (app users come from their own call)",
+   "app_users/userType": "text; Get App Users As Admin's AppUser has no userType (Power BI documents it on other user types). Restricted with the rest of the user",
+   "connections/connectionRecency/lastBoundDateTime": "documented as a date-time, returned as null on a connection never bound to an item",
+   "tenantSettings: a second top-level list": "the trial tenant's tenantSettings answer has a top-level list besides value, with the same item shape. List Tenant Settings documents only value, continuationToken and continuationUri, so its name isn't added and it stays '(unlisted key)'. The capture reads value only"
+  },
+  "tenant_not_seen_on_trial_tenant": {
+   "_about": "Documented and kept in the Contoso fixture; the trial tenant returned none on 2026-12-13, so their shapes are Microsoft's, not proven on a real tenant.",
+   "paths": [
+    "tenantSettings excludedSecurityGroups",
+    "gateways (all fields: no gateway is shared with the scanner)",
+    "capacities admins' items (the trial capacity's list is empty)",
+    "pipelines description (absent when a pipeline has none)",
+    "connections continuationToken and continuationUri (one page)"
+   ]
+  }
  },
  "scan_fields": [
   "account",
@@ -262,7 +284,9 @@
   "moreDetails",
   "relatedResource",
   "resourceId",
-  "resourceType"
+  "resourceType",
+  "@odata.context",
+  "userType"
  ],
  "header_names": [
   "Access-Control-Expose-Headers",

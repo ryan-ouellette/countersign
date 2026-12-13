@@ -183,7 +183,8 @@ class StatusScreen(TempProject):
         self.assertEqual(len(exposure), 1)
         self.assertNotIn("# AI exposure report", exposure[0])          # the expander already says it
         self.assertIsNone(ISO.search(exposure[0]))
-        self.assertEqual(len(at.dataframe), 4)        # models, metrics, signers, every safety check
+        self.assertEqual(len(at.dataframe), 5)        # models, metrics, signers, every Service rule result (C4b: the
+                                                      # tenant settings rules, not checked with no capture), every check
         self.assertIn("AI providers allowed (governance/organization.yml, adapters.ai_providers): claude, gemini, ollama", text)
         self.assertIn("does not cover agents that connect over MCP", text)
 

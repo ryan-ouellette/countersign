@@ -356,6 +356,17 @@ class Classification(unittest.TestCase):
         self.assertEqual(levels["Anything"], scan.RESTRICTED)
         self.assertEqual(levels["Home files"], "confidential")
 
+    def test_capacity_and_app_user_lists_are_restricted_whole(self):
+        """Seen on the trial tenant (2026-12-13), undocumented and empty there: whatever they hold is restricted."""
+        data = {"capacities": [{"displayName": "Cap", "users": ["someone@contoso.example", {"name": "Planted"}]}],
+                "apps": [{"name": "App", "users": [{"displayName": "Planted Person", "userType": "Member"}]}]}
+        levels = {(p, t): level for p, t, level, _ in tc.pieces(data, "confidential", PATTERNS)}
+        for key in (("capacities/users", "someone@contoso.example"), ("capacities/users/name", "Planted"),
+                    ("apps/users/displayName", "Planted Person"), ("apps/users/userType", "Member")):
+            with self.subTest(key=key):
+                self.assertEqual(levels[key], scan.RESTRICTED)
+        self.assertEqual(levels[("capacities/displayName", "Cap")], "confidential")
+
     def test_counts_are_worked_out_by_code(self):
         self.assertEqual(self.saved["counts"], {
             "tenant_settings": 9, "connections": 4, "gateways": 2, "capacities": 2, "pipelines": 2, "apps": 2,
@@ -363,7 +374,8 @@ class Classification(unittest.TestCase):
 
     def test_never_saved_fields_are_gone(self):
         text = json.dumps(self.saved["data"])
-        for word in ("credentialDetails", "PlantedCredential", "publicKey", "modulus", "continuationToken"):
+        for word in ("credentialDetails", "PlantedCredential", "publicKey", "modulus", "continuationToken",
+                     "@odata.context", "$metadata"):           # only value's items are kept from an answer
             self.assertNotIn(word, text)
         self.assertEqual(self.saved["removed"], {"credentialDetails": 4, "publicKey": 2})
 

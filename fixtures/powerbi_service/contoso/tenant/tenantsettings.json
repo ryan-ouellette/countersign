@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/admin/tenantsettings. Setting names other than CertifyDatasets and AdminApisIncludeDetailedMetadata (Microsoft's sample) are illustrations until the owner's capture confirms Microsoft's names (plan: docs/plans/service_tenant_calls.md, commit 2). Cases: off, whole organization, specific groups, an excluded group, workspace and capacity delegation, every property type including one this version doesn't know.",
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/admin/tenantsettings. PublishToWeb, ExportToExcelSetting, CertifyDatasets and Printing are Microsoft's names, confirmed by the owner's capture of the trial tenant (2026-12-12, --tenant --setting-names, 188 settings); the others are illustrations. Cases: off, whole organization, specific groups, an excluded group, workspace and capacity delegation, every property type including one this version doesn't know.",
  "answers": [
   {
    "value": [
@@ -67,7 +67,7 @@
      "tenantSettingGroup": "ExportAndSharing"
     },
     {
-     "settingName": "PrintDashboardsAndReports",
+     "settingName": "Printing",
      "title": "Print dashboards and reports",
      "enabled": true,
      "canSpecifySecurityGroups": true,

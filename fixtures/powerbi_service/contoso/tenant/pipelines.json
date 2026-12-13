@@ -1,7 +1,8 @@
 {
- "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/pipelines?$expand=users,stages: one pipeline with a group user and an unassigned stage; one orphaned pipeline (no users) on a workspace the scan doesn't have.",
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/pipelines?$expand=users,stages: one pipeline with a group user and an unassigned stage; one orphaned pipeline (no users) on a workspace the scan doesn't have. Corrected 2026-12-13 to the owner's real capture (--tenant --compare-fixture, run ...c72ebb): each answer has @odata.context (documented, never saved); a pipeline with no description has no description key (the orphaned one here).",
  "answers": [
   {
+   "@odata.context": "https://api.powerbi.contoso.example/v1.0/myorg/admin/$metadata#pipelines",
    "value": [
     {
      "id": "00000000-0000-4000-8000-000000001101",
@@ -33,7 +34,6 @@
     {
      "id": "00000000-0000-4000-8000-000000001102",
      "displayName": "Old Pipeline",
-     "description": "",
      "users": [],
      "stages": [
       {

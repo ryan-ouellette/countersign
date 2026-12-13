@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/connections: two pages joined by continuationToken. Every connection carries credentialDetails, which the capture never saves; one points at a OneDrive personal path (restricted).",
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1/connections: two pages joined by continuationToken. Every connection carries credentialDetails, which the capture never saves; one points at a OneDrive personal path (restricted). Corrected 2026-12-13 to the owner's real capture (--tenant --compare-fixture, run ...c72ebb): connectionRecency carries all five of Microsoft's documented times; the scanner's own (my...) are null, and lastBoundDateTime is null on a connection never bound to an item (the copy here).",
  "answers": [
   {
    "value": [
@@ -21,7 +21,10 @@
      },
      "connectionRecency": {
       "createdDateTime": "2026-10-01T09:00:00Z",
-      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+      "lastBoundDateTime": "2026-12-01T09:00:00Z",
+      "lastCredentialUsedDateTime": "2026-12-01T09:05:00Z",
+      "myLastBoundDateTime": null,
+      "myLastCredentialUsedDateTime": null
      },
      "myRole": "User"
     },
@@ -43,7 +46,10 @@
      },
      "connectionRecency": {
       "createdDateTime": "2026-10-01T09:00:00Z",
-      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+      "lastBoundDateTime": null,
+      "lastCredentialUsedDateTime": "2026-12-01T09:05:00Z",
+      "myLastBoundDateTime": null,
+      "myLastCredentialUsedDateTime": null
      },
      "myRole": "User"
     }
@@ -70,7 +76,10 @@
      },
      "connectionRecency": {
       "createdDateTime": "2026-10-01T09:00:00Z",
-      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+      "lastBoundDateTime": "2026-12-01T09:00:00Z",
+      "lastCredentialUsedDateTime": "2026-12-01T09:05:00Z",
+      "myLastBoundDateTime": null,
+      "myLastCredentialUsedDateTime": null
      },
      "myRole": "User",
      "allowConnectionUsageInGateway": false,
@@ -93,7 +102,10 @@
      },
      "connectionRecency": {
       "createdDateTime": "2026-10-01T09:00:00Z",
-      "lastBoundDateTime": "2026-12-01T09:00:00Z"
+      "lastBoundDateTime": "2026-12-01T09:00:00Z",
+      "lastCredentialUsedDateTime": "2026-12-01T09:05:00Z",
+      "myLastBoundDateTime": null,
+      "myLastCredentialUsedDateTime": null
      },
      "myRole": "User",
      "allowConnectionUsageInGateway": false

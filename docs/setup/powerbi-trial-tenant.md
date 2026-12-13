@@ -356,9 +356,9 @@ The tenant capture reads tenant settings, the connections and gateways shared wi
 pipelines, apps and app users, and saves them in `scans/tenant/` (git-ignored). It is read only: every call is a GET,
 and nothing is written to Power BI or Fabric. It never saves credential details or gateway public keys; security group
 names and IDs, capacity admins, pipeline and app users and app publishers are restricted. It prints counts, statuses and
-setting names, never a person, group, path or credential. No rules run on it yet: they come in C4b's later commits and
-judge the captures you save now (`--rules` on a saved capture), so these tests need only commit 1. Write down each run ID
-it prints.
+setting names, never a person, group, path or credential. The tenant settings rules (from C4b's commit 2) judge the
+captures you save now with no Microsoft call (`--rules --tenant-run RUN_ID`), so these tests need only commit 1. Write
+down each run ID it prints.
 
 Set `adapters.service_scanner: powerbi_admin_api` locally first (as in 9), and back to `fixture` afterwards.
 
@@ -399,7 +399,19 @@ e) **The thin report (9f b3).** Create a workspace named **"Finance - Reports"**
 c) **Material for the baseline.** Capture (run **C1**). Admin portal, Tenant settings, Export and sharing: turn **off
    "Print dashboards and reports"**, wait 15 minutes, capture (run **C2**). Turn it back **on**, wait 15 minutes,
    capture (run **C3**). Expect: the same number of tenant settings each time as in a. Later (commit 2), with no
-   Microsoft call: a baseline from C1, then C2 shows **1 changed** and C3 **0 changed**.
+   Microsoft call (the adapter can stay `fixture`: a named capture brings its own adapter and baseline):
+
+   ```powershell
+   python scripts/scan_service.py --tenant --set-baseline C1
+   python scripts/scan_service.py --rules --tenant-run C2
+   python scripts/scan_service.py --rules --tenant-run C3
+   ```
+
+   Each run ID may be its last six characters. Each output starts "Tenant settings rules only (--tenant-run)" and shows
+   only the two tenant settings lines, ending "Tenant settings: ..."; no scan is read. Expect
+   `service.tenant.baseline (R-070): settings: N-1 passed, 1 failed`
+   for C2 (`Printing ("Print dashboards and reports"): changed since the baseline: enabled true -> false`) and
+   `settings: N passed` for C3, where N is the number of tenant settings.
 
 d) **An app and a pipeline.** Publish an app from **Sales Demo** to yourself only. If Finance Sandbox can be switched to
    the Fabric trial (Workspace settings, License info, Trial), do it, create a deployment pipeline "Test Pipeline" and

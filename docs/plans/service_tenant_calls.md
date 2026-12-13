@@ -2,7 +2,8 @@
 
 Status: **approved 2026-12-11**, with all 12 recommendations under "Questions for me" and the CLAUDE.md lines exactly
 as quoted in sections 4 and 15. **Commit 1 is built** (the capture, the client changes, the `tenant/` fixture, setup 9g,
-the Dec 11 to 12 record in `connectors.md`, the CLAUDE.md lines). Commits 2 and 3 are not.
+the Dec 11 to 12 record in `connectors.md`, the CLAUDE.md lines). **Commit 2 is built** (the baseline, R-070, and the
+tenant settings rulebook, R-083: `countersign_core/tenant_rules.py`). Commit 3 is not.
 
 Build notes, commit 1:
 
@@ -13,6 +14,47 @@ Build notes, commit 1:
   `tenant/` (`body_from`) instead of repeating it, and the fake transport serves each page from that file.
 - The capture signs in for Power BI first, so a wrong secret stops everything at once; a refused Fabric sign-in marks
   only the three Fabric parts missing and is not asked again in that run.
+
+Build notes, commit 2:
+
+- The rules live in their own module, `countersign_core/tenant_rules.py`; `service_rules.py` turns its rows into
+  findings under "(tenant)", so `--rules`, the Status screen and `expected_rules.json` carry them with the rest. A scan
+  that can't be judged doesn't stop them, and doesn't hide a tenant settings failure in the roll-up.
+- Setting names from the owner's `--setting-names` (2026-12-12, 188 settings): the demo rulebook uses `PublishToWeb`,
+  `ExportToExcelSetting` and `CertifyDatasets`, and the fixture's print setting is renamed to Microsoft's `Printing`
+  ("Print dashboards and reports").
+- The fixture's shapes, corrected from the owner's `--tenant --compare-fixture` of the test d capture (`...c72ebb`,
+  2026-12-13, `Requirements/c4b-tenant-compare-fixture-c72ebb.txt`), like C2's commit 4, with made-up values:
+  `connectionRecency` carries all five of Microsoft's times (the scanner's own `my...` ones null, `lastBoundDateTime`
+  null on a connection never bound); each Power BI answer (capacities, pipelines, apps, app users) has
+  `@odata.context`, which Microsoft documents and the capture never saves (only `value`'s items are kept); capacities
+  and apps carry a `users` list and app users a `userType`, none of which Microsoft documents (the trial tenant's lists
+  were empty, so the capture restricts each list whole; `userType` is restricted with the rest of the user); a pipeline
+  with no description has no `description` key. `field_names.json` gains `@odata.context` and `userType`, with where
+  each was seen, and `scan_shape.WORD` accepts the `@odata.` prefix only (never an address). The tenantSettings answer's
+  second top-level list (same items as `value`) is not documented by Microsoft, so its name isn't added: it stays
+  `(unlisted key)`, and the capture reads `value` only. Fixture-only paths stay (Microsoft's documented shapes the trial
+  tenant didn't return: excluded groups, gateways, capacity admins' items). Error answers stay Microsoft's documented
+  shapes. The capture fingerprint moves once for the rename and this correction together.
+- The fixture's `tenant/baseline.json` has one of each change kind, so `service.tenant.baseline` shows 5 failed, 4
+  passed (one with a "new since" note) and one tenant row for the removed setting: 13 new rows in
+  `expected_rules.json` (89 in all), not the "about 10" of section 13.
+- A setting in the baseline but no longer returned is counted on one tenant row (passed with a note, or failed with
+  `removed_settings: fail`); with a partial part that row is not checked, since a missing page can't be told from a
+  removed setting.
+- `service.tenant.settings` has no `enabled` switch, as section 8's YAML: `expected: []` is "nothing to check". Only
+  code can switch it off (the safety check that switches every rule off still covers it).
+- "Judged as of its own time" applies to the capture named with `--tenant-run`; `--rules RUN_ID` on a scan works as
+  in C3.
+- `--rules --tenant-run RUN_ID` shows **only** the tenant settings rules, under their own heading and roll-up line
+  ("Tenant settings: ..."), and reads no scan. The owner's first replay printed the fixture scan's Service rules and
+  the real capture's tenant rules under one "Tenant: failed", which reads as one tenant; separate headings would still
+  invite that. `--tenant-run` with a scan RUN_ID or `--expect-fixture` is refused. `--rules` alone is unchanged (the
+  scan and capture of the configured adapter).
+- A capture's run ID may be given as its last six characters (`--tenant --show`, `--set-baseline`, `--setting-names`,
+  `--compare-fixture`, `--rules --tenant-run`); two matches are refused.
+- The Status screen already lists the two new lines (a "Tenant settings" group, from `RULE_GROUPS`); its "Tenant
+  capture" line stays in commit 3.
 
 Parent plan: `docs/plans/connectors.md` (C4b row). Outline approved in principle: section 11 of
 `docs/plans/service_rules_second_set.md`. Builds on C1b (`service_scan_client.md`: the real client, allow-list, sign-in,

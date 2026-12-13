@@ -1,5 +1,5 @@
 {
-  "_about": "Made up (Connectors C3, C4a). What the Service rules must find on this fixture tenant, from docs/plans/service_rules_rls.md section 2 and docs/plans/service_rules_second_set.md section 2: one row per finding (rule, subject, status, reason codes and note codes, never free text). The test, the pipeline step (scan_service.py --rules --expect-fixture) and a safety check compare against it, so findings on this tenant are expected and only a different result fails. It assumes the default options and workspace filters, the demo's service_rules settings and a full scan under full_scan_every_hours old.",
+  "_about": "Made up (Connectors C3, C4a). What the Service rules must find on this fixture tenant, from docs/plans/service_rules_rls.md section 2 and docs/plans/service_rules_second_set.md section 2, and from C4b commit 2 the tenant settings rules on the fixture tenant capture against tenant/baseline.json (docs/plans/service_tenant_calls.md, sections 7 and 8): one row per finding (rule, subject, status, reason codes and note codes, never free text). The test, the pipeline step (scan_service.py --rules --expect-fixture) and a safety check compare against it, so findings on this tenant are expected and only a different result fails. It assumes the default options and workspace filters, the demo's service_rules settings and a full scan under full_scan_every_hours old.",
   "rows": [
     {"rule": "service.rls.has_role", "workspace": "Sales Analytics", "model": "Finance Model", "role": null, "item": null, "status": "passed", "codes": [], "notes": []},
     {"rule": "service.rls.members_are_groups", "workspace": "Sales Analytics", "model": "Finance Model", "role": "Region Managers", "item": null, "status": "failed", "codes": ["individual_member"], "notes": []},
@@ -76,6 +76,19 @@
     {"rule": "service.report.endorsement", "workspace": "Finance - Reports", "model": null, "role": null, "item": "Partner Revenue", "status": "failed", "codes": ["not_endorsed"], "notes": []},
     {"rule": "service.report.label", "workspace": "Finance - Reports", "model": null, "role": null, "item": "Partner Revenue", "status": "failed", "codes": ["model_not_in_scan", "no_label"], "notes": []},
     {"rule": "service.report.source_model", "workspace": "Finance - Reports", "model": null, "role": null, "item": "Partner Revenue", "status": "not checked", "codes": ["model_workspace_not_in_scan"], "notes": []},
-    {"rule": "service.report.visuals", "workspace": "(tenant)", "model": null, "role": null, "item": null, "status": "not checked", "codes": ["not_built"], "notes": []}
+    {"rule": "service.report.visuals", "workspace": "(tenant)", "model": null, "role": null, "item": null, "status": "not checked", "codes": ["not_built"], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "PublishToWeb (\"Publish to web\")", "status": "failed", "codes": ["changed_enabled"], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "ExportToExcelSetting (\"Export to Excel\")", "status": "failed", "codes": ["changed_scope"], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "CertifyDatasets (\"Certification\")", "status": "failed", "codes": ["changed_delegation"], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "ExternalSharingV2 (\"Users can invite guest users to collaborate through item sharing and permissions\")", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "Printing (\"Print dashboards and reports\")", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "AdminApisIncludeDetailedMetadata (\"Enhance admin APIs responses with detailed metadata\")", "status": "failed", "codes": ["changed_groups"], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "ServicePrincipalAccessFabricApis (\"Service principals can call Fabric public APIs\")", "status": "passed", "codes": [], "notes": ["new_setting"]},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "ExportRowLimitSetting (\"Export row limit\")", "status": "failed", "codes": ["changed_property"], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": "HelpLinkSetting (\"Get help link\")", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.tenant.baseline", "workspace": "(tenant)", "model": null, "role": null, "item": null, "status": "passed", "codes": [], "notes": ["removed_settings"]},
+    {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "PublishToWeb (\"Publish to web\")", "status": "failed", "codes": ["enabled"], "notes": []},
+    {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "ExportToExcelSetting (\"Export to Excel\")", "status": "passed", "codes": [], "notes": []},
+    {"rule": "service.tenant.settings", "workspace": "(tenant)", "model": null, "role": null, "item": "CertifyDatasets (\"Certification\")", "status": "failed", "codes": ["delegation_workspace"], "notes": []}
   ]
 }

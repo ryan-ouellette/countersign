@@ -1,7 +1,8 @@
 {
- "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/apps/{appId}/users, by app ID: a group only; an individual, a guest and a group (all restricted but their type and access).",
+ "_about": "Made up (contoso.example). One of Microsoft's answers per entry in 'answers', in the shape Microsoft documents (read 2026-12-11); tenant capture, Connectors C4b. Used by the fixture adapter (countersign_core/tenant_capture.py) and, through tests/fake_powerbi.py, by the real client's tests. Not a recording. GET /v1.0/myorg/admin/apps/{appId}/users, by app ID: a group only; an individual, a guest and a group (all restricted but their type and access). Corrected 2026-12-13 to the owner's real capture (--tenant --compare-fixture, run ...c72ebb): each answer has @odata.context (documented, never saved) and a user carries userType, which Microsoft doesn't document for app users (Member here, Guest for the external one; restricted with the rest of the user but its principal type and access).",
  "by_app": {
   "00000000-0000-4000-8000-000000001201": {
+   "@odata.context": "https://api.powerbi.contoso.example/v1.0/myorg/admin/$metadata#apps(00000000-0000-4000-8000-000000001201)/users",
    "value": [
     {
      "displayName": "Sales Team",
@@ -13,6 +14,7 @@
    ]
   },
   "00000000-0000-4000-8000-000000001202": {
+   "@odata.context": "https://api.powerbi.contoso.example/v1.0/myorg/admin/$metadata#apps(00000000-0000-4000-8000-000000001202)/users",
    "value": [
     {
      "displayName": "Riley Example",
@@ -20,7 +22,8 @@
      "identifier": "riley@contoso.example",
      "graphId": "00000000-0000-4000-8000-000000000401",
      "principalType": "User",
-     "appUserAccessRight": "Read"
+     "appUserAccessRight": "Read",
+     "userType": "Member"
     },
     {
      "displayName": "Partner Guest",
@@ -28,7 +31,8 @@
      "identifier": "partner_fabrikam.example#EXT#@contoso.example",
      "graphId": "00000000-0000-4000-8000-000000000402",
      "principalType": "User",
-     "appUserAccessRight": "Read"
+     "appUserAccessRight": "Read",
+     "userType": "Guest"
     },
     {
      "displayName": "Marketing Team",

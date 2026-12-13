@@ -1,8 +1,8 @@
 # Service rules
 
 This page is for a Power BI admin. It explains what Countersign checks in your Power BI Service: row-level security
-(RLS) on semantic models, where data sources point, how workspaces are set up and how reports are labelled and
-endorsed. It covers what each result means and what the checks can't see.
+(RLS) on semantic models, where data sources point, how workspaces are set up, how reports are labelled and
+endorsed, and from step C4b your tenant settings. It covers what each result means and what the checks can't see.
 
 The rules run on the newest saved scan (`python scripts/scan_service.py --rules`, and the Status screen's
 "Service rules" section). They only read the saved scan: nothing is sent to Microsoft, to AI or to the sign-off
@@ -10,7 +10,10 @@ ledger, and results are worked out each time you look, never stored. A finding n
 reports, tables and data sources (by type, server or host and database only), and counts people and groups. It never
 names a person, an email address, an ID, a group, a path, a URL past its host or a filter's text.
 
-## The fifteen rules
+The tenant settings rules run on the newest saved **tenant capture** instead (`python scripts/scan_service.py --tenant`,
+step C4b), in the same output and the same section.
+
+## The seventeen rules
 
 | Rule | Checks | Looks at |
 |---|---|---|
@@ -33,6 +36,9 @@ names a person, an email address, an ID, a group, a path, a URL past its host or
 | `service.report.label` (R-082) | Reports on confidential models carry a sensitivity label at least as high as the model's | each report |
 | `service.report.source_model` (R-082) | The report reads a semantic model in the scan, endorsed where you require it | each report |
 | `service.report.visuals` (R-082) | Reserved: visual checks aren't built yet | the tenant |
+| **Tenant settings** (on the tenant capture) | | |
+| `service.tenant.baseline` (R-070) | No tenant setting has changed since the baseline you set | each tenant setting |
+| `service.tenant.settings` (R-083) | The tenant settings your rulebook names are set as it expects | each setting the rulebook names |
 
 Each rule can be switched off in `governance/organization.yml` (its `enabled` setting under `service_rules`). A rule
 that is switched off shows **not checked**, never passed. All the examples below are made up.
@@ -240,6 +246,87 @@ Visual checks need the report's definition files (PBIR), not the scan. Until the
 switch must stay `false`. Because of this line, the tenant's result is never "passed" on its own: it is failed or not
 checked.
 
+## Tenant settings
+
+These two rules judge the newest saved tenant capture of the configured adapter: Microsoft's list of tenant settings,
+read with `python scripts/scan_service.py --tenant --live` (`docs/setup/powerbi-trial-tenant.md`, 9g). They make no
+Microsoft call themselves, so a capture saved while a tenant existed can still be judged later:
+`python scripts/scan_service.py --rules --tenant-run RUN_ID` judges that capture as of its own time (the output says
+"judged as of DATE, not today"). A RUN_ID may be given whole or as its last six characters. With `--tenant-run` only
+these two rules are shown, with their own roll-up line ("Tenant settings: ..."): no scan is read, so a scan's results
+and a capture's are never added up as one tenant.
+
+Settings are named by Microsoft's `settingName` and title, for example `PublishToWeb ("Publish to web")`. Security
+groups are only ever counted: a group's name or ID is never shown, and a setting's property value is shown only when
+it is a Boolean or a whole number.
+
+### R-070 baseline: nothing changed since the baseline
+
+You choose a capture whose settings are the way you want them, and make it the baseline:
+
+```powershell
+python scripts/scan_service.py --tenant --set-baseline RUN_ID
+```
+
+It copies that capture's settings into `scans/tenant/baseline.json` (git-ignored, like every capture; the previous
+baseline is kept once as `baseline.previous.json`, and the capture a baseline came from is never pruned). It refuses a
+capture whose tenant settings are missing or partial. Each setting in the newest capture is then compared with the
+baseline:
+
+- **Passed**: unchanged. A new title alone isn't a change (Microsoft rewords titles).
+- **Failed**: changed, with each change listed: on or off, who it applies to (the whole organization or how many
+  security groups; "security groups changed (2 -> 2)" when one group was swapped for another), excluded groups, whether
+  it can be limited to groups, whether capacity, domain or workspace admins may override it, the settings group, and
+  each property ("property MaxRows 100000 -> 150000"; other property types show "changed (value not shown)").
+
+  ```
+  (tenant) / Printing ("Print dashboards and reports"): changed since the baseline: enabled true -> false
+  ```
+- **New since the baseline** (Microsoft adds settings often): passed with a note, or failed with `new_settings: fail`.
+- **In the baseline but not returned any more**: one tenant line counts them, as a note, or failed with
+  `removed_settings: fail`. Setting a fresh baseline clears both.
+
+Not checked: no baseline ("set one with python scripts/scan_service.py --tenant --set-baseline"), a baseline of another
+tenant, a baseline file that can't be read, and every reason in the table below. The fixture tenant's baseline is
+committed in `fixtures/powerbi_service/contoso/tenant/baseline.json`; a real tenant's never is.
+
+### R-083 settings: your tenant settings policy
+
+You list the settings you care about in `service_rules.tenant_settings.expected`, by Microsoft's `settingName`
+(`python scripts/scan_service.py --tenant --setting-names` prints them all):
+
+```yaml
+expected:
+  - setting: PublishToWeb              # "Publish to web": must be off
+    enabled: false
+  - setting: ExportToExcelSetting      # "Export to Excel": on, for security groups only
+    enabled: true
+    scope: specific_groups             # whole_organization | specific_groups | any
+    excluded_groups: allowed           # allowed | not_allowed
+  - setting: CertifyDatasets           # "Certification": nobody may override it
+    enabled: true
+    delegation: {capacity: false, domain: false, workspace: false}
+```
+
+- **Passed**: the setting is as listed.
+- **Failed**: on when it should be off ("enabled for the whole organization (the rulebook expects it off)"), off when it
+  should be on, for the whole organization when it should be limited to groups (or the other way round), excluding
+  groups when that isn't allowed, or overridable by capacity, domain or workspace admins when `delegation` says `false`.
+- **Not checked**: the tenant doesn't return a setting you named (a typo, or Microsoft renamed it), Microsoft didn't say
+  whether admins may override it, and every reason in the table below.
+- **Nothing to check**: `expected: []`, as in the template.
+
+### When the tenant settings rules can't run
+
+| Cause | Shows |
+|---|---|
+| `adapters.service_scanner` is `none` | not checked: no Service scanner configured |
+| No capture saved | not checked: no tenant capture yet, with the command to take one |
+| The capture's tenant settings part is missing or wasn't asked for | not checked, with Microsoft's reason |
+| The part is partial (stopped at `tenant_capture.max_pages`) | the settings it has are judged; the rest, and the count of removed settings, are not checked |
+| The capture is older than `tenant_capture.max_age_hours` (168) | not checked: capture again (a capture named with `--tenant-run` is judged as of its own time) |
+| `service_rules.tenant_settings.baseline.enabled` is false | the baseline rule shows not checked |
+
 ## What the results mean
 
 - **Passed**: the rule ran on everything it needs, and nothing was wrong.
@@ -262,8 +349,10 @@ The tenant's result is failed if anything failed, else not checked if anything w
 - **What a filter returns.** Countersign reads the filter's text; it doesn't run it against data.
 - **Roles Microsoft left out.** Shown as not checked (R-075 above).
 - **A report's visuals.** Not in the scan (R-082 visuals above).
-- **Named connections, gateways, tenant settings, capacities, pipelines and apps.** These need other Microsoft calls,
-  planned for step C4b.
+- **Named connections, gateways, capacities, pipelines and apps.** The tenant capture reads them (step C4b); their
+  rules come in its next commit.
+- **Who is in a tenant setting's security groups.** Only the number of groups is compared, never their members (that
+  needs Microsoft Graph, which Countersign doesn't use).
 
 ## Settings
 
@@ -279,6 +368,9 @@ values that would weaken a rule:
 - `min_admins` is 1 to 20; naming `patterns` is never empty and never a pattern of only `*` and `?`; `accepted` always
   includes Certified; `levels_needing_label` always includes confidential and restricted; `visuals.enabled` must stay
   `false`.
+- `tenant_settings.expected` names each setting once (Microsoft's `settingName`, a plain word), at most 500; each entry
+  has `enabled`; `scope` and `excluded_groups` only go with `enabled: true`; `delegation` keys are `capacity`, `domain`
+  and `workspace`. `new_settings` and `removed_settings` are `note` or `fail`.
 
 A new organization starts from `governance/templates/organization.yml`, which has no owning teams and no environment
-map, so the rules that need them show not checked until you add them.
+map, so the rules that need them show not checked until you add them, and no expected tenant settings.

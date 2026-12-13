@@ -30,7 +30,11 @@ Usage (from the project root):
                                                      adapter (or name a RUN_ID): counts, then findings, never a person.
                                                      --where adds each finding's path in the saved scan; with
                                                      --expect-fixture a fixture scan is compared with the fixture's
-                                                     expected results (exit 3 on a difference)
+                                                     expected results (exit 3 on a difference). The tenant settings
+                                                     rules (C4b) judge the newest saved tenant capture of the same
+                                                     adapter. --rules --tenant-run RUN_ID shows only the tenant
+                                                     settings rules, on that capture, as of its own time: no scan is
+                                                     read, so a fixture scan and a real capture are never mixed
     python scripts/scan_service.py --if-configured   for the pipeline: with adapter none, say so and exit 0; with
                                                      the real adapter, say it runs only by hand and exit 0
 
@@ -47,6 +51,11 @@ The tenant capture (Connectors C4b), on its own, never inside a scan; saved in s
     python scripts/scan_service.py --tenant --setting-names [RUN_ID]
                                                              Microsoft's setting catalogue in a capture: names, titles,
                                                              groups, property names and types; never state or a value
+    python scripts/scan_service.py --tenant --set-baseline [RUN_ID]
+                                                             make a real capture's tenant settings the baseline (R-070):
+                                                             scans/tenant/baseline.json, git-ignored; the newest real
+                                                             capture with its tenant settings present by default
+A capture's RUN_ID may be given whole or as its last six characters (for example a6a1a0).
     python scripts/scan_service.py --tenant --if-configured  for the pipeline: never reaches a real tenant
 
 Exit code 1 when the settings are invalid, no scan is configured (without --if-configured), the scan stopped, or
@@ -235,18 +244,19 @@ def changed_dry_run_plan(project: Project, adapter: str, options: dict, filters:
 
 
 def rules_command(project: Project, run_id: str | None, *, where: bool, expect: bool, pipeline: bool,
-                  now: dt.datetime | None = None) -> int:
-    """--rules (Connectors C3): the Service rules on a saved scan. Reads only, saves nothing, sends nothing to AI, writes
-    nothing to the ledger. Exit 0 when the rules ran (findings aren't errors), 1 when the rulebook or the scan can't be
-    read, 3 when --expect-fixture finds a difference from the fixture's expected results."""
+                  now: dt.datetime | None = None, tenant_run: str | None = None) -> int:
+    """--rules (Connectors C3, C4b): the Service rules on a saved scan and the tenant settings rules on a saved tenant
+    capture. Reads only, saves nothing, sends nothing to AI, writes nothing to the ledger. Exit 0 when the rules ran
+    (findings aren't errors), 1 when the rulebook, the scan or the capture can't be read, 3 when --expect-fixture finds
+    a difference from the fixture's expected results."""
     from countersign_core import service_rules
     try:
         adapter = load_setting(project, "adapters.service_scanner")
         if pipeline and adapter == REAL and not run_id:
             print("Service rules on a real tenant run only by hand: python scripts/scan_service.py --rules. "
-                  "The pipeline never reads a real scan.")
+                  "The pipeline never reads a real scan or capture.")
             return 0
-        report = service_rules.run(project, run_id, now=now)
+        report = service_rules.run(project, run_id, now=now, tenant_run=tenant_run)
     except SettingsError as e:
         print(f"Service rules not run: the rulebook can't be read.\n{e}", file=sys.stderr)
         return 1
@@ -258,9 +268,11 @@ def rules_command(project: Project, run_id: str | None, *, where: bool, expect: 
     if not expect:
         return 0
     saved = scan_store.load(project, report.run_id) if report.run_id else None
-    if not service_rules.matches_fixture_defaults(saved):
+    capture = (tenant_capture.load(project, report.tenant.run_id)
+               if report.tenant is not None and report.tenant.run_id else None)
+    if not service_rules.matches_fixture_defaults(saved) or not service_rules.capture_matches_fixture_defaults(capture):
         print("Expected results not compared: they are for a fixture scan with every option on and the default "
-              "workspace filters.")
+              "workspace filters, and a fixture tenant capture with every part asked for.")
         return 0
     found = service_rules.differences(report, service_rules.load_expected(project.root))
     if found:
@@ -295,6 +307,9 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     parser.add_argument("--rules", nargs="?", const="", metavar="RUN_ID",
                         help="run the Service rules on the newest saved scan of the configured adapter (or name a "
                              "RUN_ID): counts, then findings; never a person")
+    parser.add_argument("--tenant-run", metavar="RUN_ID",
+                        help="with --rules: only the tenant settings rules, on this saved tenant capture (whole run ID "
+                             "or its last six characters), as of the capture's own time; no scan is read")
     parser.add_argument("--where", action="store_true",
                         help="with --rules: add each finding's path in the saved scan, to look it up yourself")
     parser.add_argument("--expect-fixture", action="store_true",
@@ -305,6 +320,9 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     parser.add_argument("--tenant", action="store_true",
                         help="the tenant capture (C4b) instead of a scan: tenant settings, connections, gateways, "
                              "capacities, pipelines, apps; saved in scans/tenant/")
+    parser.add_argument("--set-baseline", nargs="?", const="", metavar="RUN_ID",
+                        help="with --tenant: make a real capture's tenant settings the baseline for "
+                             "service.tenant.baseline (R-070); saved in scans/tenant/baseline.json (git-ignored)")
     parser.add_argument("--setting-names", nargs="?", const="", metavar="RUN_ID",
                         help="with --tenant: Microsoft's setting catalogue in a capture (names, titles, groups, property "
                              "names and types); never state, scope, groups or values")
@@ -313,15 +331,19 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
 
     if args.tenant:
         return tenant_command(project, args, transport=transport, env=env, clock=clock)
-    if args.setting_names is not None:
-        print("--setting-names goes with --tenant.", file=sys.stderr)
+    if args.setting_names is not None or args.set_baseline is not None:
+        print("--setting-names and --set-baseline go with --tenant.", file=sys.stderr)
         return 1
 
     if args.rules is not None:
+        if args.tenant_run and (args.rules or args.expect_fixture):
+            print("--tenant-run shows only the tenant settings rules: it can't be used with a scan RUN_ID after --rules "
+                  "or with --expect-fixture.", file=sys.stderr)
+            return 1
         return rules_command(project, args.rules or None, where=args.where, expect=args.expect_fixture,
-                             pipeline=args.if_configured)
-    if args.where or args.expect_fixture:
-        print("--where and --expect-fixture go with --rules.", file=sys.stderr)
+                             pipeline=args.if_configured, tenant_run=args.tenant_run)
+    if args.where or args.expect_fixture or args.tenant_run:
+        print("--where, --expect-fixture and --tenant-run go with --rules.", file=sys.stderr)
         return 1
 
     if args.identities is not None:
@@ -501,7 +523,7 @@ def _scan_and_save(project, scanner, args, options, filters, every, kwargs, bloc
 
 # ---------------------------------------------------------------- the tenant capture (Connectors C4b)
 
-TENANT_ONLY_WITH_SCAN = ("changed", "identities", "rules", "where", "expect_fixture") + tuple(TURN_OFF)
+TENANT_ONLY_WITH_SCAN = ("changed", "identities", "rules", "where", "expect_fixture", "tenant_run") + tuple(TURN_OFF)
 
 
 def _newest_real_capture(project: Project) -> str | None:
@@ -551,22 +573,28 @@ def tenant_command(project: Project, args, *, transport=None, env: Mapping[str, 
     if used:
         print(f"{', '.join(used)} can't be used with --tenant.", file=sys.stderr)
         return 1
+    from countersign_core import tenant_rules
     try:
+        if args.set_baseline is not None:
+            return set_baseline_command(project, args.set_baseline or None)
         if args.setting_names is not None:
             run_id = args.setting_names or _newest_real_capture(project)
             if run_id is None:
                 print("No saved real-tenant capture yet: run python scripts/scan_service.py --tenant --live first.")
                 return 1
+            run_id = tenant_rules.resolve_capture(project, run_id)
             for line in tenant_capture.setting_names_lines(tenant_capture.load(project, run_id)):
                 print(line)
             return 0
         if args.compare_fixture is not None:
-            lines, code = tenant_compare_report(project, args.compare_fixture or None)
+            run_id = tenant_rules.resolve_capture(project, args.compare_fixture) if args.compare_fixture else None
+            lines, code = tenant_compare_report(project, run_id)
             for line in lines:
                 print(line)
             return code
         if args.show:
-            for line in tenant_capture.summary_lines(tenant_capture.load(project, args.show)):
+            run_id = tenant_rules.resolve_capture(project, args.show)
+            for line in tenant_capture.summary_lines(tenant_capture.load(project, run_id)):
                 print(line)
             return 0
         if args.list:
@@ -654,6 +682,29 @@ def tenant_command(project: Project, args, *, transport=None, env: Mapping[str, 
         return 1
 
 
+def set_baseline_command(project: Project, run_id: str | None) -> int:
+    """--tenant --set-baseline (C4b, R-070): copy one real capture's tenant settings into the git-ignored
+    scans/tenant/baseline.json. Reads a saved capture only: no Microsoft call, nothing to AI, no ledger entry."""
+    from countersign_core import tenant_rules
+    try:
+        adapter = load_setting(project, "adapters.service_scanner")
+    except SettingsError as e:
+        print(f"No baseline was set: the settings can't be read.\n{e}", file=sys.stderr)
+        return 1
+    try:
+        record, path = tenant_rules.set_baseline(project, run_id, adapter)
+    except (tenant_rules.BaselineError, scan_store.ScanStoreError) as e:
+        print(f"No baseline was set: {e}", file=sys.stderr)
+        return 1
+    print(f"Tenant settings baseline set from capture {record['run_id']} (taken {record['captured_at']}): "
+          f"{len(record['settings'])} settings.")
+    print(f"Saved {project.rel(path)} (git-ignored); a previous baseline, if any, is kept as "
+          f"{tenant_rules.PREVIOUS_FILE}. The capture it came from is never pruned. Nothing was sent to AI. Nothing "
+          "was written to the ledger.")
+    print("Judge a capture against it: python scripts/scan_service.py --rules --tenant-run RUN_ID")
+    return 0
+
+
 def _capture_and_save(project, source, requested, limits, block, unclassified_as, patterns, scrub, secrets_of) -> int:
     try:
         record = tenant_capture.run_capture(source, requested, patterns=patterns, unclassified_as=unclassified_as,
@@ -670,7 +721,8 @@ def _capture_and_save(project, source, requested, limits, block, unclassified_as
     saved = tenant_capture.load(project, record["run_id"])      # every count printed comes from the saved file
     for line in tenant_capture.summary_lines(saved):
         print(scrub(line, secrets))
-    removed = tenant_capture.prune(project, int(block["keep_runs"]))
+    from countersign_core import tenant_rules
+    removed = tenant_capture.prune(project, int(block["keep_runs"]), protect=tenant_rules.protected_runs(project))
     print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI."
           + (f" Removed {len(removed)} older capture{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
              if removed else ""))

@@ -1,0 +1,166 @@
+{
+ "_about": "Made up (contoso.example). The fixture tenant's tenant settings baseline (Connectors C4b, commit 2, R-070), in the format scan_service.py --tenant --set-baseline writes to the git-ignored scans/tenant/baseline.json for a real tenant. The fixture adapter reads this file, never scans/. Against tenantsettings.json it has one case of each change: PublishToWeb was off (enabled), ExportToExcelSetting had 1 group (scope), CertifyDatasets had no workspace delegation (delegation), AdminApisIncludeDetailedMetadata had another group (groups swapped, same count), ExportRowLimitSetting had MaxRows 100000 (an Integer property); Printing's title was worded differently (ignored); ServicePrincipalAccessFabricApis wasn't there yet (new since the baseline); RetiredPreviewSetting is no longer returned (removed since).",
+ "baseline_format": 1,
+ "tenant_key": "58646273e96c",
+ "adapter": "fixture",
+ "run_id": "20261201T090000Z-fixture-b0b0b0",
+ "captured_at": "2026-12-01T09:00:00Z",
+ "set_at": "2026-12-01T09:05:00Z",
+ "settings": [
+  {
+   "settingName": "PublishToWeb",
+   "title": "Publish to web",
+   "enabled": false,
+   "canSpecifySecurityGroups": true,
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing"
+  },
+  {
+   "settingName": "ExportToExcelSetting",
+   "title": "Export to Excel",
+   "enabled": true,
+   "canSpecifySecurityGroups": true,
+   "enabledSecurityGroups": [
+    {
+     "graphId": "00000000-0000-4000-8000-000000000301",
+     "name": "Finance Team"
+    }
+   ],
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing"
+  },
+  {
+   "settingName": "CertifyDatasets",
+   "title": "Certification",
+   "enabled": true,
+   "canSpecifySecurityGroups": true,
+   "enabledSecurityGroups": [
+    {
+     "graphId": "00000000-0000-4000-8000-000000000303",
+     "name": "Certifiers"
+    }
+   ],
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing",
+   "properties": [
+    {
+     "name": "CertificationDocumentationUrl",
+     "type": "Url",
+     "value": "https://wiki.contoso.example/certification"
+    }
+   ]
+  },
+  {
+   "settingName": "ExternalSharingV2",
+   "title": "Users can invite guest users to collaborate through item sharing and permissions",
+   "enabled": false,
+   "canSpecifySecurityGroups": true,
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing"
+  },
+  {
+   "settingName": "Printing",
+   "title": "Print dashboards and reports in the service",
+   "enabled": true,
+   "canSpecifySecurityGroups": true,
+   "excludedSecurityGroups": [
+    {
+     "graphId": "00000000-0000-4000-8000-000000000304",
+     "name": "Contractors"
+    }
+   ],
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing"
+  },
+  {
+   "settingName": "AdminApisIncludeDetailedMetadata",
+   "title": "Enhance admin APIs responses with detailed metadata",
+   "enabled": true,
+   "canSpecifySecurityGroups": true,
+   "enabledSecurityGroups": [
+    {
+     "graphId": "00000000-0000-4000-8000-000000000306",
+     "name": "Old Scanner Apps"
+    }
+   ],
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "AdminApiSettings"
+  },
+  {
+   "settingName": "RetiredPreviewSetting",
+   "title": "A preview setting Microsoft later retired (made up)",
+   "enabled": true,
+   "canSpecifySecurityGroups": false,
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing"
+  },
+  {
+   "settingName": "ExportRowLimitSetting",
+   "title": "Export row limit",
+   "enabled": true,
+   "canSpecifySecurityGroups": false,
+   "delegateToCapacity": true,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "ExportAndSharing",
+   "properties": [
+    {
+     "name": "MaxRows",
+     "type": "Integer",
+     "value": "100000"
+    },
+    {
+     "name": "AllowUnlimited",
+     "type": "Boolean",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "settingName": "HelpLinkSetting",
+   "title": "Get help link",
+   "enabled": true,
+   "canSpecifySecurityGroups": false,
+   "delegateToCapacity": false,
+   "delegateToDomain": false,
+   "delegateToWorkspace": false,
+   "tenantSettingGroup": "HelpAndSupportSettings",
+   "properties": [
+    {
+     "name": "SupportText",
+     "type": "FreeText",
+     "value": "Ask the data team: data-help@contoso.example"
+    },
+    {
+     "name": "HelpGroup",
+     "type": "MailEnabledSecurityGroup",
+     "value": "data-help@contoso.example"
+    },
+    {
+     "name": "HelpUrl",
+     "type": "Url",
+     "value": "https://help.contoso.example/powerbi"
+    },
+    {
+     "name": "BannerColor",
+     "type": "Color",
+     "value": "#004578"
+    }
+   ]
+  }
+ ]
+}

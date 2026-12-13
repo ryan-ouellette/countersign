@@ -735,6 +735,67 @@ def _patterns(may_be_empty: bool, wildcards_alone: bool, what: str) -> Check:
     return check
 
 
+# ---------------------------------------------------------------- tenant settings rules (Connectors C4b, commit 2)
+
+TENANT_SETTING_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]{0,127}")     # tenant_capture.SETTING_WORD
+TENANT_SCOPES = ("whole_organization", "specific_groups", "any")          # tenant_rules.SCOPES
+TENANT_EXCLUDED = ("allowed", "not_allowed")
+TENANT_DELEGATION = ("capacity", "domain", "workspace")
+TENANT_CHANGE_CHOICES = ("note", "fail")
+MAX_TENANT_EXPECTED = 500
+
+
+def _tenant_expected(key: str, value: Any, _: Project | None) -> list[str]:
+    """service_rules.tenant_settings.expected: what the organization expects of named tenant settings (R-083)."""
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of {{setting: ..., enabled: ...}} ([] = nothing to check), found {_kind(value)}"]
+    if len(value) > MAX_TENANT_EXPECTED:
+        return [f"{key}: lists {len(value)} settings; at most {MAX_TENANT_EXPECTED}"]
+    problems, seen = [], set()
+    allowed = ("setting", "enabled", "scope", "excluded_groups", "delegation")
+    for i, entry in enumerate(value):
+        where = f"{key}[{i}]"
+        if not isinstance(entry, dict):
+            problems.append(f"{where}: must be a map with setting and enabled, found {_kind(entry)}")
+            continue
+        extra = sorted(str(k) for k in entry if k not in allowed)
+        if extra:
+            problems.append(f"{where}: unknown key {', '.join(extra)}; choose from {', '.join(allowed)}")
+        for needed in ("setting", "enabled"):
+            if needed not in entry:
+                problems.append(f"{where}.{needed}: missing")
+        name = entry.get("setting")
+        if "setting" in entry:
+            if not isinstance(name, str) or not TENANT_SETTING_NAME.fullmatch(name):
+                problems.append(f"{where}.setting: must be Microsoft's settingName, a plain word, found {_kind(name)}")
+            elif name.lower() in seen:
+                problems.append(f"{where}.setting: {name} is listed twice")
+            else:
+                seen.add(name.lower())
+        enabled = entry.get("enabled")
+        if "enabled" in entry and not isinstance(enabled, bool):
+            problems.append(f"{where}.enabled: must be true or false, found {_kind(enabled)}")
+        for field, choices in (("scope", TENANT_SCOPES), ("excluded_groups", TENANT_EXCLUDED)):
+            if field not in entry:
+                continue
+            if enabled is False:
+                problems.append(f"{where}.{field}: only goes with enabled: true (a setting expected off has no scope)")
+            elif entry[field] not in choices:
+                shown = _shown_value(entry[field]) if isinstance(entry[field], str) else _kind(entry[field])
+                problems.append(f"{where}.{field}: must be one of {', '.join(choices)}, found {shown}")
+        if "delegation" in entry:
+            d = entry["delegation"]
+            if not isinstance(d, dict) or not d:
+                problems.append(f"{where}.delegation: must be a map of {', '.join(TENANT_DELEGATION)} to true or false")
+                continue
+            for k, v in d.items():
+                if k not in TENANT_DELEGATION:
+                    problems.append(f"{where}.delegation: unknown key {k}; choose from {', '.join(TENANT_DELEGATION)}")
+                elif not isinstance(v, bool):
+                    problems.append(f"{where}.delegation.{k}: must be true or false, found {_kind(v)}")
+    return problems
+
+
 RECORDED = "recorded only"
 
 # Rules across one block's keys, run after each key's own rule: {block name: check(block name, value, project)}.
@@ -801,7 +862,7 @@ SHAPE: dict = {
         "max_pages": Leaf(_whole_number(1, 500), "built; pages read per tenant call before the part is partial"),
         "max_app_user_calls": Leaf(_whole_number(0, 1000), "built; app user calls per capture"),
         "keep_runs": Leaf(_keep_runs, "built; captures kept in scans/tenant/ per adapter and tenant"),
-        "max_age_hours": Leaf(_whole_number(1, 720), "built; recorded for the C4b rules: older captures are not checked"),
+        "max_age_hours": Leaf(_whole_number(1, 720), "built; the tenant rules show not checked on an older capture"),
     },
     "service_rules": {
         "sensitivity_labels": Leaf(_label_map, "built; Power BI label ID -> level, for the Service rules (C3)"),
@@ -901,6 +962,17 @@ SHAPE: dict = {
             "visuals": {
                 "enabled": Leaf(_toggle_off("service.report.visuals"), "not built: must stay false"),
             },
+        },
+        "tenant_settings": {
+            "baseline": {
+                "enabled": Leaf(_flag, "built; service.tenant.baseline (R-070); off shows not checked"),
+                "new_settings": Leaf(_one_of(TENANT_CHANGE_CHOICES), "built; a setting not in the baseline: note or "
+                                                                     "fail"),
+                "removed_settings": Leaf(_one_of(TENANT_CHANGE_CHOICES), "built; a baseline setting no longer "
+                                                                         "returned: note or fail"),
+            },
+            "expected": Leaf(_tenant_expected, "built; service.tenant.settings (R-083): expected tenant settings by "
+                                               "Microsoft's settingName ([] = nothing to check)"),
         },
     },
     "toggles": {
