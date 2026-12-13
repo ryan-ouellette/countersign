@@ -287,6 +287,28 @@ class NotChecked(unittest.TestCase):
         self.assertNotIn("zz-planted", " ".join(sr.report_lines(r, where=True)))
 
 
+class PrintedReasons(unittest.TestCase):
+    """A failed result can also carry reasons something wasn't checked (rules.combine): --rules prints those in the
+    "Not checked" list, as the Status screen does, and never drops them."""
+
+    def test_a_failed_result_keeps_its_not_checked_reasons(self):
+        mixed = rules.combine([rules.failed("1 individual user (app users must be groups)"),
+                               rules.not_checked("its workspace is stale in the scan")])
+        self.assertEqual(mixed.status, rules.FAILED)
+        report = sr.RulesReport(adapter="fixture", findings=[
+            sr.Finding(sr.APP_USERS, "app", "(apps)", None, None, mixed, item="Sales App"),
+            sr.Finding(sr.CAPACITY_ADMINS, "capacity", "(capacities)", None, None,
+                       rules.not_checked("Microsoft listed no admins"), item="Trial")])
+        lines = sr.report_lines(report)
+        failed = lines[lines.index("Failed (1):") + 1]
+        self.assertEqual(failed, "  service.app.users  (apps) / Sales App: 1 individual user (app users must be groups)")
+        start = lines.index("Not checked (never counts as passed) (2):")
+        self.assertEqual(lines[start + 1:start + 3],
+                         ["  service.app.users  (apps) / Sales App: not checked: its workspace is stale in the scan",
+                          "  service.capacity.admins  (capacities) / Trial: not checked: Microsoft listed no admins"])
+        self.assertEqual(lines[start - 1], "")
+
+
 class Roles(unittest.TestCase):
     """The roles list: listed, missing, empty, or untrustworthy (plan section 1d)."""
 

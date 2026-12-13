@@ -1673,9 +1673,12 @@ def report_lines(report: RulesReport, where: bool = False) -> list[str]:
         lines.append(app_copies_line(report))
     if report.capture is not None and report.tenant is not None and report.tenant.run_id is not None:
         lines += capture_rules.count_lines(report.capture)
-    for title, status in (("Failed", rules.FAILED), ("Not checked (never counts as passed)", rules.NOT_CHECKED)):
-        found = [(f, line) for f in report.findings if f.status == status and f.rule_id not in RESERVED
-                 for line in f.lines() if (status == rules.FAILED) == (": not checked: " not in line)]
+    # A failed result can also say what it couldn't check (rules.combine): those reasons go in the Not checked list,
+    # as on the Status screen, so none is dropped.
+    for title, wanted in (("Failed", False), ("Not checked (never counts as passed)", True)):
+        found = [(f, line) for f in report.findings
+                 if f.status in (rules.FAILED, rules.NOT_CHECKED) and f.rule_id not in RESERVED
+                 for line in f.lines() if (": not checked: " in line) == wanted]
         if found:
             lines += ["", f"{title} ({len(found)}):"]
             lines += [f"  {f.rule_id}  {line}" + (f"  [{f.where}]" if where else "") for f, line in found]
