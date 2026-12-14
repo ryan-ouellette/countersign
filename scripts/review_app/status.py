@@ -154,6 +154,30 @@ def _service_rules(status) -> None:
                "person, are never sent to AI and are never written to the ledger.")
 
 
+def _model_checks(status) -> None:
+    section = status.model_checks
+    st.subheader("Power BI model checks")
+    if section.problem:
+        st.warning(f"Not checked: {section.problem}")
+        return
+    st.caption(f"Adapter {section.adapter}: Power BI model files read from disk (PBIP/TMDL), read only.")
+    for line in section.models:
+        st.write(line)
+    for line in section.rule_lines:
+        st.write(line)
+    (st.success if section.overall == "passed" else st.error if section.overall == "failed" else st.warning)(
+        section.rollup_line)
+    for line in section.failed:
+        st.error(line)
+    for line in section.not_checked:
+        st.warning(f"{line} (never counts as passed)")
+    if section.rows:
+        with st.expander("Every result"):
+            st.dataframe(section.rows, hide_index=True, width="stretch")
+    st.caption("Worked out from the model files each time this screen is read. Findings name tables, columns and "
+               "measures, never a description, expression or path, and are never sent to AI or written to the ledger.")
+
+
 def _safety(status) -> None:
     section = status.safety
     st.subheader("AI safety")
@@ -192,5 +216,6 @@ def render() -> None:
     _service_scan(status)
     _tenant_capture(status)
     _service_rules(status)
+    _model_checks(status)
     _safety(status)
     st.caption(f"Read at {generated_at()}. This screen only displays information; nothing here changes a file.")

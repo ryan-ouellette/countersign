@@ -16,7 +16,7 @@ MAX = 2048 * 1024
 PATTERNS = identity_patterns()
 # The fixture's content fingerprint: what the reader keeps from the made-up model. A deliberate change to the fixture
 # (or to what the reader keeps) updates this pin in the same commit.
-FIXTURE_FINGERPRINT = "a250d73a0a9cefc5"
+FIXTURE_FINGERPRINT = "c23e557a321986a9"
 PLANTED = ("jordan", "C:\\Users", "personal/")
 
 
@@ -40,7 +40,7 @@ class TheFixture(unittest.TestCase):
     def test_counts(self):
         c = pm.counts(self.model)
         self.assertEqual((c["files_read"], c["tables"], c["columns"], c["columns_visible"], c["columns_hidden"]),
-                         (20, 9, 22, 17, 5))
+                         (20, 9, 23, 18, 5))
         self.assertEqual(c["tables_by_kind"], {"Power Query": 6, "calculated": 1, "entered data": 1,
                                                "calculation group": 1, "no partition": 0})
         self.assertEqual((c["columns_described"], c["measures"], c["measures_described"], c["measures_in_folders"]),
@@ -96,7 +96,7 @@ class TheFixture(unittest.TestCase):
         self.assertIsNone(undescribed.place.description_lines)
         self.assertTrue(all(x.fingerprint.startswith("sha256:")
                             for x in [*self.model.tables, *self.model.columns, *self.model.measures]))
-        self.assertEqual(len({x.key for x in [*self.model.tables, *self.model.columns, *self.model.measures]}), 36)
+        self.assertEqual(len({x.key for x in [*self.model.tables, *self.model.columns, *self.model.measures]}), 37)
 
     def test_synonyms_skip_the_name_and_generated_or_suggested_terms(self):
         amount = next(c for c in self.model.columns if (c.table, c.name) == ("Sales", "Amount"))

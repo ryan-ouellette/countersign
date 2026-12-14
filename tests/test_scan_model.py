@@ -34,7 +34,7 @@ class Command(ScanProject):
         self.assertEqual(code, 0, text)
         for line in ("Model: Contoso Sales.SemanticModel  (TMDL, 20 files read, 0 not read)",
                      "  Tables: 9 (6 Power Query, 1 calculated, 1 entered data, 1 calculation group)",
-                     "  Columns: 22 (17 visible, 5 hidden); described 12, not described 10",
+                     "  Columns: 23 (18 visible, 5 hidden); described 12, not described 11",
                      "  Measures: 5; described 3, not described 2; in display folders 4",
                      "  Relationships: 4",
                      "  Synonyms: 9 on 3 tables and 4 columns and measures (1 culture)",

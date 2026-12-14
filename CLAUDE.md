@@ -173,12 +173,13 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/model_files.py` | The model file allow-list and the one way to open a model file (`read_model_file`): never `.pbi/`, never a link, never outside the folder, never over `max_file_kb`; the data-file rules shared with `.githooks/pre-commit` |
 | `scripts/countersign_core/tmdl.py`, `m_source.py` | A small TMDL reader (a line it can't place makes the file not checked) and each table's own source from its M text (database table, native SQL through sqlglot, file, web, another query, entered data, couldn't check) |
 | `scripts/export_marts.py` | Copies the three dbt marts to Parquet in the git-ignored `data/powerbi/` for Power BI Desktop (a pipeline step after `dbt build`); shares no code with the model reader |
+| `scripts/countersign_core/model_rules.py` + `docs/model_checks.md` | The checks on Power BI model files (C5, commit 2), `scan_model.py --checks`: `model.read`, descriptions through `rubric.yml`'s `power_bi_tables`, `power_bi_columns` and `power_bi_measures` (vague phrases, the name again, supporting measures by convention, R-057), `model.id_columns.summarize` (R-074: ID and year columns, named as such; `summarizeBy` missing is not checked), `model.table.source` (R-051: each table's source, personal storage, the dbt model of the same name); switches in `model_checks:`; results in the git-ignored `scans/model/` and on the Status screen, never to AI or the ledger. The fixture's `expected_checks.json` is compared in the pipeline (`--expect-fixture`) |
 | `fixtures/powerbi_model/contoso/` | The made-up Power BI model (`Contoso Sales.SemanticModel`, TMDL, no data); its README says what each part proves |
 | `docs/setup/powerbi-desktop-fec.md` | How the owner builds the FEC PBIP model in Power BI Desktop (C5, commit 3) |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C5 (Power BI model files: commit 1 built)
+## Current work: Connectors phase, step C5 (Power BI model files: commits 1 and 2 built)
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -290,9 +291,15 @@ allowed) and `model_source` (`folders`, `max_file_kb`); the file allow-list and 
 native SQL through sqlglot, pinned); the model (`pbip_model.py`) with keys, places and fingerprints; `scan_model.py
 --read` (counts only); the made-up model (`fixtures/powerbi_model/contoso/`); `export_marts.py` (marts to Parquet for
 Desktop); `.githooks/pre-commit` against data files; the "model files" safety checks (a directory junction on Windows, a
-symbolic link on Linux, for the link check); and `docs/setup/powerbi-desktop-fec.md` for the owner's FEC model. Next:
-commit 2, the checks (rubric sections for Power BI items, ID and year columns set to Sum, each table's source linked to
-a dbt mart, results on the Status screen and in `scans/model/`), then commit 3 on the owner's FEC model.
+symbolic link on Linux, for the link check); and `docs/setup/powerbi-desktop-fec.md` for the owner's FEC model.
+**Commit 2 is built:** the checks (`countersign_core/model_rules.py`, `scan_model.py --checks`, `docs/model_checks.md`).
+`rubric.yml` gains `power_bi_tables`, `power_bi_columns` and `power_bi_measures` (description rules; the version stays 1,
+and `tests/test_rubric_power_bi.py` proves every ledger entry still verifies and no signed item needs signing again);
+`organization.yml` gains `model_checks:` (descriptions and vague phrases, supporting measures, ID columns with the
+demo-only year pattern whose findings say "year column", lineage) and `model_source.keep_runs`; `Access.MODEL_FILES`;
+results in the git-ignored `scans/model/` and a Status screen section; the made-up model gains `Date[Year]`, and its
+results are pinned in `expected_checks.json` (pipeline and CI, `--expect-fixture`). Next: commit 3, on the owner's FEC
+model.
 
 ## Earlier: step 2, the review app
 

@@ -3983,7 +3983,7 @@ def _():
 MODEL_FIXTURE = PROJECT_ROOT / "fixtures" / "powerbi_model" / "contoso" / "Contoso Sales.SemanticModel"
 # The C5 reader's modules: only model_files.read_model_file may open a file, and none may touch data or the network.
 MODEL_READER_MODULES = ("countersign_core/model_files.py", "countersign_core/tmdl.py", "countersign_core/m_source.py",
-                        "countersign_core/pbip_model.py", "scan_model.py")
+                        "countersign_core/pbip_model.py", "countersign_core/model_rules.py", "scan_model.py")
 DATA_LIBRARIES = {"duckdb", "pandas", "pyarrow", "polars", "sqlite3", "numpy", "fastparquet"}
 MODEL_MARKER = "COUNTERSIGN-PLANTED-DATA-" + "c5a1"     # planted in data files; must never be read or printed
 MODEL_PLANTED_PEOPLE = ("jordan.sample", "jordan_contoso_example", "Users\\jordan")
@@ -4156,6 +4156,53 @@ def _():
     assert expected <= where, f"not restricted: {sorted(expected - where)}"
     return (f"{len(model.restricted)} values restricted in the made-up model (a user folder, a OneDrive address, an RLS "
             "filter with an email); none of them printed")
+
+
+@check("model files", "model check results name items only: no person, description, expression or planted data, "
+                      "and they stay out of git, the ledger and AI")
+def _():
+    import contextlib
+    import io
+    import shutil
+    import subprocess
+    import scan_model
+    from countersign_core import model_rules, settings_edit
+    from countersign_core.project import Project
+    root = Path(tempfile.mkdtemp(prefix="countersign_checks_", dir=TMP))
+    shutil.copytree(PROJECT_ROOT / "governance", root / "governance",
+                    ignore=shutil.ignore_patterns("*.jsonl", "signed", "*.json", "*.md"))
+    shutil.copy2(PROJECT_ROOT / ".gitignore", root / ".gitignore")
+    folder = _model_copy()
+    project = Project(root)
+    settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")
+    settings_edit.set_value(project.settings, "model_source.folders", [str(folder)])
+    settings_edit.set_value(project.settings, "model_checks.lineage.dbt_link", "off")
+    if subprocess.run(["git", "init", "-q", str(root)], capture_output=True, timeout=60).returncode != 0:
+        raise NotChecked("git init failed, so git-ignore can't be shown: run this where git is installed")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = scan_model.run_checks(project, None, False, False)
+    assert code == 0, f"scan_model.py --checks exited {code}"
+    saved = list((root / "scans" / "model").glob("*.json"))
+    assert len(saved) == 1, "the results weren't saved in scans/model/"
+    everything = out.getvalue() + saved[0].read_text(encoding="utf-8")
+    tmdl = "".join(p.read_text(encoding="utf-8") for p in folder.rglob("*.tmdl"))
+    for planted in (*MODEL_PLANTED_PEOPLE, MODEL_MARKER, "SELECT", "Sql.Database", "sql.contoso.example",
+                    "targets.csv", "@contoso.example"):
+        assert planted in tmdl or planted == MODEL_MARKER, f"{planted} isn't in the made-up model; this proves nothing"
+        assert planted not in everything, f"{planted} shows in the model check output or results"
+    untracked = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "scans"], cwd=root,
+                               capture_output=True, text=True, timeout=60).stdout
+    assert untracked == "", "scans/model/ isn't git-ignored"
+    assert not (root / "governance" / "signoffs.jsonl").exists(), "the model checks wrote a ledger"
+    for rel in ("scripts/countersign_core/model_rules.py", "scripts/countersign_core/model_results.py",
+                "scripts/scan_model.py"):
+        text = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
+        for word in ("ai_gateway", "ledger_store", "signoffs", "from .ledger", "from countersign_core.ledger",
+                     "import ledger"):
+            assert word not in text, f"{rel} mentions {word}"
+    return (f"{len(model_rules.RULE_ORDER)} checks on a planted copy: no person, description, expression, path or data "
+            "in the output or the saved results; scans/model/ is git-ignored; nothing goes to the ledger or AI")
 
 
 @check("model files", "no Power BI data file is tracked or staged, and .gitignore keeps them out")

@@ -1,0 +1,64 @@
+"""Adding the Power BI sections to rubric.yml (Connectors C5, commit 2) leaves everything already signed as it was: every
+ledger entry still verifies, and no signed dbt item becomes "signed under an older rubric" or "edited since signing"
+(the owner's answer to Q9, 2026-12-13). Read only: this reads the repository's own ledger and files, and writes
+nothing."""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.support import ROOT
+
+from countersign_core import ledger
+from countersign_core.fingerprint import fingerprint
+from countersign_core.project import Project
+from countersign_core.rubric import load_rubric, rubric_version
+from countersign_core.signing import verify
+
+POWER_BI_SECTIONS = ("power_bi_tables", "power_bi_columns", "power_bi_measures")
+# The rubric without its Power BI sections, as it was before C5 (commit 4841045): the sections dbt items are judged by.
+# A deliberate change to them changes this pin in the same commit, and the owner re-signs what it affects.
+DBT_RUBRIC_FINGERPRINT = "sha256:1821d4202b4fe8b3eed278b6ee362655954082185858f8e426ca35e4b064dba5"
+
+
+class SignedItemsStaySigned(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Project(ROOT)
+        cls.rubric = load_rubric(cls.project)
+        cls.result = verify(cls.project)
+
+    def test_the_power_bi_sections_are_there(self):
+        for section in POWER_BI_SECTIONS:
+            self.assertIn("description", self.rubric[section]["rules"])
+
+    def test_the_dbt_part_of_the_rubric_is_unchanged(self):
+        dbt_part = {k: v for k, v in self.rubric.items() if k not in POWER_BI_SECTIONS}
+        self.assertEqual(fingerprint(dbt_part), DBT_RUBRIC_FINGERPRINT)
+
+    def test_the_rubric_version_did_not_go_up(self):
+        signed_under = {int(e.get("rubric_version") or 0) for e in ledger.entries(self._store())}
+        self.assertEqual(rubric_version(self.rubric), max(signed_under))
+
+    def test_every_ledger_entry_still_verifies(self):
+        self.assertEqual(self.result.chain_problems, [])
+        self.assertEqual(self.result.entry_problems, [])
+        self.assertTrue(self.result.snapshots.ok, (self.result.snapshots.altered, self.result.snapshots.missing))
+
+    def test_no_signed_item_needs_signing_again(self):
+        latest = ledger.latest_by_item(ledger.entries(self._store()))
+        signed = {i for i, e in latest.items() if e.get("action") != "revoke"}
+        self.assertTrue(signed)
+        statuses = {i: self.result.statuses[i].status for i in signed if i in self.result.statuses}
+        self.assertEqual(set(statuses), signed, "a signed item is no longer found in the project")
+        self.assertEqual({i: s for i, s in statuses.items() if s != ledger.SIGNED}, {})
+        self.assertEqual(self.result.by_status(ledger.OLDER_RUBRIC), [])
+        self.assertEqual(self.result.by_status(ledger.EDITED), [])
+
+    def _store(self):
+        from countersign_core.ledger_store import ledger_store
+        return ledger_store(self.project)
+
+
+if __name__ == "__main__":
+    unittest.main()

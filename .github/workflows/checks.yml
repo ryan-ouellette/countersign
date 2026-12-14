@@ -72,6 +72,9 @@ jobs:
       - name: Power BI model files (the made-up model; allow-listed files only, no network)
         run: python scripts/scan_model.py --read --if-configured
 
+      - name: Power BI model checks (the made-up model's expected findings; a different result fails)
+        run: python scripts/scan_model.py --checks --if-configured --expect-fixture
+
       - name: Governance check (rubric as code)
         run: python scripts/check_governance.py
 

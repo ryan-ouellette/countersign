@@ -22,6 +22,9 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 "not built"), the tenant result (reserved rules left out, and it says how many), then failed and not
                 checked findings and notes. Worked out on read, never stored; findings name workspaces, models, roles,
                 reports, data sources, settings, connections, gateways, capacities, pipelines and apps, never a person
+    model_checks  the checks on Power BI model files (C5): each configured model, one line of counts per check, then
+                failed and not checked findings. Worked out from the model files each time the screen is read (nothing
+                saved from here); findings name tables, columns and measures, never a description, expression or path
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -71,7 +74,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
-from . import service_rules
+from . import model_rules, service_rules
 from . import service_scan as scan
 from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
@@ -232,6 +235,19 @@ class ServiceRulesSection:
 
 
 @dataclass
+class ModelChecksSection:
+    problem: str | None = None            # why no model was checked (adapter none, settings, no folders)
+    adapter: str = ""
+    models: list[str] = field(default_factory=list)          # "Contoso Sales.SemanticModel: 28 passed, ..."
+    rule_lines: list[str] = field(default_factory=list)      # one per check, all models together
+    overall: str = rules.NOT_CHECKED
+    rollup_line: str = ""
+    failed: list[str] = field(default_factory=list)
+    not_checked: list[str] = field(default_factory=list)
+    rows: list[dict] = field(default_factory=list)
+
+
+@dataclass
 class Status:
     who: Who
     models: list[dict]
@@ -249,6 +265,7 @@ class Status:
     service_scan: ServiceScanSection = field(default_factory=ServiceScanSection)
     service_rules: ServiceRulesSection = field(default_factory=ServiceRulesSection)
     tenant_capture: TenantCaptureSection = field(default_factory=TenantCaptureSection)
+    model_checks: ModelChecksSection = field(default_factory=ModelChecksSection)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -419,6 +436,42 @@ def _service_rules(project: Project, now: dt.datetime | None = None) -> ServiceR
     return section
 
 
+def _model_checks(project: Project) -> ModelChecksSection:
+    section = ModelChecksSection()
+    try:
+        report = model_rules.run(project)
+    except SettingsError as e:
+        section.problem = "the settings can't be read: " + (e.problems[0] if e.problems else str(e))
+        return section
+    section.adapter = report.adapter
+    section.overall = report.overall
+    section.rollup_line = report.rollup_line()
+    if report.problem:
+        section.problem = report.problem
+        return section
+    for m in report.models:
+        c = m.counts()
+        section.models.append(f"{m.name}: {c['passed']} passed, {c['failed']} failed, {c['not checked']} not checked, "
+                              f"{c[model_rules.NOTHING]} nothing to check" + (f" ({m.problem})" if m.problem else ""))
+        for f in m.findings:
+            shown = f"{m.name}  {f.line()}" if len(report.models) > 1 else f.line()
+            if f.status == rules.FAILED:
+                section.failed.append(shown)
+            elif f.status == rules.NOT_CHECKED:
+                section.not_checked.append(shown)
+            section.rows.append({"model": m.name, "check": f.rule_id, "requirement": f.requirement,
+                                 "item": f.subject, "result": f.status, "why": "; ".join(f.reasons),
+                                 "notes": "; ".join(f.notes)})
+    findings = [f for m in report.models for f in m.findings]
+    for rule_id in model_rules.RULE_ORDER:
+        mine = [f for f in findings if f.rule_id == rule_id]
+        if mine:
+            n = {s: sum(1 for f in mine if f.status == s) for s in model_rules.STATUSES}
+            section.rule_lines.append(f"{rule_id} ({model_rules.REQUIREMENT[rule_id]}): {n['passed']} passed, "
+                                      f"{n['failed']} failed, {n['not checked']} not checked")
+    return section
+
+
 def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:
     project = project or Project()
     dbt = dbt_access(project)
@@ -444,7 +497,7 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
                   project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
-                  _tenant_capture(project))
+                  _tenant_capture(project), _model_checks(project))
 
 
 def generated_at() -> str:

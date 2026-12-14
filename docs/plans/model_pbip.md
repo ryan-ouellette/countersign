@@ -13,6 +13,13 @@ Status: **approved by the owner on 2026-12-13, with the changes below.** Written
    symbolic link on Linux (CI), so the local pipeline never fails just because a symbolic link can't be made.
 4. Q13: records use 2026-12-13.
 
+**Built so far:** commit 1 (the reader) and commit 2 (the checks), 2026-12-13. Commit 2 as built, where it differs
+from the sections below: the made-up model gains one column, `Date[Year]` (int64, set to Sum), so the year pattern has
+something to find; the fixture's results are 28 passed, 15 failed, 3 not checked and 11 nothing to check (every row in
+`expected_checks.json`); `model.read` passes with 20 files; the checks read the model files each time the Status screen
+is read rather than a saved result; and `test_rubric_power_bi.py` is the ledger test from change 2 (every entry
+verifies, no signed item needs signing again, and the rubric's dbt sections are pinned to their fingerprint before C5).
+
 Every other question: approved as recommended (Q1 sqlglot pinned at 30.34.0, Q2 `powerbi/FEC.pbip` committed, Q3
 Parquet, Q5 `scans/model/`, Q6 no `model.bim`, Q7 hidden columns need no description, Q8 the Copilot paths as planned,
 Q10 counts only, Q11 the pre-commit hook, Q12 no new permission or address).

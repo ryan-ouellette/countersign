@@ -1,0 +1,502 @@
+{
+  "about": "What scan_model.py --checks finds on the made-up model (Contoso Sales.SemanticModel) with the demo's organization.yml. The pipeline runs it with --expect-fixture: any difference (a rule, subject, result, reason or note) fails. Update this file in the same commit as a deliberate change to the checks, the rubric or the fixture.",
+  "model": "contoso-sales",
+  "counts": {
+    "passed": 28,
+    "failed": 15,
+    "not checked": 3,
+    "nothing to check": 11
+  },
+  "rows": [
+    {
+      "rule": "model.read",
+      "subject": "Contoso Sales",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "20 files"
+      ]
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Customers",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Date",
+      "status": "failed",
+      "reasons": [
+        "description is shorter than 30 characters"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Legacy Orders",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Partner Feed",
+      "status": "failed",
+      "reasons": [
+        "description is shorter than 30 characters",
+        "the description is a placeholder: it says nothing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Regions",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Returns",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Sales",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Targets",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Time Intelligence",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Customers[CustomerKey]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Customers[CustomerName]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Customers[Segment]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Customers[CustomerCode]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Customers[ManagerEmail]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Date[Date]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Date[Year]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Legacy Orders[LegacyOrderNumber]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Partner Feed[FeedID]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Regions[Region]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Returns[OrderID]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Returns[ReturnAmount]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[OrderID]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[CustomerID]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[OrderDate]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[Amount]",
+      "status": "failed",
+      "reasons": [
+        "description is shorter than 20 characters",
+        "the description only repeats the name"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[ReturnAmount]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[Cost]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Sales[Net Amount]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Targets[Region]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Targets[Target]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Time Intelligence[Time Calculation]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Time Intelligence[Ordinal]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
+    },
+    {
+      "rule": "model.measure.description",
+      "subject": "Sales[Net Revenue]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "business metric"
+      ]
+    },
+    {
+      "rule": "model.measure.description",
+      "subject": "Sales[Order Count]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": [
+        "business metric"
+      ]
+    },
+    {
+      "rule": "model.measure.description",
+      "subject": "Sales[Margin %]",
+      "status": "failed",
+      "reasons": [
+        "description is missing"
+      ],
+      "notes": [
+        "business metric"
+      ]
+    },
+    {
+      "rule": "model.measure.description",
+      "subject": "Sales[_Rows]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "supporting measure"
+      ]
+    },
+    {
+      "rule": "model.measure.description",
+      "subject": "Sales[Notes Link]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "supporting measure"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Customers[CustomerKey]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "an ID column set to Don't summarize"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Date[Date]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "an ID column of type datetime: it can't be summed"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Date[Year]",
+      "status": "failed",
+      "reasons": [
+        "a year column set to Sum: set Summarize by to Don't summarize"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Partner Feed[FeedID]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "an ID column of type string: it can't be summed"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Regions[Region]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "an ID column of type string: it can't be summed"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Returns[OrderID]",
+      "status": "not checked",
+      "reasons": [
+        "an ID column whose summarizeBy isn't set in the file, so Power BI's default applies (usually Sum for a number). Set Summarize by to Don't summarize in Desktop and save"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Sales[OrderID]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "an ID column set to Don't summarize"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Sales[CustomerID]",
+      "status": "failed",
+      "reasons": [
+        "an ID column set to Sum: set Summarize by to Don't summarize"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Sales[OrderDate]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "an ID column of type datetime: it can't be summed"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
+      "subject": "Targets[Region]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "an ID column of type string: it can't be summed"
+      ]
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Customers",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "database table: dbo.Customer",
+        "no dbt model of the same name"
+      ]
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Date",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "no source (calculated table)"
+      ]
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Legacy Orders",
+      "status": "not checked",
+      "reasons": [
+        "couldn't check its source: a stored procedure (EXEC) can't be traced"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Partner Feed",
+      "status": "not checked",
+      "reasons": [
+        "couldn't check its source: unknown function Contoso.Feed"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Regions",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "no source (entered data)"
+      ]
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Returns",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "native SQL: dbo.Orders, dbo.Returns (through Sales)",
+        "no dbt model of the same name"
+      ]
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Sales",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "native SQL: dbo.Orders, dbo.Returns",
+        "no dbt model of the same name"
+      ]
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Targets",
+      "status": "failed",
+      "reasons": [
+        "file (name not shown: a person is inside its path): personal storage isn't a governed source"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Time Intelligence",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "no source (calculation group)"
+      ]
+    }
+  ]
+}

@@ -14,13 +14,20 @@ Usage (from the project root):
     python scripts/scan_model.py                 counts for each configured model (the same as --read)
     python scripts/scan_model.py --read          counts only: tables, columns, measures, descriptions, synonyms,
                                                  roles, AI instructions and tables by source kind; never a name or value
+    python scripts/scan_model.py --checks        the checks (countersign_core/model_rules.py): descriptions (rubric.yml
+                                                 power_bi_* sections), ID and year columns set to Sum, each table's
+                                                 source. Names tables, columns and measures only; results saved in the
+                                                 git-ignored scans/model/ when they change
+        --expect-fixture                         the made-up model's results are compared with its
+                                                 expected_checks.json (the pipeline); a difference exits 3
     python scripts/scan_model.py --where NAME    only the model whose folder is NAME (with or without .SemanticModel)
     python scripts/scan_model.py --if-configured for the pipeline: with adapter none, say so and exit 0
 
 It refuses to run while git tracks or has staged a Power BI data file (.pbi/, *.abf, localSettings.json).
 
-Exit code 1 when the settings are invalid, no model is configured (without --if-configured), or a model or one of its
-files couldn't be read (not checked); 4 when a Power BI data file is tracked or staged.
+Exit code 1 when the settings are invalid, no model is configured (without --if-configured), or (with --read) a model
+or one of its files couldn't be read (not checked); 4 when a Power BI data file is tracked or staged. With --checks,
+findings aren't errors (0), and 3 when --expect-fixture finds a difference.
 """
 
 from __future__ import annotations
@@ -31,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from countersign_core import m_source  # noqa: E402
+from countersign_core import model_results, model_rules  # noqa: E402
 from countersign_core import pbip_model as pm  # noqa: E402
 from countersign_core.model_files import staged_or_tracked_data_files  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
@@ -146,12 +154,82 @@ def run(project: Project, where: str | None, if_configured: bool) -> int:
     return 1 if trouble else 0
 
 
+def run_checks(project: Project, where: str | None, if_configured: bool, expect_fixture: bool) -> int:
+    guard = data_file_guard(project)
+    if guard is not None:
+        return guard
+    try:
+        report = model_rules.run(project, where=where)
+        keep = pm_setting(project, "model_source.keep_runs")
+    except SettingsError as e:
+        print(f"Settings problem, nothing checked:\n{e}")
+        return 1
+    print(HEADER.format(adapter=report.adapter).replace("Power BI model files", "Power BI model checks"))
+    if report.problem:
+        print(f"Not checked: {report.problem}")
+        return 0 if if_configured else 1
+    if where and not report.models:
+        print(f"No configured model folder is named {where}")
+        return 1
+    differences = []
+    for m in report.models:
+        c = m.counts()
+        print(f"Model: {m.name}  {c['passed']} passed, {c['failed']} failed, {c['not checked']} not checked, "
+              f"{c[model_rules.NOTHING]} nothing to check")
+        if m.problem:
+            print(f"  not checked: {m.problem}")
+        for rule_id in model_rules.RULE_ORDER:
+            lines = [f for f in m.findings if f.rule_id == rule_id]
+            if not lines:
+                continue
+            counts = {s: sum(1 for f in lines if f.status == s) for s in model_rules.STATUSES}
+            print(f"  {rule_id} ({model_rules.REQUIREMENT[rule_id]}): {counts['passed']} passed, {counts['failed']} "
+                  f"failed, {counts['not checked']} not checked")
+            for f in lines:
+                if f.status in ("failed", "not checked"):
+                    print(f"    {f.line()}")
+        if expect_fixture and m.key == FIXTURE_KEY:
+            differences += model_results.compare_expected(m, model_results.expected_rows(project))
+    print(report.rollup_line())
+    saved = model_results.save_results(project, report, keep)
+    print(f"Results saved: {saved.relative_to(project.root).as_posix()}" if saved else
+          "Results unchanged since the last saved check: nothing new saved")
+    if expect_fixture:
+        if not any(m.key == FIXTURE_KEY for m in report.models):
+            print("--expect-fixture: the made-up model isn't configured, so there is nothing to compare")
+        elif differences:
+            print("The made-up model's results differ from fixtures/powerbi_model/contoso/expected_checks.json:")
+            for d in differences:
+                print(f"  {d}")
+            return 3
+        else:
+            print("The made-up model's results match expected_checks.json.")
+    return 0
+
+
+FIXTURE_KEY = "contoso-sales"
+
+
+def pm_setting(project: Project, dotted: str):
+    from countersign_core.settings import load_setting
+    return load_setting(project, dotted)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--read", action="store_true", help="counts for each configured model (the default)")
+    parser.add_argument("--checks", action="store_true", help="run the checks and save the results")
+    parser.add_argument("--expect-fixture", action="store_true",
+                        help="with --checks: compare the made-up model's results with expected_checks.json")
     parser.add_argument("--where", metavar="NAME", help="only the model whose folder is NAME")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: adapter none exits 0")
     args = parser.parse_args()
+    if args.read and args.checks:
+        parser.error("--read and --checks are separate runs")
+    if args.expect_fixture and not args.checks:
+        parser.error("--expect-fixture goes with --checks")
+    if args.checks:
+        sys.exit(run_checks(Project(), args.where, args.if_configured, args.expect_fixture))
     sys.exit(run(Project(), args.where, args.if_configured))
 
 

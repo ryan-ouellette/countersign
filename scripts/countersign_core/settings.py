@@ -543,6 +543,44 @@ def _model_folders(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+SUMMARIZE_CHOICES = ("none", "count", "distinctCount")     # summarize settings an ID or year column may have
+SUMMARIZE_FLOOR = ("none",)                                 # Don't summarize always passes
+NO_SOURCE_CHOICES = ("note", "fail")
+PERSONAL_STORAGE_CHOICES = ("fail", "note")
+DBT_LINK_CHOICES = ("by_name", "off")
+MAX_REGEX = 300
+MAX_PHRASES = 200
+
+
+def _regex_list(may_be_empty: bool, what: str) -> Check:
+    """A list of regular expressions (Python syntax), each compiled here so a broken one stops the file."""
+    def check(key: str, value: Any, _: Project | None) -> list[str]:
+        if not isinstance(value, list) or (not value and not may_be_empty):
+            return [f"{key}: must be a {'' if may_be_empty else 'non-empty '}list of {what}, found {_kind(value)}"]
+        if len(value) > MAX_PATTERNS:
+            return [f"{key}: lists {len(value)} patterns; at most {MAX_PATTERNS}"]
+        problems = []
+        for i, pattern in enumerate(value):
+            if not isinstance(pattern, str) or not pattern or len(pattern) > MAX_REGEX:
+                problems.append(f"{key}[{i}]: must be a regular expression of 1 to {MAX_REGEX} characters")
+                continue
+            try:
+                re.compile(pattern)
+            except re.error as e:
+                problems.append(f"{key}[{i}]: not a valid regular expression ({e})")
+        return problems
+    return check
+
+
+def _phrases(key: str, value: Any, _: Project | None) -> list[str]:
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of phrases ([] for none), found {_kind(value)}"]
+    if len(value) > MAX_PHRASES:
+        return [f"{key}: lists {len(value)} phrases; at most {MAX_PHRASES}"]
+    return [f"{key}[{i}]: must be a phrase of 1 to 100 characters" for i, v in enumerate(value)
+            if not isinstance(v, str) or not v.strip() or len(v) > 100]
+
+
 # ---------------------------------------------------------------- Service rules (Connectors C3)
 
 LABEL_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -933,6 +971,43 @@ SHAPE: dict = {
     "model_source": {
         "folders": Leaf(_model_folders, "built; the *.SemanticModel folders scan_model.py reads (C5)"),
         "max_file_kb": Leaf(_whole_number(16, 10240), "built; a bigger model file isn't read: not checked"),
+        "keep_runs": Leaf(_keep_runs, "built; saved model check results kept in scans/model/ (git-ignored)"),
+    },
+    "model_checks": {
+        "descriptions": {
+            "enabled": Leaf(_flag, "built; model.table/column/measure.description (R-047); off shows not checked"),
+            "hidden_columns_need_description": Leaf(_flag, "built; whether hidden columns and tables need one"),
+            "vague": {
+                "phrases": Leaf(_phrases, "built; a description that is only one of these says nothing: fails"),
+                "same_as_name": Leaf(_one_of(("fail", "note")), "built; a description that only repeats the name: "
+                                                                "fail or note"),
+            },
+        },
+        "supporting_measures": {
+            "hidden": Leaf(_flag, "built; a hidden measure is a supporting measure (R-057)"),
+            "display_folders": Leaf(_patterns(True, False, "display folder patterns"),
+                                    "built; folders whose measures are supporting ([] = none)"),
+            "supporting_min_length": Leaf(_whole_number(1, 500), "built; a supporting measure needs only a description "
+                                                                 "this long"),
+        },
+        "id_columns": {
+            "enabled": Leaf(_flag, "built; model.id_columns.summarize (R-074); off shows not checked"),
+            "name_patterns": Leaf(_regex_list(True, "regular expressions"), "built; ID column names"),
+            "year_patterns": Leaf(_regex_list(True, "regular expressions"), "built; year column names, checked the "
+                                                                            "same way and named year columns ([] = none)"),
+            "relationship_columns": Leaf(_flag, "built; a column at either end of a relationship is an ID column"),
+            "summarize_allowed": Leaf(_words_from(SUMMARIZE_CHOICES, SUMMARIZE_FLOOR, "summarize settings", False,
+                                                  "Don't summarize always passes"),
+                                      "built; what passes: always none; may add count, distinctCount"),
+        },
+        "lineage": {
+            "enabled": Leaf(_flag, "built; model.table.source (R-051, first phase); off shows not checked"),
+            "no_source": Leaf(_one_of(NO_SOURCE_CHOICES), "built; calculated tables and entered data: note or fail"),
+            "personal_storage": Leaf(_one_of(PERSONAL_STORAGE_CHOICES), "built; a source with a person inside its "
+                                                                        "path: fail or note"),
+            "dbt_link": Leaf(_one_of(DBT_LINK_CHOICES), "built; link a traced source to a dbt model of the same name"),
+            "max_reference_depth": Leaf(_whole_number(1, 10), "built; how far references to other queries are followed"),
+        },
     },
     "tenant_capture": {
         "tenant_settings": Leaf(_flag, "built; asked of the tenant capture (C4b): tenant settings (groups restricted)"),

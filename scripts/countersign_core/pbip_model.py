@@ -235,7 +235,7 @@ def _column_ref(value: str, file: str, line: int) -> tuple[str, str] | None:
         return None
 
 
-def read_model(configured: str, folder: Path, max_bytes: int, patterns) -> Model:
+def read_model(configured: str, folder: Path, max_bytes: int, patterns, max_depth: int = 5) -> Model:
     """One PBIP semantic model folder. Problems are recorded on the Model (not checked), never raised."""
     model = Model(configured, folder, model_key(folder.name), folder.name)
     from .model_files import is_link
@@ -298,7 +298,7 @@ def read_model(configured: str, folder: Path, max_bytes: int, patterns) -> Model
             model.files_read.remove(rel)
             model.not_checked.append((rel, str(e)))
 
-    _build(model, nodes, patterns)
+    _build(model, nodes, patterns, max_depth)
     _copilot(model, listing.files, read, patterns)
     model.content_fingerprint = _content_fingerprint(model)
     return model
@@ -321,7 +321,7 @@ def _name(model: Model, kind: str, name: str, patterns) -> None:
         model.restricted.append(Restricted(f"{kind} name", patterns.found_in(name)))
 
 
-def _build(model: Model, nodes: list[Node], patterns) -> None:
+def _build(model: Model, nodes: list[Node], patterns, max_depth: int = 5) -> None:
     tables = [n for n in nodes if n.kind == "table" and n.name]
     expressions = [n for n in nodes if n.kind == "expression" and n.name]
 
@@ -347,7 +347,7 @@ def _build(model: Model, nodes: list[Node], patterns) -> None:
 
     for node in tables:
         _name(model, "table", node.name, patterns)
-        model.tables.append(_table(model, node, queries, params, patterns))
+        model.tables.append(_table(model, node, queries, params, patterns, max_depth))
 
     # relationships
     for r in (n for n in nodes if n.kind == "relationship"):
@@ -379,7 +379,8 @@ def _build(model: Model, nodes: list[Node], patterns) -> None:
             m.fingerprint = fingerprint(_measure_definition(m))
 
 
-def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, str], patterns) -> Table:
+def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, str], patterns,
+           max_depth: int = 5) -> Table:
     name = node.name
     shown = model.shown(name)
     partitions = node.child("partition")
@@ -397,10 +398,10 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
             kind = POWER_QUERY
             source = m_source.Source(m_source.UNKNOWN, reason="the partition's source isn't Power Query (M) text")
         else:
-            source = m_source.source_of(texts[0], queries, params, _seen=(name,))
+            source = m_source.source_of(texts[0], queries, params, max_depth, _seen=(name,))
             kind = ENTERED if source.kind == m_source.ENTERED else POWER_QUERY
             for extra in texts[1:]:                     # more than one partition: every one must agree
-                other = m_source.source_of(extra, queries, params, _seen=(name,))
+                other = m_source.source_of(extra, queries, params, max_depth, _seen=(name,))
                 if (other.kind, other.objects) != (source.kind, source.objects):
                     source = m_source.Source(m_source.UNKNOWN, reason="its partitions read different sources")
                     break

@@ -83,6 +83,38 @@ model_source:                              # where Power BI model files are read
   folders:                                 # *.SemanticModel folders, relative to the project folder or absolute
     - "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"   # the made-up model (contoso.example)
   max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
+  keep_runs: 30                            # saved model check results kept in scans/model/ (git-ignored); 1 to 1000
+
+model_checks:                              # checks on Power BI model files (C5). Results go to the Status screen and the
+                                           # git-ignored scans/model/, never to AI or the ledger. A check switched off
+                                           # shows "not checked", never passed. Description lengths: rubric.yml
+  descriptions:                            # model.table.description, model.column.description, model.measure.description
+    enabled: true
+    hidden_columns_need_description: false # hidden technical columns and tables (keys, sort columns) need none
+    vague:                                 # a description that says nothing fails, however long
+      phrases: [tbd, todo, to do, n/a, na, description, placeholder, test, see above]   # the whole description, ignoring
+                                           # case, spaces and punctuation
+      same_as_name: fail                   # a description that only repeats the name ("Amount"): fail | note
+  supporting_measures:                     # R-057: which measures are supporting measures, by convention
+    hidden: true                           # a hidden measure is supporting
+    display_folders: ["Helpers*"]                # folders whose measures are supporting
+    supporting_min_length: 20              # a supporting measure needs only a description this long; business
+                                           # metrics use power_bi_measures in rubric.yml
+  id_columns:                              # model.id_columns.summarize (R-074): ID columns are never summed
+    enabled: true
+    name_patterns:                         # regular expressions on the whole column name
+      - '(?i)^(.*[_ ])?(id|key)$'          # order_id, Customer Key, id
+      - '^.*[a-z0-9](ID|Id|Key)$'          # CustomerID, OrderId, ProductKey
+    year_patterns:                                   # year columns, checked the same way and reported as "year column"
+      - '(?i)^(.*_)?(year|cycle)$'         # the demo only (the owner's decision, 2026-12-13): election_year
+    relationship_columns: true             # a column at either end of a relationship counts as an ID column
+    summarize_allowed: [none]              # what passes: always none (Don't summarize); may add count, distinctCount
+  lineage:                                 # model.table.source (R-051, first phase): each table's own query
+    enabled: true
+    no_source: note                        # calculated tables and entered data: note | fail
+    personal_storage: fail                 # a source with a person inside its path: fail | note
+    dbt_link: by_name                      # by_name | off: link a traced source to a dbt model of the same name
+    max_reference_depth: 5                 # 1 to 10: how far references to other queries are followed
 
 tenant_capture:                            # the tenant capture (scan_service.py --tenant, Connectors C4b), read only.
                                            # Same adapter as service_scanner. Saved in scans/tenant/ (git-ignored),

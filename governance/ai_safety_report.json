@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-13T19:51:50",
+  "checked_at": "2026-12-13T20:28:31",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 117,
+  "passed": 118,
   "failed": 0,
   "not_checked": 0,
-  "total": 117,
+  "total": 118,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "41 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "43 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "125 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "143 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "284 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "290 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -788,7 +788,7 @@
       "check": "the model reader imports no data, network or AI library",
       "status": "passed",
       "passed": true,
-      "detail": "5 modules: no duckdb, fastparquet, numpy, pandas, polars, pyarrow, sqlite3, network, AI or Streamlit import"
+      "detail": "6 modules: no duckdb, fastparquet, numpy, pandas, polars, pyarrow, sqlite3, network, AI or Streamlit import"
     },
     {
       "group": "model files",
@@ -796,6 +796,13 @@
       "status": "passed",
       "passed": true,
       "detail": "4 values restricted in the made-up model (a user folder, a OneDrive address, an RLS filter with an email); none of them printed"
+    },
+    {
+      "group": "model files",
+      "check": "model check results name items only: no person, description, expression or planted data, and they stay out of git, the ledger and AI",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 checks on a planted copy: no person, description, expression, path or data in the output or the saved results; scans/model/ is git-ignored; nothing goes to the ledger or AI"
     },
     {
       "group": "model files",

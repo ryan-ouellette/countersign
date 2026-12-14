@@ -24,7 +24,7 @@ copies to prove the reader never opens them.
 | `tables/Sales.tmdl` | native SQL (`Value.NativeQuery`, with `#(lf)` line breaks) reading `dbo.Orders` and `dbo.Returns`; `CustomerID` (int64) set to Sum; `OrderID` set to none; `Amount` described only as "Amount"; a calculated column; measures with and without a description, in the `Revenue` and `Helpers` folders, one hidden; `Notes Link` holds a made-up OneDrive address (`onedrive_personal`): restricted |
 | `tables/Customers.tmdl` | a database table by navigation (`dbo.Customer`, server from a parameter); the table has no description; a hidden key `CustomerKey` set to none; `CustomerCode`, a text ID column with no summarize setting; described and undescribed columns |
 | `tables/Targets.tmdl` | a CSV file read through `DataFolder`, so its path holds a person: traced as a file, restricted |
-| `tables/Date.tmdl` | a calculated table (DAX), described only as "Dates" |
+| `tables/Date.tmdl` | a calculated table (DAX), described only as "Dates"; a numeric `Year` column set to Sum, a year column in the demo's settings |
 | `tables/Regions.tmdl` | entered data (rows inside the model): recognised, never decoded; a hidden table |
 | `tables/Legacy Orders.tmdl` | a stored procedure (`EXEC`): couldn't check |
 | `tables/Partner Feed.tmdl` | an unknown connector (`Contoso.Feed`): couldn't check; described only as "TBD" |
@@ -36,12 +36,18 @@ copies to prove the reader never opens them.
 
 ## What the reader finds
 
-20 files read, 0 not read. 9 tables (6 Power Query, 1 calculated, 1 entered data, 1 calculation group), 22 columns
-(17 visible, 5 hidden; 12 described), 5 measures (3 described; 4 in display folders), 4 relationships, 2 parameters,
+20 files read, 0 not read. 9 tables (6 Power Query, 1 calculated, 1 entered data, 1 calculation group), 23 columns
+(18 visible, 5 hidden; 12 described), 5 measures (3 described; 4 in display folders), 4 relationships, 2 parameters,
 9 synonyms, 1 role. Tables by source: database table 1, native SQL 2, file 1, calculated table 2 (the calculated table
 and the calculation group), entered data 1, couldn't check 2. Values with a person inside text: 4 (expression
 `DataFolder`, measure `Sales[Notes Link]`, partition `Targets`, role `Region Managers`). The content fingerprint is
 pinned in `tests/test_pbip_model.py`.
 
-The checks on these items (descriptions, ID columns set to Sum, each table's source) come in C5's second commit, with
-the expected results in `expected_checks.json` (`docs/plans/model_pbip.md`, section 9).
+## What the checks find
+
+`scan_model.py --checks` on this model, with the demo's settings: 28 passed, 15 failed, 3 not checked, 11 nothing to
+check. `expected_checks.json` holds every result; the pipeline and CI run the checks with `--expect-fixture`, and any
+difference fails. Among them: three tables and seven columns without a good description (`Partner Feed` is only "TBD",
+`Sales[Amount]` only repeats its name), two business measures without one, `Sales[CustomerID]` (an ID column) and
+`Date[Year]` (a year column) set to Sum, `Returns[OrderID]` not checked because its summarize setting isn't in the file,
+`Targets` read from personal storage, and `Legacy Orders` and `Partner Feed` whose sources couldn't be checked.

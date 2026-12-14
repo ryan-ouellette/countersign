@@ -75,3 +75,26 @@ metrics:
       required: true
       min_items: 1
       required_when_present: meta.drafted_model   # drafts made by scripts/draft_metric.py must show their sources
+
+# Power BI model items (Connectors C5), read from PBIP/TMDL files by scripts/scan_model.py --checks. Only description
+# rules for now: what makes a description vague, which columns and tables need one (hidden ones don't, by default)
+# and which measures are supporting measures (R-057) are settings, in organization.yml's model_checks block.
+# These sections apply only to Power BI items, which nobody has signed yet, so the version stays 1: nothing already
+# signed gets stricter (the owner's answer to Q9, 2026-12-13).
+power_bi_tables:
+  rules:
+    description:
+      required: true
+      min_length: 30
+
+power_bi_columns:
+  rules:
+    description:
+      required: true
+      min_length: 20
+
+power_bi_measures:          # business metrics; a supporting measure needs only model_checks.supporting_measures.supporting_min_length
+  rules:
+    description:
+      required: true
+      min_length: 60        # the same as a dbt metric: what is counted and what is excluded

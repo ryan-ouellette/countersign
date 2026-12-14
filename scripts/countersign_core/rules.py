@@ -40,6 +40,7 @@ class Access(Enum):
     SERVICE_SCAN_EXPRESSIONS = "Service scan: DAX and Power Query"
     SERVICE_SCAN_LINEAGE = "Service scan: lineage"
     SERVICE_SCAN_DATASOURCES = "Service scan: data sources"
+    MODEL_FILES = "Power BI model files"                 # C5: a PBIP model read from disk (pbip_model.py)
     DEEP_MODEL_READ = "deep model checks (opt-in)"       # later, R-074
     PERSON = "a person's attestation"                    # later, R-087
 
@@ -55,6 +56,7 @@ WHAT_TO_DO = {
 for _access in (Access.SERVICE_ADMIN_SCAN, Access.SERVICE_SCAN_USERS, Access.SERVICE_SCAN_SCHEMA,
                 Access.SERVICE_SCAN_EXPRESSIONS, Access.SERVICE_SCAN_LINEAGE, Access.SERVICE_SCAN_DATASOURCES):
     WHAT_TO_DO[_access] = f"needs {_access.value}: run python scripts/scan_service.py"
+WHAT_TO_DO[Access.MODEL_FILES] = "needs Power BI model files: set adapters.model_source and model_source.folders"
 NOT_BUILT_YET = frozenset({Access.WAREHOUSE_METADATA, Access.CATALOG_READ, Access.DEEP_MODEL_READ, Access.PERSON})
 
 
