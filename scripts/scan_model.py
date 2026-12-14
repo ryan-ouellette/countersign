@@ -73,6 +73,10 @@ def _shown_files(model: pm.Model, paths: list[str], patterns) -> list[str]:
     return out
 
 
+def _n(count: int, one: str, many: str | None = None) -> str:
+    return f"{count} {one if count == 1 else (many or one + 's')}"
+
+
 def print_counts(model: pm.Model, patterns) -> None:
     c = pm.counts(model)
     name = "(name not shown)" if patterns.found_in(model.folder.name) else model.folder.name
@@ -85,9 +89,12 @@ def print_counts(model: pm.Model, patterns) -> None:
     print(f"  Measures: {c['measures']}; described {c['measures_described']}, not described "
           f"{c['measures'] - c['measures_described']}; in display folders {c['measures_in_folders']}")
     print(f"  Relationships: {c['relationships']}")
-    print(f"  Queries and parameters: {c['expressions']} ({c['parameters']} parameters)")
-    print(f"  Synonyms: {c['synonyms']} on {c['synonym_tables']} tables and {c['synonym_items']} columns and measures "
-          f"({c['cultures']} culture{'s' if c['cultures'] != 1 else ''})")
+    print(f"  Queries and parameters: {c['expressions']} ({_n(c['parameters'], 'parameter')})")
+    where = [w for w in (_n(c['synonym_tables'], 'table') if c['synonym_tables'] else "",
+                         _n(c['synonym_items'], 'column or measure', 'columns and measures') if c['synonym_items'] else "")
+             if w]
+    print(f"  Synonyms: {c['synonyms']}" + (f" on {' and '.join(where)}" if where else "")
+          + f" ({_n(len(model.cultures), 'culture')})")
     for problem in model.synonym_problems:
         print(f"    - not checked: {problem}")
     print(f"  Roles: {c['roles']} ({c['role_permissions']} table permission{'s' if c['role_permissions'] != 1 else ''}; filter text "

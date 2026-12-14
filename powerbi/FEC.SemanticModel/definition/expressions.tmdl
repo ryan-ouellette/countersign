@@ -1,0 +1,5 @@
+expression DataFolder = "C:\Development\Countersign\data\powerbi" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: b96bef98-c586-41bc-af4c-c3f52ce62149
+
+	annotation PBI_ResultType = Text
+

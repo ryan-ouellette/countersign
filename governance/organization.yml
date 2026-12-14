@@ -82,6 +82,7 @@ model_source:                              # where Power BI model files are read
                                            # cache and local settings), never a data file, never a link out
   folders:                                 # *.SemanticModel folders, relative to the project folder or absolute
     - "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"   # the made-up model (contoso.example)
+    - "powerbi/FEC.SemanticModel"          # the FEC demo model (public FEC data, read from data/powerbi/ Parquet)
   max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
   keep_runs: 30                            # saved model check results kept in scans/model/ (git-ignored); 1 to 1000
 

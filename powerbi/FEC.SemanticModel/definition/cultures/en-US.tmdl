@@ -1,0 +1,33 @@
+cultureInfo en-US
+
+	linguisticMetadata =
+			{
+			  "Version": "1.0.0",
+			  "Language": "en-US",
+			  "Entities": {
+			    "independent_expenditures.amount": {
+			      "Definition": {
+			        "Binding": {
+			          "ConceptualEntity": "Independent Expenditures",
+			          "ConceptualProperty": "amount"
+			        }
+			      },
+			      "State": "Generated",
+			      "Terms": [
+			        {
+			          "amount": {
+			            "State": "Generated"
+			          }
+			        },
+			        {
+			          "spend": {}
+			        },
+			        {
+			          "spending": {}
+			        }
+			      ]
+			    }
+			  }
+			}
+		contentType: json
+

@@ -1,0 +1,109 @@
+table Committees
+	lineageTag: 0b9778c4-0e1b-4e76-9b73-b1e5dcd324ed
+
+	column committee_id
+		dataType: string
+		lineageTag: 6e9498b5-5021-4c74-bb1b-ee9ca791c51a
+		summarizeBy: none
+		sourceColumn: committee_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column committee_name
+		dataType: string
+		lineageTag: 13a431f0-3b62-406c-b99e-1d59f12b4400
+		summarizeBy: none
+		sourceColumn: committee_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column committee_type_code
+		dataType: string
+		lineageTag: 90ceefa7-f243-4402-81c5-e2e094c0f356
+		summarizeBy: none
+		sourceColumn: committee_type_code
+
+		annotation SummarizationSetBy = Automatic
+
+	column committee_type
+		dataType: string
+		lineageTag: 7521102e-0b93-48f4-9914-d7808c082baa
+		summarizeBy: none
+		sourceColumn: committee_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column committee_category
+		dataType: string
+		lineageTag: 3467525a-96fa-47e8-8da4-0c5a07a57829
+		summarizeBy: none
+		sourceColumn: committee_category
+
+		annotation SummarizationSetBy = Automatic
+
+	column designation
+		dataType: string
+		lineageTag: b44cb312-e491-4aa7-acd8-d71daa899fdc
+		summarizeBy: none
+		sourceColumn: designation
+
+		annotation SummarizationSetBy = Automatic
+
+	column party_code
+		dataType: string
+		lineageTag: 272f3a80-bdb4-48b2-aaed-c0148757f635
+		summarizeBy: none
+		sourceColumn: party_code
+
+		annotation SummarizationSetBy = Automatic
+
+	column party
+		dataType: string
+		lineageTag: 8ddbce2a-7c42-4bc8-836a-1627c6a89446
+		summarizeBy: none
+		sourceColumn: party
+
+		annotation SummarizationSetBy = Automatic
+
+	column organization_type
+		dataType: string
+		lineageTag: 9385c270-dda0-4520-b33b-ccfa6a4e1249
+		summarizeBy: none
+		sourceColumn: organization_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column connected_organization
+		dataType: string
+		lineageTag: cc1ad315-e2ea-4ec0-811f-d5a993f9ba5f
+		summarizeBy: none
+		sourceColumn: connected_organization
+
+		annotation SummarizationSetBy = Automatic
+
+	column candidate_id
+		dataType: string
+		lineageTag: 2f6efa49-abc0-4d8e-9b6b-cfd85ab57c4b
+		summarizeBy: none
+		sourceColumn: candidate_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column interest_group
+		dataType: string
+		lineageTag: 279b3570-19b0-413c-a659-622a9926efa0
+		summarizeBy: none
+		sourceColumn: interest_group
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Committees = m
+		mode: import
+		source =
+				let
+					Source = Parquet.Document(File.Contents(DataFolder & "\dim_committees.parquet"))
+				in
+					Source
+
+	annotation PBI_ResultType = Table
+

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-13T20:28:31",
+  "checked_at": "2026-12-13T21:06:52",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 118,
+  "passed": 119,
   "failed": 0,
   "not_checked": 0,
-  "total": 118,
+  "total": 119,
   "results": [
     {
       "group": "leaks",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "290 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "313 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -803,6 +803,13 @@
       "status": "passed",
       "passed": true,
       "detail": "6 checks on a planted copy: no person, description, expression, path or data in the output or the saved results; scans/model/ is git-ignored; nothing goes to the ledger or AI"
+    },
+    {
+      "group": "model files",
+      "check": "the committed FEC model names no person: no user folder, email or OneDrive address in any file git would commit under powerbi/",
+      "status": "passed",
+      "passed": true,
+      "detail": "22 files under powerbi/ that git would commit, none with a person inside; the model reads cleanly with nothing restricted"
     },
     {
       "group": "model files",

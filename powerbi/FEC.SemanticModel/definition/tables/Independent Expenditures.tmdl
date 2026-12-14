@@ -1,0 +1,211 @@
+table 'Independent Expenditures'
+	lineageTag: 4e7937fe-1a17-4b51-b647-cfa3889761fc
+
+	/// Total dollars of independent expenditures reported to the FEC for the 2024 cycle, counting each transaction once after amendments.
+	measure 'Total Independent Expenditures' = SUM('Independent Expenditures'[amount])
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Spending
+		lineageTag: 09112ee9-d2a0-490b-a282-3fc22d99fe65
+
+	measure 'Independent Expenditures Opposing' = CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose")
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Spending
+		lineageTag: b0830f84-665f-401f-9514-67841b02bba8
+
+	/// Number of distinct candidates that independent expenditures supported or opposed, counted by FEC candidate ID.
+	measure 'Candidates Targeted' = DISTINCTCOUNT('Independent Expenditures'[candidate_id])
+		formatString: #,0
+		displayFolder: Spending
+		lineageTag: 7f2b4a9f-7cba-4223-b28c-5b9dadea2350
+
+	/// Row count used by other measures.
+	measure _Rows = COUNTROWS('Independent Expenditures')
+		formatString: 0
+		isHidden
+		displayFolder: Helpers
+		lineageTag: 327ff638-1e7a-46a1-a34e-c3b8541d2f99
+
+	column ie_id
+		dataType: string
+		isHidden
+		lineageTag: 08c86d5e-56f3-4e8a-aa5e-8e3264749bb3
+		summarizeBy: none
+		sourceColumn: ie_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column spender_id
+		dataType: string
+		isHidden
+		lineageTag: 8ec74fe1-08bc-4946-a83c-9803b724bc2c
+		summarizeBy: none
+		sourceColumn: spender_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column candidate_id
+		dataType: string
+		isHidden
+		lineageTag: 773b4394-9cdc-4e59-a357-cdd5fa401415
+		summarizeBy: none
+		sourceColumn: candidate_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column spender_name_reported
+		dataType: string
+		lineageTag: 89c540c4-d102-4a64-957c-966049a1a0c0
+		summarizeBy: none
+		sourceColumn: spender_name_reported
+
+		annotation SummarizationSetBy = Automatic
+
+	column candidate_name_reported
+		dataType: string
+		lineageTag: 53c8274e-4a2c-48f5-ac26-37f41f345376
+		summarizeBy: none
+		sourceColumn: candidate_name_reported
+
+		annotation SummarizationSetBy = Automatic
+
+	column election_cycle
+		dataType: int64
+		formatString: 0
+		lineageTag: 9ac1693e-cc2b-4945-b30d-b425da680379
+		summarizeBy: sum
+		sourceColumn: election_cycle
+
+		annotation SummarizationSetBy = Automatic
+
+	column election_type
+		dataType: string
+		lineageTag: 7c465ecd-9a97-4b7d-83f2-8969c2db51e9
+		summarizeBy: none
+		sourceColumn: election_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column support_oppose
+		dataType: string
+		lineageTag: b3c62f8e-58f4-4935-ae10-5b97f12de808
+		summarizeBy: none
+		sourceColumn: support_oppose
+
+		annotation SummarizationSetBy = Automatic
+
+	column amount
+		dataType: double
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		lineageTag: 50dc9fca-aa9c-4fdc-84b6-d4eaa06cc956
+		summarizeBy: sum
+		sourceColumn: amount
+
+		annotation SummarizationSetBy = Automatic
+
+	column expenditure_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: b332731c-d499-4424-99e5-d9f1d6e30855
+		summarizeBy: none
+		sourceColumn: expenditure_date
+
+		variation Variation
+			isDefault
+			relationship: 29a7280c-ddb9-462b-9be8-a938ee81a7f3
+			defaultHierarchy: LocalDateTable_557bc20f-279c-4a36-9aba-94cac35ec972.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column dissemination_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: dc36e43f-d58c-40fb-9ad6-8655cd7e6161
+		summarizeBy: none
+		sourceColumn: dissemination_date
+
+		variation Variation
+			isDefault
+			relationship: d12ccd6e-7b3f-46ec-81ad-2f2bf424c2b3
+			defaultHierarchy: LocalDateTable_8903f4e8-1847-4f57-b400-cc13342dba4a.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column filing_received_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: efd3a22a-5c7d-4306-bb8b-134c68e379fa
+		summarizeBy: none
+		sourceColumn: filing_received_date
+
+		variation Variation
+			isDefault
+			relationship: a1bb82ac-8e4e-4330-b008-5ed8336d0ea5
+			defaultHierarchy: LocalDateTable_cd657b8a-4cbd-4112-a18a-b3eacd54e6b4.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column purpose
+		dataType: string
+		lineageTag: 08548fd9-befb-4f25-a32f-f291de37ed75
+		summarizeBy: none
+		sourceColumn: purpose
+
+		annotation SummarizationSetBy = Automatic
+
+	column payee_name
+		dataType: string
+		lineageTag: eb755a89-7e13-4083-85f8-3d646506bad4
+		summarizeBy: none
+		sourceColumn: payee_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column file_num
+		dataType: int64
+		formatString: 0
+		lineageTag: 8b0faf8d-c399-4058-ba81-1022061fe6c2
+		summarizeBy: sum
+		sourceColumn: file_num
+
+		annotation SummarizationSetBy = Automatic
+
+	column transaction_id
+		dataType: string
+		lineageTag: dd83a711-8335-4774-9371-427f50389372
+		summarizeBy: none
+		sourceColumn: transaction_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column amendment_indicator
+		dataType: string
+		lineageTag: 3d866df6-9fc0-4a8b-ab4e-fc73b31aa2ad
+		summarizeBy: none
+		sourceColumn: amendment_indicator
+
+		annotation SummarizationSetBy = Automatic
+
+	column image_number
+		dataType: string
+		lineageTag: 8f48461b-6272-45d3-8661-5a45df315c81
+		summarizeBy: none
+		sourceColumn: image_number
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Independent Expenditures' = m
+		mode: import
+		source =
+				let
+					Source = Parquet.Document(File.Contents(DataFolder & "\fct_independent_expenditures.parquet"))
+				in
+					Source
+
+	annotation PBI_ResultType = Table
+

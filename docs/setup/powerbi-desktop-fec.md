@@ -8,6 +8,22 @@ free and works offline.
 The plan is `docs/plans/model_pbip.md` (section 13). Once you've saved the model (step 10), commit 3 adds it to
 `model_source.folders` and runs the checks.
 
+**How it was built (2026-12-13).** The owner changed the plan: Claude Code wrote the PBIP project from the Parquet
+schemas only (DuckDB `DESCRIBE`, no rows) following the steps below, and the owner opened it in Desktop, refreshed,
+saved and closed it. What Desktop changed on that save: the report moved to the folder format (`definition/pages/`);
+auto date/time added three hidden `LocalDateTable_*` tables, a `DateTableTemplate_*` table and three date
+relationships; `election_cycle` and `file_num` got `summarizeBy: sum` (automatic); `amount` became `double`; the
+compatibility level went to 1606; the model's annotations are written flush left; CRLF line endings (git stores LF;
+the reader's fingerprint is the same either way). Desktop left `Candidates.tmdl` untouched, so `election_year` still has
+no summarize setting. No `Copilot/` folder (free Desktop). `.pbi/` holds the cache and local settings; git ignores it.
+
+**What the checks find:** 14 files read, 7 tables (3 from Parquet, 4 calculated date tables), 69 columns, 4 measures,
+5 relationships, 2 synonyms, nothing restricted. 15 passed, 43 failed, 1 not checked, 49 nothing to check. Every table
+traces to its mart (`dbt: fct_independent_expenditures`, `dim_candidates`, `dim_committees`); `election_cycle` fails
+as a year column set to Sum; `election_year` is not checked; the 3 tables and 38 visible columns have no description
+(C6 drafts them) and the "Opposing" measure is blank on purpose. The content fingerprint is pinned in
+`tests/test_fec_model.py`.
+
 ## Why Parquet
 
 Desktop can't read the DuckDB file (`data/fec.duckdb`) without an ODBC driver. An ODBC driver needs administrator

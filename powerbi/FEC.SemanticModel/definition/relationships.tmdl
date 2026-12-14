@@ -1,0 +1,23 @@
+relationship a35f96b6-14a3-4270-a6f9-f9ca1db358ac
+	fromColumn: 'Independent Expenditures'.spender_id
+	toColumn: Committees.committee_id
+
+relationship 592da105-b401-4a0a-b327-34bcdb32a6d1
+	fromColumn: 'Independent Expenditures'.candidate_id
+	toColumn: Candidates.candidate_id
+
+relationship 29a7280c-ddb9-462b-9be8-a938ee81a7f3
+	joinOnDateBehavior: datePartOnly
+	fromColumn: 'Independent Expenditures'.expenditure_date
+	toColumn: LocalDateTable_557bc20f-279c-4a36-9aba-94cac35ec972.Date
+
+relationship d12ccd6e-7b3f-46ec-81ad-2f2bf424c2b3
+	joinOnDateBehavior: datePartOnly
+	fromColumn: 'Independent Expenditures'.dissemination_date
+	toColumn: LocalDateTable_8903f4e8-1847-4f57-b400-cc13342dba4a.Date
+
+relationship a1bb82ac-8e4e-4330-b008-5ed8336d0ea5
+	joinOnDateBehavior: datePartOnly
+	fromColumn: 'Independent Expenditures'.filing_received_date
+	toColumn: LocalDateTable_cd657b8a-4cbd-4112-a18a-b3eacd54e6b4.Date
+

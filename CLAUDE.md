@@ -175,11 +175,11 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/export_marts.py` | Copies the three dbt marts to Parquet in the git-ignored `data/powerbi/` for Power BI Desktop (a pipeline step after `dbt build`); shares no code with the model reader |
 | `scripts/countersign_core/model_rules.py` + `docs/model_checks.md` | The checks on Power BI model files (C5, commit 2), `scan_model.py --checks`: `model.read`, descriptions through `rubric.yml`'s `power_bi_tables`, `power_bi_columns` and `power_bi_measures` (vague phrases, the name again, supporting measures by convention, R-057), `model.id_columns.summarize` (R-074: ID and year columns, named as such; `summarizeBy` missing is not checked), `model.table.source` (R-051: each table's source, personal storage, the dbt model of the same name); switches in `model_checks:`; results in the git-ignored `scans/model/` and on the Status screen, never to AI or the ledger. The fixture's `expected_checks.json` is compared in the pipeline (`--expect-fixture`) |
 | `fixtures/powerbi_model/contoso/` | The made-up Power BI model (`Contoso Sales.SemanticModel`, TMDL, no data); its README says what each part proves |
-| `docs/setup/powerbi-desktop-fec.md` | How the owner builds the FEC PBIP model in Power BI Desktop (C5, commit 3) |
+| `powerbi/` + `docs/setup/powerbi-desktop-fec.md` | The FEC demo PBIP model (C5, commit 3) and how it was made, what Desktop changed on save and what the checks find |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C5 (Power BI model files: commits 1 and 2 built)
+## Current work: Connectors phase, step C5 done (Power BI model files); C6 next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -298,8 +298,13 @@ and `tests/test_rubric_power_bi.py` proves every ledger entry still verifies and
 `organization.yml` gains `model_checks:` (descriptions and vague phrases, supporting measures, ID columns with the
 demo-only year pattern whose findings say "year column", lineage) and `model_source.keep_runs`; `Access.MODEL_FILES`;
 results in the git-ignored `scans/model/` and a Status screen section; the made-up model gains `Date[Year]`, and its
-results are pinned in `expected_checks.json` (pipeline and CI, `--expect-fixture`). Next: commit 3, on the owner's FEC
-model.
+results are pinned in `expected_checks.json` (pipeline and CI, `--expect-fixture`). **Commit 3 is built:** the FEC model,
+`powerbi/FEC.pbip` with `FEC.SemanticModel/` and `FEC.Report/`, written by Claude Code from the Parquet schemas (no rows)
+and opened, refreshed and saved in Desktop by the owner (2026-12-13); `.pbi/` stays git-ignored. It is in the demo's
+`model_source.folders`. Its tables read `data/powerbi/*.parquet` through the `DataFolder` parameter and each traces to
+its dbt mart; Desktop added auto date/time tables and set `election_cycle` to Sum (failed), and left `election_year`
+with no setting (not checked). `tests/test_fec_model.py` pins its fingerprint and results; a safety check proves no
+file under `powerbi/` names a person. What Desktop changed is in `docs/setup/powerbi-desktop-fec.md`. C5 is done.
 
 ## Earlier: step 2, the review app
 

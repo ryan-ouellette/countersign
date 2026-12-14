@@ -4205,6 +4205,33 @@ def _():
             "in the output or the saved results; scans/model/ is git-ignored; nothing goes to the ledger or AI")
 
 
+@check("model files", "the committed FEC model names no person: no user folder, email or OneDrive address in any file "
+                      "git would commit under powerbi/")
+def _():
+    import subprocess
+    from countersign_core import pbip_model
+    from countersign_core.service_scan import identity_patterns_for
+    from countersign_core.project import Project
+    folder = PROJECT_ROOT / "powerbi" / "FEC.SemanticModel"
+    if not folder.is_dir():
+        raise NotChecked("powerbi/FEC.SemanticModel isn't in this checkout")
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "powerbi"],
+                            cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+    if listed.returncode != 0:
+        raise NotChecked("git ls-files failed: run this inside the git checkout")
+    files = [f for f in listed.stdout.split("\0") if f]
+    assert files, "git sees no file under powerbi/"
+    assert not any("/.pbi/" in f or f.endswith(".abf") for f in files), "a .pbi/ or .abf file would be committed"
+    patterns = identity_patterns_for(Project(PROJECT_ROOT))
+    found = [f for f in files if patterns.found_in((PROJECT_ROOT / f).read_text(encoding="utf-8", errors="replace"))]
+    assert not found, f"a person is inside {len(found)} committed file(s): {', '.join(sorted(found))}"
+    model = pbip_model.read_model("powerbi/FEC.SemanticModel", folder, 2048 * 1024, patterns)
+    assert model.problem is None and not model.not_checked, "the FEC model doesn't read cleanly"
+    assert not model.restricted, f"{len(model.restricted)} restricted values in the FEC model"
+    return (f"{len(files)} files under powerbi/ that git would commit, none with a person inside; the model reads "
+            "cleanly with nothing restricted")
+
+
 @check("model files", "no Power BI data file is tracked or staged, and .gitignore keeps them out")
 def _():
     from countersign_core import model_files

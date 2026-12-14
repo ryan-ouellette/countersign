@@ -1,0 +1,24 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["DataFolder","Independent Expenditures","Candidates","Committees"]
+
+annotation PBI_ProTooling = ["DevMode"]
+
+annotation __PBI_TimeIntelligenceEnabled = 1
+
+ref table 'Independent Expenditures'
+ref table Candidates
+ref table Committees
+ref table DateTableTemplate_6cb28de8-add9-47ba-8916-2264426d995c
+ref table LocalDateTable_557bc20f-279c-4a36-9aba-94cac35ec972
+ref table LocalDateTable_8903f4e8-1847-4f57-b400-cc13342dba4a
+ref table LocalDateTable_cd657b8a-4cbd-4112-a18a-b3eacd54e6b4
+
+ref cultureInfo en-US
+

@@ -13,7 +13,10 @@ Status: **approved by the owner on 2026-12-13, with the changes below.** Written
    symbolic link on Linux (CI), so the local pipeline never fails just because a symbolic link can't be made.
 4. Q13: records use 2026-12-13.
 
-**Built so far:** commit 1 (the reader) and commit 2 (the checks), 2026-12-13. Commit 2 as built, where it differs
+**Built:** commit 1 (the reader), commit 2 (the checks) and commit 3 (the FEC model), 2026-12-13. Commit 3 changed
+how the model was made: Claude Code wrote it from the Parquet schemas and the owner opened, refreshed and saved it in
+Desktop; what Desktop changed and what the checks find are in `docs/setup/powerbi-desktop-fec.md`. C5 is done.
+Commits 1 and 2 as built: Commit 2 as built, where it differs
 from the sections below: the made-up model gains one column, `Date[Year]` (int64, set to Sum), so the year pattern has
 something to find; the fixture's results are 28 passed, 15 failed, 3 not checked and 11 nothing to check (every row in
 `expected_checks.json`); `model.read` passes with 20 files; the checks read the model files each time the Status screen

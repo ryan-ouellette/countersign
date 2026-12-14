@@ -1,0 +1,99 @@
+table Candidates
+	lineageTag: ce59d660-c24a-4817-897d-a7e5393e9645
+
+	column candidate_id
+		dataType: string
+		lineageTag: f6e27d80-34a4-4c99-9cbb-7572c49848b5
+		summarizeBy: none
+		sourceColumn: candidate_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column candidate_name
+		dataType: string
+		lineageTag: 2c745c2f-fdf6-4dc9-ac21-215407a9b40c
+		summarizeBy: none
+		sourceColumn: candidate_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column party_code
+		dataType: string
+		lineageTag: 3cce4e3b-5f59-4cfb-a64a-38b40ce011fa
+		summarizeBy: none
+		sourceColumn: party_code
+
+		annotation SummarizationSetBy = Automatic
+
+	column party
+		dataType: string
+		lineageTag: 9d6155b6-ac33-4066-9f35-3516b232ca60
+		summarizeBy: none
+		sourceColumn: party
+
+		annotation SummarizationSetBy = Automatic
+
+	column office
+		dataType: string
+		lineageTag: 2cde76cf-b30c-4deb-99a2-9f813de796a9
+		summarizeBy: none
+		sourceColumn: office
+
+		annotation SummarizationSetBy = Automatic
+
+	column state
+		dataType: string
+		lineageTag: e647c8d3-08ee-421c-8778-0fef8933bf33
+		summarizeBy: none
+		sourceColumn: state
+
+		annotation SummarizationSetBy = Automatic
+
+	column district
+		dataType: string
+		lineageTag: 51da981f-479a-4979-a940-c1218f88c33c
+		summarizeBy: none
+		sourceColumn: district
+
+		annotation SummarizationSetBy = Automatic
+
+	column incumbent_challenger
+		dataType: string
+		lineageTag: f8f008ea-5351-435f-ae6f-1eefc60eb5aa
+		summarizeBy: none
+		sourceColumn: incumbent_challenger
+
+		annotation SummarizationSetBy = Automatic
+
+	column candidate_status
+		dataType: string
+		lineageTag: fbea188e-4950-46b5-b39f-9519122db6f9
+		summarizeBy: none
+		sourceColumn: candidate_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column election_year
+		dataType: int64
+		formatString: 0
+		lineageTag: c9d5dd96-7222-4e96-bd24-de4665ade631
+		sourceColumn: election_year
+
+	column principal_campaign_committee_id
+		dataType: string
+		lineageTag: 3d678a4b-5efc-420e-b89f-8caa9f6e418e
+		summarizeBy: none
+		sourceColumn: principal_campaign_committee_id
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Candidates = m
+		mode: import
+		source =
+				let
+					Source = Parquet.Document(File.Contents(DataFolder & "\dim_candidates.parquet"))
+				in
+					Source
+
+	annotation PBI_ResultType = Table
+
