@@ -1,0 +1,26 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+	annotation PBI_QueryOrder = ["DataFolder","ServerName","Sales","Customers","Targets","Regions","Legacy Orders","Partner Feed","Returns"]
+
+	annotation PBIDesktopVersion = 2.150.0.0 (made up)
+
+ref table Sales
+ref table Customers
+ref table Targets
+ref table Date
+ref table Regions
+ref table 'Legacy Orders'
+ref table 'Partner Feed'
+ref table Returns
+ref table 'Time Intelligence'
+
+ref role 'Region Managers'
+
+ref cultureInfo en-US
+

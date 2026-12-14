@@ -1,0 +1,16 @@
+/// Dates
+table Date
+	lineageTag: 0c0a0000-0000-4000-8000-000000000400
+
+	column Date
+		dataType: dateTime
+		isNameInferred
+		formatString: Long Date
+		lineageTag: 0c0a0000-0000-4000-8000-000000000401
+		summarizeBy: none
+		sourceColumn: [Date]
+
+	partition Date = calculated
+		mode: import
+		source = CALENDAR(DATE(2024, 1, 1), DATE(2024, 12, 31))
+

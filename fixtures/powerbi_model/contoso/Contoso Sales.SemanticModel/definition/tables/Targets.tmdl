@@ -1,0 +1,27 @@
+/// Each region's sales target for the year, from the planning team's file.
+table Targets
+	lineageTag: 0c0a0000-0000-4000-8000-000000000300
+
+	/// The sales region the target is for.
+	column Region
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000000301
+		summarizeBy: none
+		sourceColumn: Region
+
+	/// The region's sales target for the year, in US dollars.
+	column Target
+		dataType: decimal
+		lineageTag: 0c0a0000-0000-4000-8000-000000000302
+		summarizeBy: sum
+		sourceColumn: Target
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+					Source = Csv.Document(File.Contents(DataFolder & "\targets.csv"), [Delimiter=",", Columns=2, Encoding=65001]),
+					Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars=true])
+				in
+					Promoted
+

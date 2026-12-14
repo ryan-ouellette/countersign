@@ -1,0 +1,7 @@
+role 'Region Managers'
+	modelPermission: read
+
+	tablePermission Customers = [ManagerEmail] = "jordan.sample@contoso.example"
+
+	annotation PBI_Id = 0c0a0000000040008000000000000r01
+

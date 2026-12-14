@@ -26,6 +26,8 @@ What is checked:
                the real client limited to its allow-list, offline in CI, no secret in any output, limits kept,
                no unknown status taken as success, the adapter required, scans git-ignored, a made-up fixture
     service rules  a Service rule never passes when it can't run or is switched off, and findings never reach the ledger
+    model files    the Power BI model reader opens only allow-listed files: never .pbi/ (the data cache), never a link
+                   out, never data; people inside the model's text are restricted; no data file is committed
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -3974,6 +3976,225 @@ def _():
     assert not any(_re.search(r"--live\b", line) for line in calls), "run_pipeline.ps1 runs a scan with --live"
     return ("the workflow and run_pipeline.ps1 each run the tenant capture with --if-configured; neither names "
             "--live; with the real adapter it says it runs only by hand")
+
+
+# ---------------------------------------------------------------- model files (Connectors C5)
+
+MODEL_FIXTURE = PROJECT_ROOT / "fixtures" / "powerbi_model" / "contoso" / "Contoso Sales.SemanticModel"
+# The C5 reader's modules: only model_files.read_model_file may open a file, and none may touch data or the network.
+MODEL_READER_MODULES = ("countersign_core/model_files.py", "countersign_core/tmdl.py", "countersign_core/m_source.py",
+                        "countersign_core/pbip_model.py", "scan_model.py")
+DATA_LIBRARIES = {"duckdb", "pandas", "pyarrow", "polars", "sqlite3", "numpy", "fastparquet"}
+MODEL_MARKER = "COUNTERSIGN-PLANTED-DATA-" + "c5a1"     # planted in data files; must never be read or printed
+MODEL_PLANTED_PEOPLE = ("jordan.sample", "jordan_contoso_example", "Users\\jordan")
+
+
+def _model_copy() -> Path:
+    """A throwaway copy of the made-up model, with Desktop's data cache and per-user settings planted next to it."""
+    import shutil
+    base = Path(tempfile.mkdtemp(prefix="countersign_model_", dir=TMP))
+    folder = base / MODEL_FIXTURE.name
+    shutil.copytree(MODEL_FIXTURE, folder)
+    (folder / ".pbi").mkdir()
+    (folder / ".pbi" / "cache.abf").write_text(f"{MODEL_MARKER} rows of model data", encoding="utf-8")
+    (folder / ".pbi" / "localSettings.json").write_text('{"user": "%s"}' % MODEL_MARKER, encoding="utf-8")
+    return folder
+
+
+def _read_model_recording(folder: Path) -> tuple[object, list[str], str]:
+    """Read a model the way scan_model.py does, recording every path handed to open and everything printed."""
+    import builtins
+    import contextlib
+    import io
+    from unittest import mock
+    import scan_model
+    from countersign_core import pbip_model
+    from countersign_core.service_scan import identity_patterns
+    opened: list[str] = []
+    real_open = builtins.open
+
+    def spy(file, *args, **kwargs):
+        opened.append(str(file))
+        return real_open(file, *args, **kwargs)
+
+    patterns = identity_patterns()
+    out = io.StringIO()
+    with mock.patch("builtins.open", spy), mock.patch("io.open", spy), contextlib.redirect_stdout(out):
+        model = pbip_model.read_model("copy", folder, 2048 * 1024, patterns)
+        scan_model.print_counts(model, patterns)
+    return model, opened, out.getvalue()
+
+
+def _make_directory_link(link: Path, target: Path) -> None:
+    """A directory junction on Windows (no administrator or Developer Mode needed), a symbolic link on Linux (CI)."""
+    import os
+    import subprocess
+    if os.name == "nt":
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, timeout=60)
+        if done.returncode != 0 or not link.exists():
+            raise AssertionError("couldn't make a directory junction to test with")
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+@check("model files", "the model reader never opens .pbi/cache.abf or .pbi/localSettings.json, and their data never shows")
+def _():
+    folder = _model_copy()
+    model, opened, printed = _read_model_recording(folder)
+    assert model.problem is None and not model.not_checked, f"the made-up model didn't read cleanly: {model.problem}"
+    touched = [p for p in opened if ".pbi" in Path(p).parts]
+    assert not touched, f"opened {len(touched)} file(s) in .pbi/"
+    assert MODEL_MARKER not in printed, "the planted data marker was printed"
+    assert ".pbi/" in model.left_alone, ".pbi/ wasn't listed as left alone"
+    return f"{len(opened)} files opened while reading the made-up model; none in .pbi/; the planted marker never printed"
+
+
+@check("model files", "only allow-listed model files are opened, all inside the model folder")
+def _():
+    from countersign_core import model_files
+    folder = _model_copy()
+    _, opened, _ = _read_model_recording(folder)
+    root = folder.resolve()
+    bad = []
+    for path in opened:
+        p = Path(path).resolve()
+        if root not in p.parents:
+            bad.append("a file outside the model folder")
+            continue
+        rel = p.relative_to(root).as_posix()
+        if not model_files.allowed(rel):
+            bad.append(rel)
+    assert opened and not bad, f"opened off the allow-list: {bad}"
+    return f"{len(opened)} files opened, each on the allow-list ({', '.join(model_files.ALLOWED[:3])}, the Copilot files)"
+
+
+@check("model files", "no link out of a model folder is followed (a directory junction on Windows, a symbolic link on Linux)")
+def _():
+    from countersign_core import model_files
+    folder = _model_copy()
+    outside = folder.parent / "outside"
+    outside.mkdir()
+    (outside / "planted.tmdl").write_text(f"/// {MODEL_MARKER}\ntable Planted\n\tcolumn C\n", encoding="utf-8")
+    link = folder / "definition" / "tables" / "linked"
+    _make_directory_link(link, outside)
+    assert model_files.is_link(link), "the link made for this check isn't seen as a link"
+    model, opened, printed = _read_model_recording(folder)
+    assert not any("planted" in Path(p).name for p in opened), "a file behind the link was opened"
+    assert MODEL_MARKER not in printed, "text behind the link was printed"
+    assert ("definition/tables/linked", "definition/tables/linked: a link isn't followed") in model.not_checked, \
+        "the link wasn't reported as not checked"
+    try:
+        model_files.read_model_file(folder, "definition/tables/linked/planted.tmdl", 2048 * 1024)
+    except model_files.ModelFileRefused:
+        pass
+    else:
+        raise AssertionError("read_model_file followed a link")
+    kind = "directory junction" if sys.platform == "win32" else "symbolic link"
+    return f"a {kind} to a folder outside the model is listed as not checked and never opened"
+
+
+@check("model files", "the model reader has one open call, refuses paths leaving the folder, and reads nothing else")
+def _():
+    from countersign_core import model_files
+    folder = _model_copy()
+    for rel in ("../outside.tmdl", "C:/Windows/win.ini", "/etc/hosts", ".pbi/cache.abf", "definition/../.pbi/cache.abf"):
+        try:
+            model_files.read_model_file(folder, rel, 2048 * 1024)
+        except model_files.ModelFileRefused:
+            continue
+        raise AssertionError(f"read_model_file read {rel}")
+    found = []
+    for rel in MODEL_READER_MODULES:
+        tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            if name in ("open", "read_text", "read_bytes", "fdopen", "urlopen", "load_workbook"):
+                if not (rel == "countersign_core/model_files.py" and name == "open"):
+                    found.append(f"{rel}:{node.lineno} {name}")
+        opens = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                 and n.func.id == "open"]
+        if rel == "countersign_core/model_files.py":
+            assert len(opens) == 1, f"model_files.py has {len(opens)} open calls, not 1"
+    assert not found, f"file reads outside read_model_file: {found}"
+    return ("read_model_file in model_files.py is the only open call in the reader's modules; .., absolute paths and "
+            ".pbi/ are refused")
+
+
+@check("model files", "the model reader imports no data, network or AI library")
+def _():
+    bad = []
+    for rel in MODEL_READER_MODULES:
+        tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            for n in names:
+                top = n.split(".")[0]
+                if (top in DATA_LIBRARIES or n in NETWORK_IMPORTS or any(n.startswith(m + ".") for m in NETWORK_IMPORTS)
+                        or n in ("urllib.request", "http.client", "http.server")
+                        or top in ("ai_gateway", "streamlit", "export_marts")):
+                    bad.append(f"{rel} imports {n}")
+    assert not bad, "; ".join(bad)
+    return f"{len(MODEL_READER_MODULES)} modules: no {', '.join(sorted(DATA_LIBRARIES))}, network, AI or Streamlit import"
+
+
+@check("model files", "people inside the model's text are restricted and never printed")
+def _():
+    folder = _model_copy()
+    model, _, printed = _read_model_recording(folder)
+    for planted in MODEL_PLANTED_PEOPLE:
+        assert planted in "".join(p.read_text(encoding="utf-8") for p in folder.rglob("*.tmdl")), \
+            "the made-up model no longer plants a person; this check would prove nothing"
+        assert planted not in printed, "a planted person was printed"
+        assert all(planted not in r.where for r in model.restricted), "a planted person is in a restricted label"
+    where = {r.where for r in model.restricted}
+    expected = {"expression DataFolder", "partition Targets source", "role Region Managers",
+                "measure Sales[Notes Link] expression"}
+    assert expected <= where, f"not restricted: {sorted(expected - where)}"
+    return (f"{len(model.restricted)} values restricted in the made-up model (a user folder, a OneDrive address, an RLS "
+            "filter with an email); none of them printed")
+
+
+@check("model files", "no Power BI data file is tracked or staged, and .gitignore keeps them out")
+def _():
+    from countersign_core import model_files
+    found, problem = model_files.staged_or_tracked_data_files(PROJECT_ROOT)
+    if problem:
+        raise NotChecked(f"{problem}: run this inside the git checkout")
+    assert not found, f"tracked or staged Power BI data files: {found}"
+    ignore = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    for line in ("**/.pbi/", "*.abf", "data/powerbi/"):
+        assert line in ignore, f".gitignore lacks {line}"
+    return "git tracks and stages no .pbi/, *.abf or localSettings.json; .gitignore has **/.pbi/, *.abf and data/powerbi/"
+
+
+@check("model files", "the pre-commit hook is on and stops a staged cache.abf")
+def _():
+    import subprocess
+    hook = PROJECT_ROOT / ".githooks" / "pre-commit"
+    staged = subprocess.run(["git", "ls-files", "-s", "--", ".githooks/pre-commit"], cwd=PROJECT_ROOT,
+                            capture_output=True, text=True, timeout=60)
+    if staged.returncode != 0:
+        raise NotChecked("git ls-files failed: run this inside the git checkout")
+    assert staged.stdout.strip(), ".githooks/pre-commit is not tracked by git"
+    assert staged.stdout.startswith("100755"), ".githooks/pre-commit is not executable in git"
+    repo = Path(tempfile.mkdtemp(prefix="countersign_hook_", dir=TMP))
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, timeout=60)
+    cache = repo / "M.SemanticModel" / ".pbi" / "cache.abf"
+    cache.parent.mkdir(parents=True)
+    cache.write_text(MODEL_MARKER, encoding="utf-8")
+    subprocess.run(["git", "add", "-f", "M.SemanticModel/.pbi/cache.abf"], cwd=repo, check=True, capture_output=True,
+                   timeout=60)
+    ident = ["-c", "user.name=Safety check", "-c", "user.email=" + "safety" + "@" + "contoso.example",
+             "-c", f"core.hooksPath={hook.parent.as_posix()}"]
+    done = subprocess.run(["git", *ident, "commit", "-qm", "planted"], cwd=repo, capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode != 0, "the hook let a staged cache.abf be committed"
+    assert "Commit stopped" in done.stdout + done.stderr, "the hook stopped the commit without saying why"
+    return "tracked and executable; a staged .pbi/cache.abf in a throwaway repository is refused with the reason"
 
 
 # ---------------------------------------------------------------- generated reports

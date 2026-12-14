@@ -51,6 +51,7 @@ BUILT = {
     "semantic_model_platform": ("dbt",),
     "governance_catalog": ("none",),
     "service_scanner": ("none", "fixture", "powerbi_admin_api"),
+    "model_source": ("none", "pbip_folder"),
 }
 LATER = {
     "identity": ("sso",),
@@ -58,6 +59,14 @@ LATER = {
     "semantic_model_platform": ("power_bi",),
     "governance_catalog": ("collibra",),
     "service_scanner": (),
+    "model_source": ("repo_api", "powerbi_modeling_mcp"),
+}
+# Known ways in that Countersign must not use, with the reason (Connectors C5, docs/plans/model_pbip.md section 3).
+NOT_ALLOWED = {
+    "model_source": {
+        "fabric_definition": "not allowed: Fabric's Get Semantic Model Definition call needs read and write "
+                             "permission on the model and a ReadWrite scope, which breaks the read-only rule",
+    },
 }
 # Must match ai_gateway.PROVIDERS (a safety check compares them; the core never imports the gateway).
 AI_PROVIDERS = ("claude", "gemini", "ollama")
@@ -213,6 +222,8 @@ def _adapter(name: str) -> Check:
             return [f"{key}: must be one adapter name, found {_kind(value)}"]
         if value in built:
             return []
+        if value in NOT_ALLOWED.get(name, {}):
+            return [f"{key}: {value} is {NOT_ALLOWED[name][value]}; must be {' or '.join(built)}"]
         if value in LATER[name]:
             return [f"{key}: {value} isn't built yet; must be {' or '.join(built)}"]
         return [f'{key}: unknown adapter "{value}"; built: {", ".join(built)}']
@@ -484,6 +495,52 @@ def _days(key: str, value: Any, _: Project) -> list[str]:
     if _is_int(value) and value >= 1:
         return []
     return [f"{key}: must be a whole number of at least 1, found {_kind(value)}"]
+
+
+# ---------------------------------------------------------------- Power BI model files (Connectors C5)
+
+MODEL_FOLDER_SUFFIX = ".SemanticModel"
+MAX_MODEL_FOLDERS = 100
+_DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def _model_folders(key: str, value: Any, _: Project | None) -> list[str]:
+    """model_source.folders: PBIP semantic model folders. Relative to the project folder (forward slashes, never ..) or
+    absolute (a drive path). Whether a folder exists is worked out when the models are read (not checked, with the
+    reason), so a clone missing on one machine doesn't make the whole file invalid."""
+    if not isinstance(value, list):
+        return [f"{key}: must be a list of *{MODEL_FOLDER_SUFFIX} folders ([] for none), found {_kind(value)}"]
+    if len(value) > MAX_MODEL_FOLDERS:
+        return [f"{key}: at most {MAX_MODEL_FOLDERS} folders"]
+    problems: list[str] = []
+    seen: list[str] = []
+    for i, folder in enumerate(value):
+        where = f"{key}[{i}]"
+        if not isinstance(folder, str) or not folder.strip():
+            problems.append(f"{where}: must be a folder path, found {_kind(folder)}")
+            continue
+        absolute = bool(_DRIVE_PATH.match(folder)) or folder.startswith(("/", "\\\\"))
+        if not absolute and "\\" in folder:
+            problems.append(f"{where}: a relative path uses forward slashes")
+            continue
+        parts = [p for p in re.split(r"[\\/]+", folder) if p]
+        if ".." in parts or "." in parts:
+            problems.append(f"{where}: may not contain . or .. parts")
+            continue
+        if any(p.lower() == ".pbi" for p in parts):
+            problems.append(f"{where}: may not be inside a .pbi folder (the data cache and local settings)")
+            continue
+        if not parts or not parts[-1].lower().endswith(MODEL_FOLDER_SUFFIX.lower()):
+            problems.append(f"{where}: must be a PBIP semantic model folder, whose name ends in {MODEL_FOLDER_SUFFIX}")
+            continue
+        norm = "/".join(parts).lower()
+        for other in seen:
+            if norm == other:
+                problems.append(f"{where}: listed twice")
+            elif norm.startswith(other + "/") or other.startswith(norm + "/"):
+                problems.append(f"{where}: is inside another listed folder, or holds one")
+        seen.append(norm)
+    return problems
 
 
 # ---------------------------------------------------------------- Service rules (Connectors C3)
@@ -842,6 +899,8 @@ SHAPE: dict = {
         "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
         "service_scanner": Leaf(_adapter("service_scanner"), "built: none, fixture, powerbi_admin_api; read by scan_service.py"),
+        "model_source": Leaf(_adapter("model_source"), "built: none, pbip_folder (Power BI model files on disk, read "
+                                                       "only, no network); read by scan_model.py"),
     },
     "signing": {
         "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
@@ -870,6 +929,10 @@ SHAPE: dict = {
                                       "last full scan is this old (720 hours: Microsoft's 30-day modifiedSince limit)"),
         "identity_patterns": Leaf(_identity_patterns, "built; added to the built-in identity patterns ("
                                   + ", ".join(IDENTITY_PATTERNS_BUILT_IN) + "), which are always on"),
+    },
+    "model_source": {
+        "folders": Leaf(_model_folders, "built; the *.SemanticModel folders scan_model.py reads (C5)"),
+        "max_file_kb": Leaf(_whole_number(16, 10240), "built; a bigger model file isn't read: not checked"),
     },
     "tenant_capture": {
         "tenant_settings": Leaf(_flag, "built; asked of the tenant capture (C4b): tenant settings (groups restricted)"),

@@ -1,0 +1,45 @@
+table Customers
+	lineageTag: 0c0a0000-0000-4000-8000-000000000200
+
+	column CustomerKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 0c0a0000-0000-4000-8000-000000000201
+		summarizeBy: none
+		sourceColumn: CustomerKey
+
+	/// The customer's trading name, as on their contract.
+	column CustomerName
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000000202
+		summarizeBy: none
+		sourceColumn: CustomerName
+
+	column Segment
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000000203
+		summarizeBy: none
+		sourceColumn: Segment
+
+	column CustomerCode
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000000204
+		sourceColumn: CustomerCode
+
+	column ManagerEmail
+		dataType: string
+		isHidden
+		lineageTag: 0c0a0000-0000-4000-8000-000000000205
+		summarizeBy: none
+		sourceColumn: ManagerEmail
+
+	partition Customers = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(ServerName, "SalesDW"),
+					dbo_Customer = Source{[Schema="dbo",Item="Customer"]}[Data]
+				in
+					dbo_Customer
+

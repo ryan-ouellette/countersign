@@ -1,0 +1,19 @@
+/// Orders from the old order system, kept for comparing years before the move.
+table 'Legacy Orders'
+	lineageTag: 0c0a0000-0000-4000-8000-000000000600
+
+	/// The order's number in the old order system.
+	column LegacyOrderNumber
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000000601
+		summarizeBy: none
+		sourceColumn: LegacyOrderNumber
+
+	partition 'Legacy Orders' = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database("sql.contoso.example", "Archive", [Query="EXEC dbo.usp_LegacyOrders"])
+				in
+					Source
+

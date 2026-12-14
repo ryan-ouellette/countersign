@@ -1,0 +1,17 @@
+relationship 0c0a0000-0000-4000-8000-000000000901
+	fromColumn: Sales.CustomerID
+	toColumn: Customers.CustomerKey
+
+relationship 0c0a0000-0000-4000-8000-000000000902
+	fromColumn: Returns.OrderID
+	toColumn: Sales.OrderID
+
+relationship 0c0a0000-0000-4000-8000-000000000903
+	fromColumn: Sales.OrderDate
+	toColumn: Date.Date
+
+relationship 0c0a0000-0000-4000-8000-000000000904
+	isActive: false
+	fromColumn: Targets.Region
+	toColumn: Regions.Region
+

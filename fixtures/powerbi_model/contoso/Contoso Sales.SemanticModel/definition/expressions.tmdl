@@ -1,0 +1,10 @@
+expression DataFolder = "C:\Users\jordan.sample\Documents\Contoso" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 0c0a0000-0000-4000-8000-000000000001
+
+	annotation PBI_ResultType = Text
+
+expression ServerName = "sql.contoso.example" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 0c0a0000-0000-4000-8000-000000000002
+
+	annotation PBI_ResultType = Text
+

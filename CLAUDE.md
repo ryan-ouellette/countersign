@@ -96,6 +96,15 @@ only signed metadata counts. This repo is the reference implementation on public
   restricted as a whole, worked out when a scan is read; the built-in patterns can't be switched off. The tenant
   capture (`scan_service.py --tenant --live`) saves to the git-ignored `scans/tenant/`; it never saves credential
   details, and security group names and IDs, capacity admins, pipeline and app users and app publishers are restricted.
+- **Power BI model files are read only, from an allow-list.** `scripts/scan_model.py` reads PBIP semantic model folders
+  on disk (`adapters.model_source`: `none` or `pbip_folder`; `model_source.folders`) and calls no service. It opens only
+  `definition.pbism`, `.platform`, `definition/**/*.tmdl` and the `Copilot/` files named in
+  `countersign_core/model_files.py`, through its one open call; never `.pbi/` (`cache.abf` is a copy of the model's
+  data, `localSettings.json` is per-user), never a data file, never a link out, and it never decodes entered data. The
+  same identity patterns restrict a person inside any model text; RLS filter text is always restricted. Nothing from a
+  model goes to AI or the ledger. `.githooks/pre-commit` refuses a staged `.pbi/`, `*.abf` or `localSettings.json`, and
+  `scan_model.py` won't run while git tracks or stages one. Claude never opens a `.pbi/` folder either. Fabric's Get
+  Semantic Model Definition call is not allowed (it needs write permission; `docs/plans/model_pbip.md` section 3).
 
 ## Environment
 
@@ -104,7 +113,7 @@ only signed metadata counts. This repo is the reference implementation on public
 - Set `$env:PYTHONUTF8 = "1"` before running dbt or mf.
 - Run `dbt` and `mf` from inside `fec_semantic\`. Partial parsing is off on purpose.
 - Pinned toolkit: dbt-core 1.12.7, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, duckdb 2.0.1, mcp 2.3.0,
-  streamlit 1.67.0, pyyaml 6.0.4.
+  streamlit 1.67.0, pyyaml 6.0.4, sqlglot 30.34.0 (parses native SQL in Power BI queries, C5).
 - `$env:COUNTERSIGN_OFFLINE = "1"` turns on the gateway's offline mode locally (no real model calls, `.env`
   not read). Leave it unset to draft with a real model.
 - Tests and safety checks change a throwaway copy of `organization.yml` by meaning, never by matching its lines
@@ -160,10 +169,16 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
+| `scripts/scan_model.py` + `countersign_core/pbip_model.py` | Power BI model files (C5, R-047): `scan_model.py --read` prints counts only for each configured PBIP model; `pbip_model.py` builds the model (tables, columns, measures, descriptions, display folders, summarize settings, relationships, synonyms, roles, AI instructions) with each item's key (`pbi:<model>:<kind>:<table>[:<item>]`), lineageTag, file and lines, and fingerprint, for C6 and C7; people inside any text restricted |
+| `scripts/countersign_core/model_files.py` | The model file allow-list and the one way to open a model file (`read_model_file`): never `.pbi/`, never a link, never outside the folder, never over `max_file_kb`; the data-file rules shared with `.githooks/pre-commit` |
+| `scripts/countersign_core/tmdl.py`, `m_source.py` | A small TMDL reader (a line it can't place makes the file not checked) and each table's own source from its M text (database table, native SQL through sqlglot, file, web, another query, entered data, couldn't check) |
+| `scripts/export_marts.py` | Copies the three dbt marts to Parquet in the git-ignored `data/powerbi/` for Power BI Desktop (a pipeline step after `dbt build`); shares no code with the model reader |
+| `fixtures/powerbi_model/contoso/` | The made-up Power BI model (`Contoso Sales.SemanticModel`, TMDL, no data); its README says what each part proves |
+| `docs/setup/powerbi-desktop-fec.md` | How the owner builds the FEC PBIP model in Power BI Desktop (C5, commit 3) |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C4 (Service rules, second set: C4a and C4b built)
+## Current work: Connectors phase, step C5 (Power BI model files: commit 1 built)
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -266,7 +281,18 @@ workspaces up in the saved scan of the same adapter and tenant nearest the captu
 "[App]" copy of a report (`appId` or `originalReportId` naming another report in the workspace) is skipped by R-081 and
 R-082 and counted on one line, and the capture counts a person written as a graph ID, sign-in name or address in several
 places once. The Status screen has a "Tenant capture" line; `expected_rules.json` has 106 rows; 25 rule lines in seven
-groups. C4 is done; next is C5.
+groups. C4 is done.
+
+C5 is `docs/plans/model_pbip.md` (approved 2026-12-13 with the owner's changes, three commits). **Commit 1 is built:**
+`adapters.model_source` (`none`, `pbip_folder`; `repo_api` and `powerbi_modeling_mcp` reserved; `fabric_definition` not
+allowed) and `model_source` (`folders`, `max_file_kb`); the file allow-list and its one open call
+(`countersign_core/model_files.py`); a TMDL reader (`tmdl.py`); each table's own source from its M text (`m_source.py`,
+native SQL through sqlglot, pinned); the model (`pbip_model.py`) with keys, places and fingerprints; `scan_model.py
+--read` (counts only); the made-up model (`fixtures/powerbi_model/contoso/`); `export_marts.py` (marts to Parquet for
+Desktop); `.githooks/pre-commit` against data files; the "model files" safety checks (a directory junction on Windows, a
+symbolic link on Linux, for the link check); and `docs/setup/powerbi-desktop-fec.md` for the owner's FEC model. Next:
+commit 2, the checks (rubric sections for Power BI items, ID and year columns set to Sum, each table's source linked to
+a dbt mart, results on the Status screen and in `scans/model/`), then commit 3 on the owner's FEC model.
 
 ## Earlier: step 2, the review app
 

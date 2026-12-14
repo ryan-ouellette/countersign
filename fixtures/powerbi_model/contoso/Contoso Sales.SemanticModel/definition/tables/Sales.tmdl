@@ -1,0 +1,102 @@
+/// Completed orders from the sales warehouse, one row per order, with any returned amount.
+table Sales
+	lineageTag: 0c0a0000-0000-4000-8000-000000000100
+
+	/// Revenue from completed orders, in US dollars, after returns. Excludes tax and shipping.
+	measure 'Net Revenue' = SUM(Sales[Amount]) - SUM(Sales[ReturnAmount])
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Revenue
+		lineageTag: 0c0a0000-0000-4000-8000-000000000101
+
+	measure 'Order Count' = DISTINCTCOUNT(Sales[OrderID])
+		formatString: 0
+		lineageTag: 0c0a0000-0000-4000-8000-000000000102
+
+	measure 'Margin %' =
+			DIVIDE(
+				[Net Revenue] - SUM(Sales[Cost]),
+				[Net Revenue]
+			)
+		formatString: 0.0%
+		displayFolder: Revenue
+		lineageTag: 0c0a0000-0000-4000-8000-000000000103
+
+	/// Row count used by other measures.
+	measure _Rows = COUNTROWS(Sales)
+		isHidden
+		displayFolder: Helpers
+		lineageTag: 0c0a0000-0000-4000-8000-000000000104
+
+	/// Where the sales notes are kept, for the report's footnote.
+	measure 'Notes Link' = "https://contoso.example/personal/jordan_contoso_example/Documents/sales-notes.xlsx"
+		displayFolder: Helpers
+		lineageTag: 0c0a0000-0000-4000-8000-000000000105
+
+	/// The order's number in the sales warehouse.
+	column OrderID
+		dataType: int64
+		formatString: 0
+		lineageTag: 0c0a0000-0000-4000-8000-000000000110
+		summarizeBy: none
+		sourceColumn: OrderID
+
+		annotation SummarizationSetBy = User
+
+	/// The customer who placed the order. Joins to Customers.
+	column CustomerID
+		dataType: int64
+		formatString: 0
+		lineageTag: 0c0a0000-0000-4000-8000-000000000111
+		summarizeBy: sum
+		sourceColumn: CustomerID
+
+		annotation SummarizationSetBy = Automatic
+
+	column OrderDate
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 0c0a0000-0000-4000-8000-000000000112
+		summarizeBy: none
+		sourceColumn: OrderDate
+
+	/// Amount
+	column Amount
+		dataType: decimal
+		formatString: \$#,0.00
+		lineageTag: 0c0a0000-0000-4000-8000-000000000113
+		summarizeBy: sum
+		sourceColumn: Amount
+
+	/// The amount refunded for returned items, in US dollars; zero when nothing was returned.
+	column ReturnAmount
+		dataType: decimal
+		formatString: \$#,0.00
+		lineageTag: 0c0a0000-0000-4000-8000-000000000114
+		summarizeBy: sum
+		sourceColumn: ReturnAmount
+
+	column Cost
+		dataType: decimal
+		isHidden
+		lineageTag: 0c0a0000-0000-4000-8000-000000000115
+		summarizeBy: sum
+		sourceColumn: Cost
+
+	/// The order's amount less anything returned, in US dollars.
+	column 'Net Amount' = Sales[Amount] - Sales[ReturnAmount]
+		dataType: decimal
+		formatString: \$#,0.00
+		lineageTag: 0c0a0000-0000-4000-8000-000000000116
+		summarizeBy: sum
+
+	partition Sales = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database(ServerName, "SalesDW"),
+					Orders = Value.NativeQuery(Source, "SELECT o.OrderID, o.CustomerID, o.OrderDate, o.Amount, o.Cost,#(lf)  COALESCE(r.ReturnAmount, 0) AS ReturnAmount#(lf)FROM dbo.Orders o#(lf)LEFT JOIN dbo.Returns r ON r.OrderID = o.OrderID", null, [EnableFolding=true])
+				in
+					Orders
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,19 @@
+/// TBD
+table 'Partner Feed'
+	lineageTag: 0c0a0000-0000-4000-8000-000000000700
+
+	/// The partner's own ID for the row.
+	column FeedID
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000000701
+		summarizeBy: none
+		sourceColumn: FeedID
+
+	partition 'Partner Feed' = m
+		mode: import
+		source =
+				let
+					Source = Contoso.Feed("https://partners.contoso.example/feed")
+				in
+					Source
+

@@ -28,6 +28,10 @@ adapters:
                                            # made-up tenant in fixtures/powerbi_service/, no network) and
                                            # powerbi_admin_api (Microsoft's admin scanner APIs: sign-in values in
                                            # .env, runs only by hand with scan_service.py --live, never in CI)
+  model_source: pbip_folder                # Power BI model files (C5), read only, from folders on disk; no network.
+                                           # Built: none, pbip_folder. Reserved: repo_api (Azure DevOps or GitHub
+                                           # API), powerbi_modeling_mcp. Not allowed: fabric_definition (needs write
+                                           # permission; docs/plans/model_pbip.md section 3)
 
 signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
@@ -72,6 +76,13 @@ service_scan:                              # what the Power BI Service scan asks
                                            # onedrive_personal, email, windows_user_folder, mac_user_folder,
                                            # linux_home_folder, onedrive_consumer. Add your own as name: pattern
     home_share: '(?i)\\\\files\.contoso\.example\\home\\[^\\\s"'']+'   # made-up file-share home folders
+
+model_source:                              # where Power BI model files are read from (adapters.model_source:
+                                           # pbip_folder). Only allow-listed files are opened: never .pbi/ (the data
+                                           # cache and local settings), never a data file, never a link out
+  folders:                                 # *.SemanticModel folders, relative to the project folder or absolute
+    - "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"   # the made-up model (contoso.example)
+  max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
 
 tenant_capture:                            # the tenant capture (scan_service.py --tenant, Connectors C4b), read only.
                                            # Same adapter as service_scanner. Saved in scans/tenant/ (git-ignored),

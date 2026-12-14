@@ -1,0 +1,42 @@
+cultureInfo en-US
+
+	linguisticMetadata =
+			{
+			  "Version": "1.0.0",
+			  "Language": "en-US",
+			  "DynamicImprovement": "HighConfidence",
+			  "Entities": {
+				"sales": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Sales"}},
+				  "State": "Generated",
+				  "Terms": [{"sales": {"State": "Generated"}}, {"orders": {"Type": "Noun"}}]
+				},
+				"sales.amount": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Sales", "ConceptualProperty": "Amount"}},
+				  "State": "Generated",
+				  "Terms": [{"amount": {"State": "Generated"}}, {"revenue": {}}, {"sales amount": {}}, {"takings": {"State": "Suggested"}}]
+				},
+				"sales.net_revenue": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Sales", "ConceptualProperty": "Net Revenue"}},
+				  "Terms": [{"net revenue": {"State": "Generated"}}, {"net sales": {}}, {"revenue after returns": {}}]
+				},
+				"customers": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Customers"}},
+				  "Terms": [{"customers": {"State": "Generated"}}, {"clients": {}}]
+				},
+				"customers.customer_name": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Customers", "ConceptualProperty": "CustomerName"}},
+				  "Terms": [{"customername": {"State": "Generated"}}, {"client name": {}}]
+				},
+				"customers.segment": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Customers", "ConceptualProperty": "Segment"}},
+				  "Terms": [{"segment": {"State": "Generated"}}, {"tier": {}}]
+				},
+				"targets": {
+				  "Definition": {"Binding": {"ConceptualEntity": "Targets"}},
+				  "Terms": [{"targets": {"State": "Generated"}}, {"goals": {}}]
+				}
+			  }
+			}
+		contentType: json
+

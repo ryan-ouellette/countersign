@@ -29,6 +29,10 @@ from countersign_core.project import Project  # noqa: E402
 from countersign_core import settings_edit  # noqa: E402
 from countersign_core.signing import commit, plan_sign  # noqa: E402
 
+# The made-up Power BI model (Connectors C5), as organization.yml names it, and where it is in this repository.
+MODEL_FIXTURE_REL = "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"
+MODEL_FIXTURE = ROOT / MODEL_FIXTURE_REL
+
 REAL_TARGET = ROOT / "fec_semantic" / "target"
 HAS_MANIFEST = (REAL_TARGET / "manifest.json").exists()
 HAS_REAL_BUILD = HAS_MANIFEST and (REAL_TARGET / "run_results.json").exists()
@@ -184,9 +188,12 @@ class TempProject(unittest.TestCase):
 
 
 def start_from_known_adapters(project: Project) -> None:
-    """Every temporary copy starts on the fixture scanner, whatever the owner's local organization.yml says (it may be
-    switched to powerbi_admin_api for a live run, or laid out differently). Changed by meaning: layout and comments kept."""
+    """Every temporary copy starts on the fixture scanner and the made-up Power BI model, whatever the owner's local
+    organization.yml says (it may be switched to powerbi_admin_api for a live run, list other model folders, or be laid
+    out differently). Changed by meaning: layout and comments kept."""
     settings_edit.set_value(project.settings, "adapters.service_scanner", "fixture")
+    settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")
+    settings_edit.set_value(project.settings, "model_source.folders", [MODEL_FIXTURE_REL])
 
 
 class ScanProject(unittest.TestCase):
@@ -219,3 +226,41 @@ class ScanProject(unittest.TestCase):
 
     def set_adapter(self, adapter: str) -> None:
         settings_edit.set_value(self.project.settings, "adapters.service_scanner", adapter)
+
+
+def make_directory_link(link: Path, target: Path) -> None:
+    """A link to a folder: a directory junction on Windows (no administrator or Developer Mode needed), a symbolic
+    link elsewhere (Linux CI). Raises when neither can be made, so a test can't pass without one."""
+    import subprocess
+    if os.name == "nt":
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, timeout=60)
+        if done.returncode != 0 or not link.exists():
+            raise OSError(f"couldn't make a directory junction: {done.stderr.decode(errors='replace').strip()}")
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+class ModelCopy(unittest.TestCase):
+    """A throwaway copy of the made-up Power BI model (Connectors C5), to damage or plant things in."""
+
+    MARKER = "COUNTERSIGN-PLANTED-DATA-" + "7d41"     # must never appear in any output or result
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+        self.folder = self.base / "models" / MODEL_FIXTURE.name
+        shutil.copytree(MODEL_FIXTURE, self.folder)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, rel: str, text: str) -> Path:
+        path = self.folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        return path
+
+    def plant_data_cache(self) -> None:
+        """What Power BI Desktop leaves next to a model: its data cache and per-user settings, holding the marker."""
+        self.write(".pbi/cache.abf", f"{self.MARKER} rows of model data")
+        self.write(".pbi/localSettings.json", '{"note": "%s"}' % self.MARKER)

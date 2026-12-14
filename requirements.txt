@@ -6,6 +6,10 @@ dbt-metricflow[dbt-duckdb]==0.16.0
 duckdb==2.0.1
 pyyaml==6.0.4
 
+# SQL parser: reads the native SQL inside a Power BI table's query to list the tables it reads (Connectors C5,
+# scripts/countersign_core/m_source.py). Parses text only; no network. Also installed by metricflow (sqlglot>=20).
+sqlglot==30.34.0
+
 # MCP: Countersign's own MCP server (scripts/mcp_server.py), and the test client in the safety checks.
 mcp==2.3.0
 

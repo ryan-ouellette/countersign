@@ -1,0 +1,29 @@
+/// Time calculations to apply to any measure: the year to date, or the value as it is.
+table 'Time Intelligence'
+	lineageTag: 0c0a0000-0000-4000-8000-000000001000
+
+	calculationGroup
+
+		calculationItem YTD = CALCULATE(SELECTEDMEASURE(), DATESYTD('Date'[Date]))
+
+		calculationItem Current = SELECTEDMEASURE()
+
+	/// Which time calculation to apply.
+	column 'Time Calculation'
+		dataType: string
+		lineageTag: 0c0a0000-0000-4000-8000-000000001001
+		summarizeBy: none
+		sourceColumn: Name
+		sortByColumn: Ordinal
+
+	column Ordinal
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 0c0a0000-0000-4000-8000-000000001002
+		summarizeBy: sum
+		sourceColumn: Ordinal
+
+	partition 'Time Intelligence' = calculationGroup
+		mode: import
+

@@ -1,0 +1,38 @@
+#!/bin/sh
+# Countersign pre-commit hook (Connectors C5): never commit a Power BI data file.
+# Turned on by setup.ps1 (git config --local core.hooksPath .githooks), like the pre-push hook.
+#
+# A PBIP project's .pbi/ folder holds a copy of the model's DATA (cache.abf) and per-user settings
+# (localSettings.json). This stops the commit if any staged path is inside a .pbi folder, ends in .abf, or is
+# named localSettings.json, and says which rule matched. Plain sh and git only, so it is quick on every commit.
+# git commit --no-verify skips it; the safety checks (and CI) still find such a file in git.
+
+found=0
+tab=$(printf '\t')
+# Staged paths that are added, copied, modified or renamed (a deletion is fine).
+git diff --cached --name-only --diff-filter=ACMR -z | tr '\0' '\n' > "${TMPDIR:-/tmp}/countersign-staged.$$" || exit 1
+while IFS= read -r path; do
+    [ -z "$path" ] && continue
+    lower=$(printf '%s' "$path" | tr 'A-Z' 'a-z')
+    reason=""
+    case "/$lower/" in
+        */.pbi/*) reason="inside a .pbi folder (a Power BI data cache and local settings)" ;;
+    esac
+    if [ -z "$reason" ]; then
+        case "$lower" in
+            *.abf) reason="an .abf file (a Power BI model's data)" ;;
+            localsettings.json|*/localsettings.json) reason="localSettings.json (Power BI's per-user settings)" ;;
+        esac
+    fi
+    if [ -n "$reason" ]; then
+        echo "pre-commit: $path${tab}is $reason. Commit stopped."
+        found=1
+    fi
+done < "${TMPDIR:-/tmp}/countersign-staged.$$"
+rm -f "${TMPDIR:-/tmp}/countersign-staged.$$"
+
+if [ "$found" -ne 0 ]; then
+    echo "pre-commit: unstage it with: git restore --staged PATH"
+    exit 1
+fi
+exit 0

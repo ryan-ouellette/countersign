@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "tables": [
+	{"name": "Sales", "columns": ["OrderDate", "Amount"], "measures": ["Net Revenue"]},
+	{"name": "Customers", "columns": ["CustomerName", "Segment"]}
+  ]
+}

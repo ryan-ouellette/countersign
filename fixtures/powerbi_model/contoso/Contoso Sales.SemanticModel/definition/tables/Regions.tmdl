@@ -1,0 +1,19 @@
+table Regions
+	isHidden
+	lineageTag: 0c0a0000-0000-4000-8000-000000000500
+
+	column Region
+		dataType: string
+		isHidden
+		lineageTag: 0c0a0000-0000-4000-8000-000000000501
+		summarizeBy: none
+		sourceColumn: Region
+
+	partition Regions = m
+		mode: import
+		source =
+				let
+					Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45W8s1PSk3OLCoBAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Region = _t])
+				in
+					Source
+

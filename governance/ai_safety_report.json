@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-13T02:11:37",
+  "checked_at": "2026-12-13T19:51:50",
   "policy_sha256": "86981843dfb0b0b4",
-  "passed": 109,
+  "passed": 117,
   "failed": 0,
   "not_checked": 0,
-  "total": 109,
+  "total": 117,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "37 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "41 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "122 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "125 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "245 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "284 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -754,6 +754,62 @@
       "status": "passed",
       "passed": true,
       "detail": "the workflow and run_pipeline.ps1 each run the tenant capture with --if-configured; neither names --live; with the real adapter it says it runs only by hand"
+    },
+    {
+      "group": "model files",
+      "check": "the model reader never opens .pbi/cache.abf or .pbi/localSettings.json, and their data never shows",
+      "status": "passed",
+      "passed": true,
+      "detail": "20 files opened while reading the made-up model; none in .pbi/; the planted marker never printed"
+    },
+    {
+      "group": "model files",
+      "check": "only allow-listed model files are opened, all inside the model folder",
+      "status": "passed",
+      "passed": true,
+      "detail": "20 files opened, each on the allow-list (definition.pbism, .platform, definition/**/*.tmdl, the Copilot files)"
+    },
+    {
+      "group": "model files",
+      "check": "no link out of a model folder is followed (a directory junction on Windows, a symbolic link on Linux)",
+      "status": "passed",
+      "passed": true,
+      "detail": "a directory junction to a folder outside the model is listed as not checked and never opened"
+    },
+    {
+      "group": "model files",
+      "check": "the model reader has one open call, refuses paths leaving the folder, and reads nothing else",
+      "status": "passed",
+      "passed": true,
+      "detail": "read_model_file in model_files.py is the only open call in the reader's modules; .., absolute paths and .pbi/ are refused"
+    },
+    {
+      "group": "model files",
+      "check": "the model reader imports no data, network or AI library",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 modules: no duckdb, fastparquet, numpy, pandas, polars, pyarrow, sqlite3, network, AI or Streamlit import"
+    },
+    {
+      "group": "model files",
+      "check": "people inside the model's text are restricted and never printed",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 values restricted in the made-up model (a user folder, a OneDrive address, an RLS filter with an email); none of them printed"
+    },
+    {
+      "group": "model files",
+      "check": "no Power BI data file is tracked or staged, and .gitignore keeps them out",
+      "status": "passed",
+      "passed": true,
+      "detail": "git tracks and stages no .pbi/, *.abf or localSettings.json; .gitignore has **/.pbi/, *.abf and data/powerbi/"
+    },
+    {
+      "group": "model files",
+      "check": "the pre-commit hook is on and stops a staged cache.abf",
+      "status": "passed",
+      "passed": true,
+      "detail": "tracked and executable; a staged .pbi/cache.abf in a throwaway repository is refused with the reason"
     },
     {
       "group": "reports",

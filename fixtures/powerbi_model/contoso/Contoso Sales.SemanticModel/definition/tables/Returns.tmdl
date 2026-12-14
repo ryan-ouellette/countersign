@@ -1,0 +1,27 @@
+/// Orders with a return, taken from Sales so both always agree.
+table Returns
+	lineageTag: 0c0a0000-0000-4000-8000-000000000800
+
+	column OrderID
+		dataType: int64
+		formatString: 0
+		lineageTag: 0c0a0000-0000-4000-8000-000000000801
+		sourceColumn: OrderID
+
+	/// The amount refunded for the order, in US dollars.
+	column ReturnAmount
+		dataType: decimal
+		lineageTag: 0c0a0000-0000-4000-8000-000000000802
+		summarizeBy: sum
+		sourceColumn: ReturnAmount
+
+	partition Returns = m
+		mode: import
+		source =
+				let
+					Source = Sales,
+					Returned = Table.SelectRows(Source, each [ReturnAmount] > 0),
+					Kept = Table.SelectColumns(Returned, {"OrderID", "ReturnAmount"})
+				in
+					Kept
+

@@ -34,6 +34,12 @@ adapters:
                                            # principal whose sign-in values are in .env; it runs only by hand
                                            # (scan_service.py --live) and never in CI. Setup:
                                            # docs/setup/powerbi-trial-tenant.md
+  model_source: none                       # Power BI model files (PBIP, TMDL format), read only, from folders on
+                                           # disk such as a clone of your team's repository; no network. none: no
+                                           # model is read, so every model check shows "not checked". pbip_folder:
+                                           # read the folders in model_source.folders. Not built yet: repo_api,
+                                           # powerbi_modeling_mcp. Not allowed: fabric_definition (it needs write
+                                           # permission on the model)
 
 signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
@@ -79,6 +85,13 @@ service_scan:                              # what the Power BI Service scan asks
                                            # mac_user_folder, linux_home_folder, onedrive_consumer. Each is
                                            # name: regular expression, for example a file share's home folders:
                                            #   home_share: '(?i)\\\\files\.example\.com\\home\\[^\\]+'
+
+model_source:                              # where Power BI model files are read from (adapters.model_source:
+                                           # pbip_folder). Only allow-listed files are opened: never .pbi/ (the data
+                                           # cache and local settings), never a data file, never a link out
+  folders: []                              # your *.SemanticModel folders, relative to the project folder or
+                                           # absolute, for example C:/repos/sales-models/Sales.SemanticModel
+  max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
 
 tenant_capture:                            # the tenant capture (scan_service.py --tenant, Connectors C4b), read only.
                                            # Same adapter as service_scanner. Saved in scans/tenant/ (git-ignored),
