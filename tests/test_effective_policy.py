@@ -129,7 +129,7 @@ class PolicyTest(unittest.TestCase):
         mechanics = yaml.safe_load((ROOT / "governance" / "ai_policy.yml").read_text(encoding="utf-8"))
         self.assertEqual(sorted(mechanics), sorted(ai_policy.MECHANICS_KEYS))
         self.assertEqual(policy, {**mechanics, **DEMO_SENSITIVITY})
-        self.assertEqual(len(policy), 13)
+        self.assertEqual(len(policy), 14)          # 13 until C6 commit 1 added expression_text
         self.assertEqual(fingerprint(policy), DEMO_POLICY_SHA)
         self.assertEqual(fingerprint(Gateway(env={}, responder=stand_in).policy), DEMO_POLICY_SHA)
 

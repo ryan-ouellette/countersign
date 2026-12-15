@@ -90,7 +90,14 @@ model_source:                              # where Power BI model files are read
                                            # pbip_folder). Only allow-listed files are opened: never .pbi/ (the data
                                            # cache and local settings), never a data file, never a link out
   folders: []                              # your *.SemanticModel folders, relative to the project folder or
-                                           # absolute, for example C:/repos/sales-models/Sales.SemanticModel
+                                           # absolute, for example C:/repos/sales-models/Sales.SemanticModel.
+                                           # An entry may also be a map, to give the model a level for AI drafting:
+                                           #   - folder: C:/repos/sales-models/Sales.SemanticModel
+                                           #     sensitivity: internal   # public, internal, confidential, restricted;
+                                           #                             # left out: unclassified (unclassified_as)
+                                           #     lowered_because: "..."  # only when below Countersign's suggestion
+                                           #     owner: <signer ID>      # who signs the model's items
+                                           # People, M, connections and RLS text never reach AI, whatever the level
   max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
   keep_runs: 30                            # saved model check results kept in scans/model/ (git-ignored); 1 to 1000
 

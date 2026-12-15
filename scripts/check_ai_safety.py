@@ -28,6 +28,8 @@ What is checked:
     service rules  a Service rule never passes when it can't run or is switched off, and findings never reach the ledger
     model files    the Power BI model reader opens only allow-listed files: never .pbi/ (the data cache), never a link
                    out, never data; people inside the model's text are restricted; no data file is committed
+    model drafting  what a Power BI model item may send to AI (C6): never M, connections, RLS or people; a level never
+                   lifts a restricted value; a level below the suggestion needs a reason; the demo's levels are pinned
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -1461,7 +1463,7 @@ def _():
         f"the combined policy's fingerprint is {actual}, not the pinned {DEMO_POLICY_SHA}. If you changed "
         "ai_policy.yml or organization.yml's sensitivity block on purpose, update DEMO_POLICY_SHA in "
         "scripts/countersign_core/policy_baseline.py in the same commit")
-    return f"ai_policy.yml plus organization.yml's sensitivity block = {DEMO_POLICY_SHA}, the same as before step 8"
+    return f"ai_policy.yml plus organization.yml's sensitivity block = {DEMO_POLICY_SHA} (moved once in C6 commit 1)"
 
 
 @check("policy", "a sensitivity key in both files stops the gateway")
@@ -4269,6 +4271,146 @@ def _():
     assert done.returncode != 0, "the hook let a staged cache.abf be committed"
     assert "Commit stopped" in done.stdout + done.stderr, "the hook stopped the commit without saying why"
     return "tracked and executable; a staged .pbi/cache.abf in a throwaway repository is refused with the reason"
+
+
+# ---------------------------------------------------------------- AI drafting for Power BI items (C6)
+
+DRAFT_REASON = "Made-up sales data with no real customers in it"
+NEVER_IN_A_PIECE = MODEL_PLANTED_PEOPLE + ("Csv.Document", "File.Contents", "Sql.Database", "Table.FromRows",
+                                           "Binary.Decompress", "IsParameterQuery", "tablePermission")
+
+
+def _contoso_items():
+    """The made-up model as read, with its items, and a level for it as a throwaway settings copy would give it."""
+    from countersign_core import model_levels as ml, model_pieces as mp, pbip_model as pm
+    from countersign_core.service_scan import identity_patterns_for
+    patterns = identity_patterns_for(_Project(PROJECT_ROOT))
+    model = pm.read_model("fixtures/x", MODEL_FIXTURE, 2048 * 1024, patterns)
+    if model.problem:
+        raise NotChecked(f"the made-up model couldn't be read: {model.problem}")
+    return model, mp.model_items(model), patterns, ml, mp
+
+
+def _lowered(ml, sensitivity: str = "internal", suggestion: str = "confidential"):
+    entry = {"folder": "fixtures/x", "sensitivity": sensitivity, "lowered_because": DRAFT_REASON}
+    return ml.model_level(entry, ml.Suggestion(suggestion, "basis"), "confidential")
+
+
+@check("policy", "formula comments are always stripped, and kept literals count as at least confidential")
+def _():
+    from countersign_core import ai_policy, model_levels as ml, model_pieces as mp
+    for mode in ai_policy.EXPRESSION_TEXT_CHOICES:
+        kept = mp.strip_expression('SUM(T[a]) // jordan.sample\n/* jordan.sample */ -- jordan.sample', mode)
+        assert "jordan" not in kept and kept == "SUM(T[a])", f"{mode} kept a comment: {kept!r}"
+    assert mp.strip_expression('T[a] = "jordan.sample"', ai_policy.STRIP_LITERALS) == 'T[a] = "…"', "a literal stayed"
+    assert set(ai_policy.EXPRESSION_TEXT_CHOICES) == {"strip_literals_and_comments", "strip_comments"}, (
+        "expression_text gained a value: nothing may keep comments")
+    data = {**load_mechanics(_Project(PROJECT_ROOT)), "expression_text": "keep_comments"}
+    assert any(p.startswith("expression_text:") for p in ai_policy.mechanics_problems(data, [], _Project(PROJECT_ROOT))), (
+        "an unknown expression_text was accepted")
+    public = _lowered(ml, "public", "public")
+    assert mp.expression_level(public, ai_policy.STRIP_COMMENTS) == "confidential", "kept literals went out as public"
+    assert REAL_POLICY["expression_text"] == ai_policy.STRIP_LITERALS, "the demo doesn't strip literals"
+    return "comments removed in both modes; an unknown value refused; literals kept means at least confidential"
+
+
+@check("model drafting", "M text, connections, parameters, RLS, role members, entered data and people are never built "
+                         "into a piece, and the gateway withholds every restricted one")
+def _():
+    from countersign_core import ai_policy
+    model, items, patterns, ml, mp = _contoso_items()
+    level = _lowered(ml)
+    gateway = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder())
+    built = withheld = 0
+    for mode in ai_policy.EXPRESSION_TEXT_CHOICES:
+        for table, item in items:
+            result = mp.item_pieces(model, table, item, level, mode, patterns)
+            for piece in result.pieces:
+                built += 1
+                assert piece.kind in mp.KINDS, f"{piece.source}: kind {piece.kind}"
+                if piece.sensitivity != "restricted":
+                    found = [w for w in NEVER_IN_A_PIECE if w in piece.text]
+                    assert not found, f"{piece.source} carries {found} below restricted"
+            pieces = [Item(p.kind, p.text, p.source, p.sensitivity, p.label) for p in result.pieces]
+            for audience in ("claude", "ollama", "gemini", "mcp_agent"):
+                sent, out = gateway.prepare(audience, pieces)
+                withheld += len(out)
+                for item_sent in sent:
+                    found = [w for w in NEVER_IN_A_PIECE if w in item_sent.text]
+                    assert not found, f"{item_sent.source} would reach {audience} with {found}"
+    assert built, "no piece was built for the made-up model"
+    return f"{built} pieces built for the made-up model in both modes; none carries a planted person or M below " \
+           f"restricted; {withheld} withheld by the gateway across four audiences"
+
+
+@check("model drafting", "a model's level never lifts a restricted value or name, and a restricted model sends nothing")
+def _():
+    model, items, patterns, ml, mp = _contoso_items()
+    from countersign_core.ai_policy import STRIP_COMMENTS
+    public = _lowered(ml, "public")
+    notes = next(i for t, i in items if i.name == "Notes Link")
+    table = next(t for t, i in items if i is notes)
+    expression = [p for p in mp.item_pieces(model, table, notes, public, STRIP_COMMENTS, patterns).pieces
+                  if p.kind == mp.EXPRESSION]
+    assert expression and expression[0].sensitivity == "restricted", "a OneDrive path in a kept literal went out public"
+    targets = next(t for t, i in items if i.name == "Targets" and i is t)
+    pieces = mp.item_pieces(model, targets, targets, public, STRIP_COMMENTS, patterns).pieces
+    assert not [p for p in pieces if p.source.endswith("#source")], "a table with a person in its path sent its source"
+    restricted = _lowered(ml, "restricted")
+    sent = [p for t, i in items for p in mp.item_pieces(model, t, i, restricted, STRIP_COMMENTS, patterns).pieces]
+    assert not sent, f"a restricted model built {len(sent)} pieces"
+    return "a person in a kept literal stays restricted at level public; personal storage sends no source; " \
+           "level restricted builds nothing"
+
+
+@check("model drafting", "a level below Countersign's suggestion without lowered_because is not checked, never sent")
+def _():
+    model, items, patterns, ml, mp = _contoso_items()
+    from countersign_core.ai_policy import STRIP_LITERALS
+    entry = {"folder": "fixtures/x", "sensitivity": "public"}
+    level = ml.model_level(entry, ml.Suggestion("confidential", "basis"), "confidential")
+    assert level.problem and "below Countersign's suggestion" in level.problem, "a lowered level was accepted"
+    unknown = ml.model_level(entry, ml.Suggestion(None, "basis", "needs the dbt manifest"), "confidential")
+    assert unknown.problem, "a level was accepted when the suggestion couldn't be worked out"
+    for lv in (level, unknown):
+        assert not ml.may_receive(REAL_POLICY, "claude", lv), "a refused model may still reach claude"
+        built = [p for t, i in items for p in mp.item_pieces(model, t, i, lv, STRIP_LITERALS, patterns).pieces]
+        assert not built, f"a refused model built {len(built)} pieces"
+    suggestion = ml.suggest(model, {}, None, "confidential")
+    assert suggestion.level == "confidential", f"untraced tables suggested {suggestion.level}"
+    return "refused (not checked) with the reason, below the suggestion and when it can't be worked out; " \
+           "untraced tables suggest confidential"
+
+
+@check("model drafting", "gemini receives a model's metadata only when the model is public")
+def _():
+    model, items, patterns, ml, mp = _contoso_items()
+    from countersign_core.ai_policy import STRIP_LITERALS
+    gateway = Gateway(policy_path=TEST_POLICY, env={}, responder=Recorder())
+    reached = {}
+    for name in ("public", "internal", "confidential"):
+        lv = _lowered(ml, name, "restricted")
+        pieces = [Item(p.kind, p.text, p.source, p.sensitivity, p.label)
+                  for t, i in items for p in mp.item_pieces(model, t, i, lv, STRIP_LITERALS, patterns).pieces]
+        sent, _ = gateway.prepare("gemini", pieces)
+        reached[name] = len([i for i in sent if i.kind in mp.KINDS])
+        assert ml.may_receive(REAL_POLICY, "gemini", lv) == (name == "public"), f"may_receive wrong for {name}"
+    assert reached["public"] > 0 and reached["internal"] == reached["confidential"] == 0, f"gemini got {reached}"
+    return f"gemini gets {reached['public']} pieces at public, none at internal or confidential"
+
+
+@check("model drafting", "the demo's Power BI model levels are the pinned ones")
+def _():
+    from countersign_core.policy_baseline import DEMO_MODEL_LEVELS
+    from countersign_core.settings import load_setting, model_entry
+    entries = [model_entry(e) for e in load_setting(_Project(PROJECT_ROOT), "model_source")["folders"]]
+    found = {e["folder"]: (e["sensitivity"], e["lowered_because"] is not None) for e in entries}
+    assert found == DEMO_MODEL_LEVELS, (
+        f"model_source.folders says {found}, not the pinned {DEMO_MODEL_LEVELS}. Model levels sit outside the policy "
+        "fingerprint; if you changed one on purpose, update DEMO_MODEL_LEVELS in "
+        "scripts/countersign_core/policy_baseline.py in the same commit")
+    shown = ", ".join(f"{Path(k).name} {v[0] or 'none'}" for k, v in sorted(found.items()))
+    return f"{shown}; none lowered"
 
 
 # ---------------------------------------------------------------- generated reports

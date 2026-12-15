@@ -74,7 +74,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
-from . import model_rules, service_rules
+from . import model_levels, model_rules, service_rules
 from . import service_scan as scan
 from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
@@ -245,6 +245,7 @@ class ModelChecksSection:
     failed: list[str] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)
     rows: list[dict] = field(default_factory=list)
+    drafting: list[str] = field(default_factory=list)       # AI drafting (C6): each model's level and who may draft
 
 
 @dataclass
@@ -462,6 +463,10 @@ def _model_checks(project: Project) -> ModelChecksSection:
             section.rows.append({"model": m.name, "check": f.rule_id, "requirement": f.requirement,
                                  "item": f.subject, "result": f.status, "why": "; ".join(f.reasons),
                                  "notes": "; ".join(f.notes)})
+    try:
+        section.drafting = model_levels.status_lines(project)
+    except SettingsError as e:
+        section.drafting = ["Not checked: the settings can't be read: " + (e.problems[0] if e.problems else str(e))]
     findings = [f for m in report.models for f in m.findings]
     for rule_id in model_rules.RULE_ORDER:
         mine = [f for f in findings if f.rule_id == rule_id]

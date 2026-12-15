@@ -9,8 +9,19 @@ Plain data: no network, nothing from the AI side.
 
 from __future__ import annotations
 
-# policy_sha256 of the demo's combined policy (the audit log's fingerprint).
-DEMO_POLICY_SHA = "86981843dfb0b0b4"
+# policy_sha256 of the demo's combined policy (the audit log's fingerprint). Moved once, deliberately, in C6 commit 1
+# (2026-12-13): ai_policy.yml gained the content kinds model_metadata and expression, and expression_text. It was
+# 86981843dfb0b0b4 from step 8 to C5.
+DEMO_POLICY_SHA = "6b3e75fe035a4aeb"
+
+# The demo's Power BI model levels for AI drafting (model_source.folders in organization.yml, C6). They sit outside the
+# policy fingerprint, so they are pinned here on their own (the owner's change 1, 2026-12-13): a safety check fails
+# when the demo's file says anything else, until this pin is updated on purpose in the same commit. Each folder as
+# configured -> (sensitivity, whether lowered_because is set). None: no level (unclassified).
+DEMO_MODEL_LEVELS = {
+    "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel": (None, False),
+    "powerbi/FEC.SemanticModel": ("public", False),
+}
 
 # The demo's sensitivity values, as they were in ai_policy.yml before the move.
 DEMO_SENSITIVITY = {

@@ -27,7 +27,13 @@ from .project import Project
 
 # The mechanics keys, each required in ai_policy.yml.
 MECHANICS_KEYS = ("allowed_kinds", "detectors", "detector_exceptions", "on_detection", "audit_log",
-                  "log_full_prompt", "mcp_sources")
+                  "log_full_prompt", "mcp_sources", "expression_text")
+
+# expression_text (C6): what is removed from a formula (DAX) before it may be sent as kind "expression". Comments are
+# always removed; there is no value that keeps them.
+STRIP_LITERALS = "strip_literals_and_comments"
+STRIP_COMMENTS = "strip_comments"
+EXPRESSION_TEXT_CHOICES = (STRIP_LITERALS, STRIP_COMMENTS)
 
 
 def _where(project: Project, path: Path) -> str:
@@ -71,6 +77,9 @@ def mechanics_problems(data: Any, duplicates: list[str], project: Project) -> li
         problems.append("detector_exceptions: must be a list of patterns ([] for none)")
     if "mcp_sources" in data and not isinstance(data["mcp_sources"], dict):
         problems.append("mcp_sources: must be a map ({} for none)")
+    if "expression_text" in data and data["expression_text"] not in EXPRESSION_TEXT_CHOICES:
+        problems.append(f"expression_text: must be {' or '.join(EXPRESSION_TEXT_CHOICES)}; comments in a formula are "
+                        f"always removed, so nothing keeps them")
     return problems
 
 

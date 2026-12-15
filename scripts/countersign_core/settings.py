@@ -504,10 +504,58 @@ MAX_MODEL_FOLDERS = 100
 _DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 
 
+MODEL_ENTRY_KEYS = ("folder", "sensitivity", "lowered_because", "owner")   # a folder entry written as a map (C6)
+MAX_REASON_CHARS = 500
+_SIGNER_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+
+def _model_entry_problems(where: str, entry: dict) -> list[str]:
+    """The keys of a folder entry written as a map: its level for AI drafting (C6), the reason for a level below
+    Countersign's suggestion, and the model's owner. Whether the level is below the suggestion needs the model and the
+    dbt manifest, so it is worked out where the level is used (countersign_core/model_levels.py), never here."""
+    problems = []
+    for k in entry:
+        if k not in MODEL_ENTRY_KEYS:
+            close = difflib.get_close_matches(str(k), MODEL_ENTRY_KEYS, n=1)
+            name = k if isinstance(k, str) and _WORD.fullmatch(k) else "(name not shown)"
+            problems.append(f"{where}.{name}: unknown key" + (f" (did you mean {close[0]}?)" if close else "")
+                            + f"; a folder entry has {', '.join(MODEL_ENTRY_KEYS)}")
+    if "folder" not in entry:
+        problems.append(f"{where}: a folder entry written as a map needs folder:")
+    if "sensitivity" in entry and entry["sensitivity"] not in LEVELS:
+        problems.append(f"{where}.sensitivity: must be one of {', '.join(LEVELS)} (leave it out for unclassified), "
+                        f"found {_shown_value(entry['sensitivity'])}")
+    if "lowered_because" in entry:
+        reason = entry["lowered_because"]
+        if "sensitivity" not in entry:
+            problems.append(f"{where}.lowered_because: only goes with a sensitivity level")
+        elif not isinstance(reason, str) or len(reason.strip()) < 10:
+            problems.append(f"{where}.lowered_because: must be a sentence saying why the level is below "
+                            f"Countersign's suggestion (at least 10 characters)")
+        elif len(reason) > MAX_REASON_CHARS:
+            problems.append(f"{where}.lowered_because: at most {MAX_REASON_CHARS} characters")
+    if "owner" in entry and (not isinstance(entry["owner"], str) or not _SIGNER_ID.fullmatch(entry["owner"])):
+        problems.append(f"{where}.owner: must be a signer ID from governance/signers.yml")
+    return problems
+
+
+def model_entry(entry: Any) -> dict:
+    """A folder entry as a map with every key: folder, sensitivity (None: unclassified), lowered_because, owner.
+    A plain string is a folder with no level. Call only on a value the settings check accepted."""
+    if isinstance(entry, str):
+        return {"folder": entry, "sensitivity": None, "lowered_because": None, "owner": None}
+    return {"folder": entry["folder"], "sensitivity": entry.get("sensitivity"),
+            "lowered_because": (entry.get("lowered_because") or "").strip() or None, "owner": entry.get("owner")}
+
+
 def _model_folders(key: str, value: Any, _: Project | None) -> list[str]:
     """model_source.folders: PBIP semantic model folders. Relative to the project folder (forward slashes, never ..) or
     absolute (a drive path). Whether a folder exists is worked out when the models are read (not checked, with the
-    reason), so a clone missing on one machine doesn't make the whole file invalid."""
+    reason), so a clone missing on one machine doesn't make the whole file invalid.
+
+    An entry is a folder, or (from C6) a map with folder:, and optionally sensitivity: (the level of the model's
+    metadata for AI drafting), lowered_because: (needed when that level is below Countersign's suggestion) and
+    owner: (the signer ID who signs the model's items)."""
     if not isinstance(value, list):
         return [f"{key}: must be a list of *{MODEL_FOLDER_SUFFIX} folders ([] for none), found {_kind(value)}"]
     if len(value) > MAX_MODEL_FOLDERS:
@@ -516,6 +564,12 @@ def _model_folders(key: str, value: Any, _: Project | None) -> list[str]:
     seen: list[str] = []
     for i, folder in enumerate(value):
         where = f"{key}[{i}]"
+        if isinstance(folder, dict):
+            entry_problems = _model_entry_problems(where, folder)
+            if entry_problems:
+                problems += entry_problems
+                continue
+            folder = folder["folder"]
         if not isinstance(folder, str) or not folder.strip():
             problems.append(f"{where}: must be a folder path, found {_kind(folder)}")
             continue
@@ -969,7 +1023,7 @@ SHAPE: dict = {
                                   + ", ".join(IDENTITY_PATTERNS_BUILT_IN) + "), which are always on"),
     },
     "model_source": {
-        "folders": Leaf(_model_folders, "built; the *.SemanticModel folders scan_model.py reads (C5)"),
+        "folders": Leaf(_model_folders, "built; the *.SemanticModel folders scan_model.py reads (C5); an entry may also set " "the model's sensitivity, lowered_because and owner (C6)"),
         "max_file_kb": Leaf(_whole_number(16, 10240), "built; a bigger model file isn't read: not checked"),
         "keep_runs": Leaf(_keep_runs, "built; saved model check results kept in scans/model/ (git-ignored)"),
     },

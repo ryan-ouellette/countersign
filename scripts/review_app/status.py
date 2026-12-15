@@ -171,6 +171,10 @@ def _model_checks(status) -> None:
         st.error(line)
     for line in section.not_checked:
         st.warning(f"{line} (never counts as passed)")
+    if section.drafting:
+        st.markdown("**AI drafting** (descriptions are drafted through the gateway; a person signs)")
+        for line in section.drafting:
+            (st.warning if "Not checked" in line else st.write)(line)
     if section.rows:
         with st.expander("Every result"):
             st.dataframe(section.rows, hide_index=True, width="stretch")

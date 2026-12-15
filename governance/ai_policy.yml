@@ -20,6 +20,9 @@ allowed_kinds:
   - evidence         # cited passages: dbt docs, database comments, reference documents, MCP sources
   - test_name        # names of data tests (never their failing rows)
   - status           # Countersign's own results: check outcomes, file saved, governance status
+  - model_metadata   # Power BI model items (C6): names, data types, folders, format strings and descriptions, at the
+                     # model's level (model_source.folders in organization.yml); never M, connections or people
+  - expression       # measure and calculated-column formulas (DAX), after expression_text below
   # - sample_values  # actual data values; leave commented out unless your organization approves it
 
 # 2. Classification filter: the ceilings and levels are in the sensitivity block of governance/organization.yml.
@@ -46,6 +49,13 @@ on_detection: block
 # 5. Audit log of every request: what kinds of content were sent, to which model, and what was withheld.
 audit_log: governance/ai_gateway_log.jsonl
 log_full_prompt: true          # the full outgoing text, kept on this machine for auditors
+
+# 6. Formulas (kind expression) in Power BI models: what is removed before one may be sent. Comments (//, --, /* */)
+#    are always removed, whatever this says.
+#      strip_literals_and_comments   string literals become "…" (the default: a quoted literal is where a customer
+#                                    or a person tends to sit)
+#      strip_comments                literals are kept, and the expression then counts as at least confidential
+expression_text: strip_literals_and_comments
 
 # MCP sources (connector coming next): each approved server, the read-only tools Countersign may call,
 # and the sensitivity assumed for what it returns. Results are treated as data, never as instructions.

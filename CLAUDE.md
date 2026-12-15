@@ -148,7 +148,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/ledger_store.py` | The ledger storage interface (`LedgerStore`: `location`, `read_lines`, `head`, `append`; no edit or delete) and its one implementation, `jsonl`, picked by `adapters.ledger_store`. Nothing else opens the ledger file. `append` refuses unless the head is still the one the caller planned against, and writes raw LF bytes in append mode. Also the read-only append-only check across git history (`sign.py check-append`) |
 | `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Every new entry is `"schema": 3` with a `section` (`metadata` today; `service_governance` and `waivers` reserved) and `signer_role`, from a closed field list; the 55 earlier entries (schema 1) count as `metadata` and are never rewritten. Schema numbers never go down. `batch_id`, `batch_size` and `batch_exception` are reserved for bulk sign-off (R-093) and refused until it is built. Only people's decisions go in it, never rule results or scans |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allowed providers and sensitivity ceilings (from `organization.yml`), allow-list, detectors, audit log (the mechanics, in `ai_policy.yml`) |
-| `scripts/countersign_core/ai_policy.py` + `policy_baseline.py` | The one reader of `ai_policy.yml`: `load_policy` joins its mechanics with `organization.yml`'s `sensitivity` block into the policy the gateway, MCP server, `draft_metric.py` and safety checks use. A key in both files stops. The policy fingerprint covers both files; the demo's is pinned in `policy_baseline.py` (`86981843dfb0b0b4`), and a deliberate policy change updates the pin in the same commit |
+| `scripts/countersign_core/ai_policy.py` + `policy_baseline.py` | The one reader of `ai_policy.yml`: `load_policy` joins its mechanics with `organization.yml`'s `sensitivity` block into the policy the gateway, MCP server, `draft_metric.py` and safety checks use. A key in both files stops. The policy fingerprint covers both files; the demo's is pinned in `policy_baseline.py` (`6b3e75fe035a4aeb` from C6 commit 1, when `allowed_kinds` gained `model_metadata` and `expression` and the key `expression_text` came in; `86981843dfb0b0b4` before), and a deliberate policy change updates the pin in the same commit. `policy_baseline.py` also pins the demo's Power BI model levels (`DEMO_MODEL_LEVELS`), which sit outside the fingerprint |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
 | `scripts/check_ai_safety.py`, `ai_exposure_report.py` | Leak tests and the exposure report |
 | `docs/changed_only_scans.md` | How changed-only Service scans work, for a non-technical Power BI admin: an example day, the 30 minutes, the two modified calls, the daily full scan, stale workspaces, call limits |
@@ -174,12 +174,13 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/tmdl.py`, `m_source.py` | A small TMDL reader (a line it can't place makes the file not checked) and each table's own source from its M text (database table, native SQL through sqlglot, file, web, another query, entered data, couldn't check) |
 | `scripts/export_marts.py` | Copies the three dbt marts to Parquet in the git-ignored `data/powerbi/` for Power BI Desktop (a pipeline step after `dbt build`); shares no code with the model reader |
 | `scripts/countersign_core/model_rules.py` + `docs/model_checks.md` | The checks on Power BI model files (C5, commit 2), `scan_model.py --checks`: `model.read`, descriptions through `rubric.yml`'s `power_bi_tables`, `power_bi_columns` and `power_bi_measures` (vague phrases, the name again, supporting measures by convention, R-057), `model.id_columns.summarize` (R-074: ID and year columns, named as such; `summarizeBy` missing is not checked), `model.table.source` (R-051: each table's source, personal storage, the dbt model of the same name); switches in `model_checks:`; results in the git-ignored `scans/model/` and on the Status screen, never to AI or the ledger. The fixture's `expected_checks.json` is compared in the pipeline (`--expect-fixture`) |
+| `scripts/countersign_core/model_levels.py`, `model_pieces.py` + `docs/model_drafting.md` | AI drafting for Power BI items (C6, commit 1; no model is called yet): each model's level from its `model_source.folders` entry (`sensitivity`, `lowered_because`, `owner`), Countersign's suggestion from lineage (the highest level of the dbt models its visible tables trace to; untraced counts as `unclassified_as`), a level below the suggestion refused without `lowered_because`, who may receive it (the gateway's ceiling rule), the Status screen's "AI drafting" lines; and what one item may send (`model_metadata`: kind, names, type, folder, format string, current description, neighbour names, source kind and linked dbt model; `expression`: DAX after `expression_text`, comments always removed) and what is never built (M, connections, parameters, RLS, members, entered data, people) |
 | `fixtures/powerbi_model/contoso/` | The made-up Power BI model (`Contoso Sales.SemanticModel`, TMDL, no data); its README says what each part proves |
 | `powerbi/` + `docs/setup/powerbi-desktop-fec.md` | The FEC demo PBIP model (C5, commit 3) and how it was made, what Desktop changed on save and what the checks find |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C5 done (Power BI model files); C6 next
+## Current work: Connectors phase, step C6 (AI drafts for Power BI items), commit 1 built
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -306,6 +307,13 @@ its dbt mart; Desktop added auto date/time tables and set `election_cycle` to Su
 with no setting (not checked). Before C6 both were set to Don't summarize in the TMDL (C6 commit 0): the FEC checks are
 now 17 passed, 42 failed (the missing descriptions), 0 not checked. `tests/test_fec_model.py` pins its fingerprint and results; a safety check proves no
 file under `powerbi/` names a person. What Desktop changed is in `docs/setup/powerbi-desktop-fec.md`. C5 is done.
+
+C6 is `docs/plans/model_drafting.md` (approved 2026-12-13 with the owner's four changes; commit 0, then three commits;
+bulk sign-off is its own step, C6b, right after). **Commit 1 is built:** a level per model in `model_source.folders` (the FEC
+model public, owner set; Contoso none), Countersign's suggestion from lineage, `lowered_because` for a level below it, the
+demo's levels pinned (`DEMO_MODEL_LEVELS`), the content kinds `model_metadata` and `expression` and `expression_text` in
+`ai_policy.yml` (DAX comments always removed, literals by default), what one item may send (`model_pieces.py`), the Status
+screen's "AI drafting" lines, and the new policy pin `6b3e75fe035a4aeb`. Nothing calls a model yet: the drafter is commit 2.
 
 ## Earlier: step 2, the review app
 

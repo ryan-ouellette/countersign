@@ -80,9 +80,21 @@ service_scan:                              # what the Power BI Service scan asks
 model_source:                              # where Power BI model files are read from (adapters.model_source:
                                            # pbip_folder). Only allow-listed files are opened: never .pbi/ (the data
                                            # cache and local settings), never a data file, never a link out
-  folders:                                 # *.SemanticModel folders, relative to the project folder or absolute
-    - "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"   # the made-up model (contoso.example)
-    - "powerbi/FEC.SemanticModel"          # the FEC demo model (public FEC data, read from data/powerbi/ Parquet)
+  folders:                                 # *.SemanticModel folders, relative to the project folder or absolute. An
+                                           # entry is a folder, or a map with folder: and optionally (C6):
+                                           #   sensitivity: the level of the model's metadata for AI drafting
+                                           #     (public, internal, confidential, restricted; none: unclassified,
+                                           #     which counts as sensitivity.unclassified_as). People, M, connections
+                                           #     and RLS text are never sent, whatever the level
+                                           #   lowered_because: a sentence, needed when the level is below
+                                           #     Countersign's suggestion (from lineage); the commit that adds it is
+                                           #     the admin's approval
+                                           #   owner: the signer ID who signs the model's items
+                                           # The demo's levels are pinned in countersign_core/policy_baseline.py
+    - "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"   # the made-up model (contoso.example): no level
+    - folder: "powerbi/FEC.SemanticModel"  # the FEC demo model (public FEC data, read from data/powerbi/ Parquet)
+      sensitivity: public                  # public FEC data; Countersign suggests public too (3 tables, 3 public marts)
+      owner: ryan-ouellette                # the owner (signers.yml)
   max_file_kb: 2048                        # a bigger file isn't read: not checked. 16 to 10240
   keep_runs: 30                            # saved model check results kept in scans/model/ (git-ignored); 1 to 1000
 

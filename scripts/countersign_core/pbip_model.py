@@ -174,6 +174,8 @@ class ReadPlan:
     folders: list[tuple[str, Path]]             # (as configured, resolved)
     max_bytes: int
     problem: str | None = None                  # why no model is read at all (not checked)
+    entries: dict[str, dict] = field(default_factory=dict)   # folder as configured -> its entry (settings.model_entry):
+                                                # sensitivity, lowered_because, owner (C6)
 
 
 def resolve_folder(project: Project, configured: str) -> Path:
@@ -189,10 +191,12 @@ def models_from_settings(project: Project) -> ReadPlan:
     max_bytes = int(block["max_file_kb"]) * 1024
     if adapter == "none":
         return ReadPlan(adapter, [], max_bytes, "adapters.model_source is none: no Power BI model files are read")
-    folders = [(f, resolve_folder(project, f)) for f in block["folders"]]
+    from .settings import model_entry
+    entries = [model_entry(e) for e in block["folders"]]
+    folders = [(e["folder"], resolve_folder(project, e["folder"])) for e in entries]
     if not folders:
         return ReadPlan(adapter, [], max_bytes, "model_source.folders is empty: add a *.SemanticModel folder")
-    return ReadPlan(adapter, folders, max_bytes)
+    return ReadPlan(adapter, folders, max_bytes, entries={e["folder"]: e for e in entries})
 
 
 # ---------------------------------------------------------------- reading one model
