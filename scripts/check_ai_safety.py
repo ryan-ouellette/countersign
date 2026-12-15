@@ -31,6 +31,8 @@ What is checked:
     model drafting  what a Power BI model item may send to AI (C6): never M, connections, RLS or people; a level never
                    lifts a restricted value; a level below the suggestion needs a reason; the demo's levels are pinned;
                    the drafter's logs and drafts carry the level and no planted person
+    model signing  Power BI drafts (C6): reviewed and signed by a person only; a best guess needs its own confirmation; an
+                   altered or stale draft, or a model that isn't public, is refused (throwaway projects only)
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -364,7 +366,7 @@ def _():
     return "no ledger, signing or snapshot code is reachable from the MCP server"
 
 
-PERSON_ONLY = {"apply_draft", "reject_draft"}   # only a person applies or rejects a draft
+PERSON_ONLY = {"apply_draft", "reject_draft", "reject_powerbi_draft"}   # only a person applies or rejects a draft
 MCP_CORE_ALLOWED = {"countersign_core.drafts"}  # core modules the MCP server may import names from
 
 
@@ -482,7 +484,7 @@ def _():
 
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
-PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store"}
+PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_review"}
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -1014,7 +1016,7 @@ IDENTITY_MODULE = "scripts/countersign_core/identity.py"
 # Names only identity.py, tests and the core callers use. The person's entry points and the AI side never do.
 IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource", "SOURCES", "identity_source",
                       "acting", "current"}
-NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
+NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
                      "scripts/draft_model.py", "scripts/ai_gateway.py",
                      *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
@@ -4401,8 +4403,9 @@ def _():
     return f"gemini gets {reached['public']} pieces at public, none at internal or confidential"
 
 
-def _draft_contoso(level: str, provider: str, answer=None):
+def _draft_contoso(level: str, provider: str, answer=None, reference: str | None = None):
     """Draft the made-up model in a throwaway project at a level, with a stand-in model that gives every item an answer.
+    reference: the level of a made-up reference document, which every item that may then cites with CITED_TEXT.
     Returns (the project folder, the prompts that got past the gateway, what was printed)."""
     import contextlib
     import io
@@ -4420,6 +4423,10 @@ def _draft_contoso(level: str, provider: str, answer=None):
          "lowered_because": DRAFT_REASON}])
     settings_edit.set_value(project.settings, "model_drafting.evidence.dbt", "off")     # its tables trace to no dbt model
     settings_edit.set_value(project.settings, "model_drafting.enabled", True)
+    if reference:
+        (root / "reference").mkdir()
+        (root / "reference" / "orders.md").write_text(
+            f"# Orders\n\nSource: made up\nSensitivity: {reference}\n\nSales orders are counted once each.\n", encoding="utf-8")
     policy = root / "test_policy.yml"
     policy.write_text(yaml.safe_dump({**load_mechanics(_Project(PROJECT_ROOT)), "audit_log": str(root / "audit.jsonl")}),
                       encoding="utf-8")
@@ -4428,6 +4435,9 @@ def _draft_contoso(level: str, provider: str, answer=None):
     def stand_in(system: str, prompt: str, model: str) -> str:
         prompts.append(system + prompt)
         keys = list(dict.fromkeys(re.findall(r"^## Item (pbi:.+)$", prompt, re.MULTILINE)))
+        if CITED_ID in prompt:
+            return yaml.safe_dump([{"item": k, "description": CITED_TEXT, "best_guess": False, "conflicts": [CITED_TEXT],
+                                    "evidence": [{"id": CITED_ID, "used_for": "what is counted"}]} for k in keys])
         return yaml.safe_dump([{"item": k, "description": answer or DRAFT_TEXT, "best_guess": True, "conflicts": []}
                                for k in keys])
 
@@ -4439,6 +4449,8 @@ def _draft_contoso(level: str, provider: str, answer=None):
     return root, prompts, out.getvalue()
 
 
+CITED_ID = "ref:orders.md#3"
+CITED_TEXT = "What the planted note says about each made-up sales order, leaving out orders cancelled before shipping."
 DRAFT_TEXT = "What the item records for each made-up sales order, leaving out orders cancelled before they shipped."
 
 
@@ -4546,6 +4558,145 @@ def _():
         assert calls, f"{rel} has no drafting dry run"
         assert all("--dry-run" in x and "--if-configured" in x for x in calls), f"{rel} runs the drafter for real"
     return "--response-file refused outside CI; run_pipeline.ps1 and the workflow run draft_model.py with --dry-run only"
+
+
+SIGN_ITEM = "pbi:contoso-sales:measure:Sales:Order Count"
+
+
+def _signing_contoso(level: str = "public", reference: str | None = None):
+    """The drafted made-up model in a throwaway project with a made-up signer. Returns (project, who they are)."""
+    from countersign_core.identity import GitIdentity
+    root, _, _ = _draft_contoso(level, "claude", reference=reference)
+    project = _Project(root)
+    who = GitIdentity("Sam Sample", "sam.sample" + "@example.com")
+    project.signers.write_text(yaml.safe_dump({"signers": {"sam-sample": {
+        "name": who.name, "email": who.email, "role": "Business Owner"}}}), encoding="utf-8")
+    return project, who
+
+
+def _try_sign(project, who, **options) -> str | None:
+    """Sign SIGN_ITEM in the throwaway project. Returns None when it was signed, else why not."""
+    from countersign_core import ledger
+    from countersign_core.signing import commit, plan_sign
+    assert project.root.resolve() != PROJECT_ROOT.resolve(), "signing checks never touch the real ledger"
+    plan = plan_sign(project, [SIGN_ITEM], "sam-sample", identity=who, **options)
+    why = "; ".join(plan.problems + [x for c in plan.checks for x in (*c.problems, *c.not_checked)])
+    try:
+        commit(plan)
+    except ledger.LedgerError:
+        assert not (project.root / "governance" / "signoffs.jsonl").exists(), "a refused sign-off wrote to the ledger"
+        assert not project.signed_dir.exists(), "a refused sign-off stored a snapshot"
+        return why
+    return None
+
+
+def _change_draft(project, old: str, new: str) -> None:
+    from countersign_core import model_drafting as md
+    path = md.draft_path(project, "contoso-sales", SIGN_ITEM)
+    text = path.read_text(encoding="utf-8")
+    assert old in text, f"test setup: {old!r} isn't in the draft"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+@check("model signing", "reviewing and rejecting Power BI drafts loads no AI, and no AI-side script loads them")
+def _():
+    import subprocess
+    assert {"pbi_items", "pbi_review"} <= PERSON_MODULES, "AI-side scripts may load the Power BI signing code"
+    probe = ("import sys\n" f"sys.path.insert(0, {str(SCRIPTS)!r})\n" "import review_model, sign\n"
+             f"print(','.join(m for m in {sorted(AI_MODULES)!r} if m in sys.modules))\n")
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"couldn't import review_model.py: {run.stderr.strip()[-300:]}"
+    assert not run.stdout.strip(), f"review_model.py or sign.py loads {run.stdout.strip()}"
+    return "review_model.py and sign.py load no AI-side module; pbi_items and pbi_review are barred from every AI-side script"
+
+
+@check("model signing", "a best guess can't be signed without its own confirmation, whatever its file says")
+def _():
+    project, who = _signing_contoso()
+    assert "--confirm-best-guess" in (_try_sign(project, who) or ""), "a best guess was signed without confirmation"
+    _change_draft(project, "basis: best_guess", "basis: cited")
+    assert _try_sign(project, who), "a best guess relabelled as cited was signed"
+    _change_draft(project, "basis: cited", "basis: best_guess")
+    assert _try_sign(project, who, confirm_best_guess=True) is None, "a confirmed best guess was refused"
+    entry = _read_lines(project.root / "governance" / "signoffs.jsonl")[-1]
+    assert entry.get("note"), "the ledger doesn't say that a best guess was confirmed"
+    return "refused without the confirmation and when relabelled as cited; signed with it, and the ledger entry says so"
+
+
+@check("model signing", "a stale, failing or tampered draft, or one of a model that isn't public, can't be signed")
+def _():
+    tampering = {
+        "a stale draft": lambda p: _change_draft(p, "item_fingerprint: sha256:", "item_fingerprint: sha256:0"),
+        "an added citation": lambda p: _change_draft(p, "evidence: []", "evidence:\n- {id: 'dbt:x', used_for: x, excerpt: x}"),
+        "a failing text marked as passing": lambda p: _change_draft(p, "What the item records", "In 1999 it records"),
+        "a draft the log doesn't know": lambda p: p.draft_log.unlink(),
+    }
+    for what, change in tampering.items():
+        project, who = _signing_contoso()
+        change(project)
+        assert _try_sign(project, who, confirm_best_guess=True), f"{what} was signed"
+    project, who = _signing_contoso("internal")
+    assert "level is internal" in (_try_sign(project, who, confirm_best_guess=True) or ""), "an internal model's item was signed"
+    return f"{len(tampering)} altered drafts and an internal model's draft refused; nothing written to the ledger or snapshots"
+
+
+@check("model signing", "a draft citing evidence that isn't public can't be signed, and the committed log keeps only hashes of "
+                        "it, even for a public model")
+def _():
+    for level in ("internal", "public"):                     # nothing above internal is ever sent to be cited
+        project, who = _signing_contoso(reference=level)
+        log = _read_lines(project.draft_log)
+        lines = [e for e in log if e.get("evidence_cited")]
+        assert any(e["item"] == SIGN_ITEM for e in lines), f"nothing cited the {level} document, so nothing was tested"
+        assert all(e["model_level"] == "public" for e in log), "test setup: the model isn't public"
+        kept = CITED_TEXT in json.dumps(log)
+        why = _try_sign(project, who)
+        if level == "public":
+            assert kept and why is None, f"a draft on public evidence lost its text or was refused: {why}"
+            project, who = _signing_contoso(reference=level)               # the same, but its source is reclassified first
+            document = project.root / "reference" / "orders.md"
+            document.write_text(document.read_text(encoding="utf-8").replace("Sensitivity: public", "Sensitivity: confidential"),
+                                encoding="utf-8")
+            assert "isn't public" in (_try_sign(project, who) or ""), "signed although its source is confidential now"
+            continue
+        assert not kept, f"text resting on a {level} document is in the committed log"
+        assert all("description_sha256" in e and e["evidence_not_public"] == [CITED_ID] for e in lines), "no hash or level"
+        assert "isn't public" in (why or ""), f"a draft citing a {level} document was signed or refused for another reason: {why}"
+    return ("internal evidence: refused with the reason, hashes only; a source made confidential after drafting: refused; "
+            "public evidence: signed, text kept")
+
+
+@check("model signing", "snapshots, the ledger, review output and rejections hold no formula, M text or planted person, and "
+                        "a signed text that isn't in the model yet never counts as signed")
+def _():
+    import contextlib
+    import io
+    from unittest import mock
+    import review_model
+    from countersign_core import pbi_items, pbi_review
+    project, who = _signing_contoso()
+    out = io.StringIO()
+    with mock.patch.object(review_model, "Project", lambda: project), contextlib.redirect_stdout(out), \
+            mock.patch.object(sys, "argv", ["review_model.py", "review", SIGN_ITEM]):
+        try:
+            review_model.main()
+        except SystemExit as e:
+            assert e.code == 0, f"the review failed: {e.code}"
+    assert _try_sign(project, who, confirm_best_guess=True) is None, "the draft couldn't be signed, so nothing was tested"
+    report = pbi_items.report(project)
+    counts = report.models[0].counts
+    assert counts.get(pbi_items.NOT_IN_MODEL) == 1 and not counts.get("signed"), f"counted as signed: {counts}"
+    assert not pbi_items.statuses(project, pbi_items.load(project))[SIGN_ITEM].counts_as_signed, "it counts as signed"
+    pbi_review.reject_powerbi_draft(project, SIGN_ITEM, "not what it counts", identity=who)
+    line = _read_lines(project.draft_log)[-1]
+    assert line["event"] == "rejected" and line["rejected_by"] == "sam-sample", "the rejection doesn't say who"
+    places = {"the review": out.getvalue(), "the ledger": (project.root / "governance" / "signoffs.jsonl").read_text("utf-8"),
+              "a snapshot": "".join(p.read_text("utf-8") for p in project.signed_dir.glob("*.json")),
+              "the draft log": project.draft_log.read_text("utf-8"), "the Status lines": "\n".join(report.lines)}
+    for place, text in places.items():
+        found = [w for w in (*NEVER_IN_A_PIECE, "DISTINCTCOUNT") if w in text]
+        assert not found, f"{found} in {place}"
+    return f"{len(places)} places clean; one item signed, shown as not yet in the model and not counted"
 
 
 @check("model drafting", "the demo's Power BI model levels are the pinned ones")

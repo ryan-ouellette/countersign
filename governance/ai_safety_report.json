@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-14T22:56:16",
+  "checked_at": "2026-12-15T00:10:43",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 130,
+  "passed": 135,
   "failed": 0,
   "not_checked": 0,
-  "total": 130,
+  "total": 135,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "46 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "48 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, pbi_items, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -235,7 +235,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 7 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 8 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "323 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "328 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -894,6 +894,41 @@
       "status": "passed",
       "passed": true,
       "detail": "--response-file refused outside CI; run_pipeline.ps1 and the workflow run draft_model.py with --dry-run only"
+    },
+    {
+      "group": "model signing",
+      "check": "reviewing and rejecting Power BI drafts loads no AI, and no AI-side script loads them",
+      "status": "passed",
+      "passed": true,
+      "detail": "review_model.py and sign.py load no AI-side module; pbi_items and pbi_review are barred from every AI-side script"
+    },
+    {
+      "group": "model signing",
+      "check": "a best guess can't be signed without its own confirmation, whatever its file says",
+      "status": "passed",
+      "passed": true,
+      "detail": "refused without the confirmation and when relabelled as cited; signed with it, and the ledger entry says so"
+    },
+    {
+      "group": "model signing",
+      "check": "a stale, failing or tampered draft, or one of a model that isn't public, can't be signed",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 altered drafts and an internal model's draft refused; nothing written to the ledger or snapshots"
+    },
+    {
+      "group": "model signing",
+      "check": "a draft citing evidence that isn't public can't be signed, and the committed log keeps only hashes of it, even for a public model",
+      "status": "passed",
+      "passed": true,
+      "detail": "internal evidence: refused with the reason, hashes only; a source made confidential after drafting: refused; public evidence: signed, text kept"
+    },
+    {
+      "group": "model signing",
+      "check": "snapshots, the ledger, review output and rejections hold no formula, M text or planted person, and a signed text that isn't in the model yet never counts as signed",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 places clean; one item signed, shown as not yet in the model and not counted"
     },
     {
       "group": "model drafting",

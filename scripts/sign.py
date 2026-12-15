@@ -11,6 +11,9 @@ Usage (from the project root):
                                                        # snapshot; edited items only warn (CI and run_pipeline)
     python scripts/sign.py sign metric:total_independent_expenditures --signer <signer-id>
     python scripts/sign.py sign fct_independent_expenditures --signer <signer-id> --dry-run
+    python scripts/sign.py status --kind pbi           # every Power BI item (Connectors C6)
+    python scripts/sign.py sign "pbi:fec:column:Candidates:party" --signer <signer-id>   # a reviewed AI draft
+        --confirm-best-guess                           # needed when a draft cites no evidence, even with --yes
     python scripts/sign.py revoke metric:candidates_targeted --signer <signer-id> --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
     python scripts/sign.py check-append                # read only: every committed version of the ledger, and
@@ -32,10 +35,11 @@ import argparse
 import os
 import sys
 
-from countersign_core import ledger, rules, snapshots
+from countersign_core import ledger, pbi_items, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
+from countersign_core.settings import SettingsError
 from countersign_core.signing import SignPlan, commit, item_statuses, plan_sign, readiness, revoke, verify
 
 LABELS = {
@@ -59,6 +63,8 @@ def show_plan(plan: SignPlan, verb: str) -> None:
             print(f"         - {p}")
         for n in c.not_checked:
             print(f"         - not checked: {n}")
+        if c.pbi is not None:
+            show_draft(c.pbi)
     for s in plan.skipped:
         print(f"  skip {s}")
     for n in plan.notes:
@@ -70,6 +76,22 @@ def show_plan(plan: SignPlan, verb: str) -> None:
               f"like a failure. Do what each line above says (usually: run dbt build inside fec_semantic), "
               f"then sign again.")
     print()
+
+
+def show_draft(ready) -> None:
+    """A Power BI item's draft, exactly as it would be signed, for the person to read before confirming."""
+    definition = ready.item.definition
+    before = ready.status.definition if ready.status.status in pbi_items.STANDING else None
+    if before is not None and before["description"] != definition["description"]:
+        print(f"         replaces the signed text: {before['description']}")
+    if ready.current_description:
+        print(f"         in the model now: {' '.join(ready.current_description.split())}")
+    print(f"         description: {definition['description']}"
+          + ("  (edited by a person)" if definition["edited_by_person"] else ""))
+    if definition["basis"] == "best_guess":
+        print("         BEST GUESS: no evidence cited")
+    for e in ready.saved.get("evidence") or []:
+        print(f"         evidence {e['id']}: {e['excerpt']}")
 
 
 def confirm(prompt: str) -> bool:
@@ -97,6 +119,8 @@ def _readiness_note(ready) -> str:
 
 def cmd_status(args) -> int:
     project = Project()
+    if args.kind == "pbi":
+        return _pbi_status(project)
     statuses = item_statuses(project)
     ctx, ready = readiness(project, {i: s.item for i, s in statuses.items()})
     print(f"Checks this machine can run: {ctx.dbt.access.describe()}")
@@ -107,6 +131,49 @@ def cmd_status(args) -> int:
         who = f"  by {s.entry['signer']} ({role}) on {s.entry['signed_on']}" if s.entry else ""
         note = f"  [{_readiness_note(ready[item_id])}]" if s.status != ledger.SIGNED else ""
         print(f"  {LABELS[s.status]:<10} {item_id}{who}{note}")
+    if not args.kind:
+        _print_pbi(_pbi_report(project))
+    return 0
+
+
+def _pbi_report(project: Project):
+    """The Power BI sign-off counts, or why they can't be worked out."""
+    try:
+        return pbi_items.report(project)
+    except SettingsError as e:
+        return pbi_items.Report(f"the settings can't be read: {e.problems[0] if e.problems else e}", [], [], [])
+
+
+def _print_pbi(found) -> None:
+    print("  Power BI items (sign.py status --kind pbi lists them):")
+    for line in found.lines:
+        print(f"    {line}")
+    for m in found.models:
+        if m.evidence_line():
+            print(f"    {m.evidence_line()}")
+
+
+def _pbi_status(project: Project) -> int:
+    try:
+        models = pbi_items.load(project)
+        found = {k: s for k, s in pbi_items.statuses(project, models).items() if pbi_items.listed(models, s)}
+    except SettingsError as e:
+        print(e)
+        return 1
+    if models.problem:
+        print(f"Power BI items: not checked: {models.problem}")
+    for run in models.runs:
+        if run.refused:
+            print(f"  {run.name}: not checked: {run.refused}")
+    for key, s in found.items():
+        run, target, _ = models.find(key)
+        if target is not None and pbi_items.person_inside(run.context, target):
+            key = pbi_items.md.HIDDEN_ITEM
+        who = f"  by {s.entry['signer']} ({s.entry['signer_role']}) on {s.entry['signed_on']}" if s.entry else ""
+        label = LABELS.get(s.status, "NOT IN MODEL YET" if s.status == pbi_items.NOT_IN_MODEL else "NOT CHECKED")
+        print(f"  {label:<16} {key}{who}" + (f"  [{s.reason}]" if s.reason else ""))
+    print(f"{len(found)} Power BI items. \"Not in model yet\" means signed, but the model file doesn't hold the text, so it "
+          "doesn't count as signed.")
     return 0
 
 
@@ -126,6 +193,12 @@ def cmd_verify(args) -> int:
             print(f"    - {p}")
     counts = ", ".join(f"{len(result.by_status(s))} {s}" for s in ledger.STATUSES)
     print(f"  Items: {counts}")
+    found = _pbi_report(project)
+    _print_pbi(found)
+    for s in found.edited:
+        print(f"    EDITED      {s.key}  ({s.reason}; the signature no longer counts)")
+    for s in found.missing:
+        print(f"    NOT CHECKED {s.key}  (signed, but {s.reason})")
     for s in result.by_status(ledger.EDITED):
         print(f"    EDITED      {s.item.id}  (signed by {s.entry['signer']} on {s.entry['signed_on']}; "
               f"the signature no longer counts)")
@@ -144,8 +217,8 @@ def cmd_verify(args) -> int:
     if snap.unreferenced:
         print(f"    {len(snap.unreferenced)} snapshot(s) no ledger entry refers to (not a problem)")
     if args.strict_ledger:
-        return _strict_ledger_result(result)
-    if not result.strict_ok:
+        return _strict_ledger_result(result, found)
+    if not result.strict_ok or found.edited:
         if args.strict:
             print("Ledger check failed (--strict).")
             return 1
@@ -153,12 +226,14 @@ def cmd_verify(args) -> int:
     return 0
 
 
-def _strict_ledger_result(result) -> int:
+def _strict_ledger_result(result, found) -> int:
     """--strict-ledger: fail on a broken chain, an invalid entry or a damaged snapshot; only warn on items
     edited since signing or signed under an older rubric. On GitHub Actions each warning is also printed as
     a ::warning:: line, so it shows on the run's summary page."""
     warnings = ([("Edited since signing", s.item.id) for s in result.by_status(ledger.EDITED)]
-                + [("Signed under an older rubric", s.item.id) for s in result.by_status(ledger.OLDER_RUBRIC)])
+                + [("Signed under an older rubric", s.item.id) for s in result.by_status(ledger.OLDER_RUBRIC)]
+                + [("Edited since signing", s.key) for s in found.edited]
+                + [("Signed, but not checked", s.key) for s in found.missing])
     if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
         for title, item_id in warnings:
             print(f"::warning title={title}::{item_id}")
@@ -173,7 +248,11 @@ def _strict_ledger_result(result) -> int:
 
 
 def cmd_sign(args) -> int:
-    plan = plan_sign(Project(), args.items, args.signer, role=args.role)
+    try:
+        plan = plan_sign(Project(), args.items, args.signer, role=args.role, confirm_best_guess=args.confirm_best_guess)
+    except SettingsError as e:
+        print(f"{e}\nNothing written.")
+        return 1
     show_plan(plan, "Sign")
     if not plan.ok:
         print("Nothing written.")
@@ -184,7 +263,11 @@ def cmd_sign(args) -> int:
     if not args.yes and not confirm(f"Type yes to sign these {len(plan.checks)} item(s): "):
         print("Nothing written.")
         return 1
-    written = commit(plan)
+    try:
+        written = commit(plan)
+    except ledger.LedgerConflict as e:
+        print(e)
+        return 1
     print(f"Signed {len(written)} item(s) into {ledger_store(plan.project).location()}.")
     return 0
 
@@ -256,7 +339,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Every governed item and its sign-off status")
-    p.add_argument("--kind", choices=["model", "dimension", "entity", "metric", "review"])
+    p.add_argument("--kind", choices=["model", "dimension", "entity", "metric", "review", "pbi"])
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("verify", help="Check the ledger chain and report items edited since signing")
@@ -271,6 +354,8 @@ def main() -> None:
     p.add_argument("--signer", required=True)
     p.add_argument("--dry-run", action="store_true", help="Run every check, write nothing")
     p.add_argument("--yes", action="store_true", help="Skip the confirmation prompt")
+    p.add_argument("--confirm-best-guess", action="store_true",
+                   help="Power BI drafts that cite no evidence: you reviewed them and sign them anyway")
     p.add_argument("--role", help="Optional; must match your role in governance/signers.yml")
     p.set_defaults(func=cmd_sign)
 

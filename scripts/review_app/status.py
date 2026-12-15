@@ -61,6 +61,12 @@ def _ledger(status) -> None:
     st.write(", ".join(f"{section.counts[s]} {s}" for s in ledger.STATUSES))
     st.caption(f"{section.with_role} entries record the signer's role; "
                f"{section.without_role} were signed before roles (role not recorded)")
+    st.markdown("**Power BI items**")
+    for line in status.pbi_signing:
+        (st.warning if "ot checked: " in line else st.write)(line)
+    for line in status.pbi_evidence:
+        st.write(line)
+    st.caption("\"Signed, not yet in the model\" doesn't count as signed: the model file doesn't hold the signed text yet.")
 
 
 def _build(status) -> None:

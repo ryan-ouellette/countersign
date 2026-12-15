@@ -28,6 +28,9 @@ gateway logs a failed call as `call_failed`, not only a 429 as `rate_limited`; i
 tokens, so a 20-item answer isn't cut off; a draft that fails its check is drafted again on the next run, and one edited by
 hand is left alone; conflicts follow the same public-only rule in the draft log as descriptions.
 
+**Commit 3 is built** (review and single sign-off), as planned in `docs/plans/model_signing.md`, which replaces section 7 where they
+differ.
+
 C6 lets an AI draft descriptions for Power BI tables, columns and measures that fail the description rules from C5. Every
 request goes through the one gateway (`scripts/ai_gateway.py`), cites what is already defined (dbt descriptions reached
 through C5's lineage first), or says plainly that it is a best guess. Drafts are saved unsigned. A person reviews, edits,

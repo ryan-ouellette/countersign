@@ -74,7 +74,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
-from . import model_levels, model_rules, service_rules
+from . import model_levels, model_rules, pbi_items, service_rules
 from . import service_scan as scan
 from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
@@ -267,6 +267,8 @@ class Status:
     service_rules: ServiceRulesSection = field(default_factory=ServiceRulesSection)
     tenant_capture: TenantCaptureSection = field(default_factory=TenantCaptureSection)
     model_checks: ModelChecksSection = field(default_factory=ModelChecksSection)
+    pbi_signing: list[str] = field(default_factory=list)      # Power BI items: sign-off counts per model (C6)
+    pbi_evidence: list[str] = field(default_factory=list)     # per model with signed items: evidence changed since signing
 
     @property
     def business_owner_signing(self) -> bool:
@@ -477,6 +479,14 @@ def _model_checks(project: Project) -> ModelChecksSection:
     return section
 
 
+def _pbi_signing(project: Project) -> tuple[list[str], list[str]]:
+    try:
+        found = pbi_items.report(project)
+    except SettingsError as e:
+        return ["Not checked: the settings can't be read: " + (e.problems[0] if e.problems else str(e))], []
+    return found.lines, [line for m in found.models if (line := m.evidence_line())]
+
+
 def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:
     project = project or Project()
     dbt = dbt_access(project)
@@ -502,7 +512,7 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
                   project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
-                  _tenant_capture(project), _model_checks(project))
+                  _tenant_capture(project), _model_checks(project), *_pbi_signing(project))
 
 
 def generated_at() -> str:

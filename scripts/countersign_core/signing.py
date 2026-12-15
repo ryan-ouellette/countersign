@@ -19,6 +19,9 @@ Each check is a countersign_core.rules result. "Not checked" (no manifest, no re
 changed since the build) blocks signing exactly like "failed", and the plan says why and what to do.
 Signing a model also signs its dimensions and entities that are not already signed, as separate
 entries, so editing one of them later voids only that one.
+
+Power BI items (pbi:...; pbi_items.py) go through the same plan, commit and revoke. What is checked is their draft, not
+the dbt rubric rules and tests: see pbi_items.to_sign. A best guess needs confirm_best_guess.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import ledger, rules, snapshots
+from . import ledger, pbi_items, rules, snapshots
 from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
@@ -87,6 +90,7 @@ class ItemCheck:
     tests_warned: list[str] = field(default_factory=list)
     added_with: str | None = None       # set when a model's sign-off pulled this item in
     not_checked: list[str] = field(default_factory=list)   # checks that couldn't run: they block too
+    pbi: pbi_items.ToSign | None = None  # a Power BI item: the draft being signed, for the person to read
 
     @property
     def ok(self) -> bool:
@@ -108,6 +112,7 @@ class SignPlan:
     signer_role: str | None = None       # from the identity source; recorded in every entry
     acting: Acting | None = None         # who is signing, worked out once; every entry copies entry_fields()
     ledger_head: str | None = None       # the ledger's head when planned: commit appends only onto that head
+    confirmed_best_guess: bool = False   # Power BI items: the person confirmed signing a best guess
 
     @property
     def identity_shown(self) -> str:
@@ -197,7 +202,31 @@ def _context(project: Project, signer: str, identity: Identity | None, role: str
     who = acting(project, signer, role, identity=identity, source=source)
     problems = list(who.problems)
     problems += [f"ledger: {p}" for p in _ledger_problems(ledger_store(project))]
+    if items == {}:                        # only Power BI items: the dbt rubric rules and tests don't apply
+        return who, problems, SignContext(project, dbt_access(project), load_rubric(project), {})
     return who, problems, sign_context(project, items)
+
+
+def _pbi_checks(project: Project, keys: list[str], signer: str, signed_on: str,
+                confirm_best_guess: bool) -> tuple[list[ItemCheck], list[str], list[str]]:
+    """(checks, problems, skipped) for Power BI items."""
+    checks, problems, skipped = [], [], []
+    models = pbi_items.load(project)
+    for key in dict.fromkeys(keys):
+        ready = pbi_items.to_sign(project, models, key, confirm_best_guess=confirm_best_guess)
+        if ready.already:
+            skipped.append(f"{key}: already signed")
+            continue
+        if ready.item is None:
+            problems += [f"{ready.key}: {p}" for p in ready.problems]
+            problems += [f"{ready.key}: not checked: {p}" for p in ready.not_checked]
+            continue
+        check = ItemCheck(ready.item, ready.status.status, signed_on, list(ready.problems), pbi=ready,
+                          not_checked=list(ready.not_checked))
+        if ready.item.owner and ready.item.owner != signer:
+            check.problems.append(f"the owner is {ready.item.owner}; only the owner can sign it")
+        checks.append(check)
+    return checks, problems, skipped
 
 
 def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
@@ -212,11 +241,14 @@ def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
 
 def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity: Identity | None = None,
               today: dt.date | None = None, role: str | None = None,
-              source: IdentitySource | None = None) -> SignPlan:
-    """role: optional; when given it must match the signer's role. identity and source: tests only."""
+              source: IdentitySource | None = None, confirm_best_guess: bool = False) -> SignPlan:
+    """role: optional; when given it must match the signer's role. identity and source: tests only.
+    confirm_best_guess: the person says they reviewed the Power BI best guesses among the items."""
     project = project or Project()
     head = ledger_store(project).head()       # the ledger this plan is based on; commit refuses if it moved
-    items = load_items(project)
+    pbi_keys = [r for r in refs if pbi_items.is_pbi(r)]
+    refs = [r for r in refs if not pbi_items.is_pbi(r)]
+    items = load_items(project) if refs else {}
     statuses = item_statuses(project, items)
     who, problems, ctx = _context(project, signer, identity, role, items, source)
     rubric = ctx.rubric
@@ -245,6 +277,11 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
         check = ItemCheck(items[item_id], status, signed_on, added_with=parent)
         _check_item(check, signer, ctx)
         checks.append(check)
+    if pbi_keys:
+        pbi_checks, pbi_problems, pbi_skipped = _pbi_checks(project, pbi_keys, signer, signed_on, confirm_best_guess)
+        checks += pbi_checks
+        problems += pbi_problems
+        skipped += pbi_skipped
 
     # A model that depends on filing reviews counts as signed only once every review is signed. Reviews
     # are decisions about filings, so they are signed on their own, never along with the model.
@@ -259,7 +296,7 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
         problems.append("nothing to sign")
     return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped,
                     rubric_version(rubric), rubric_hash(rubric), notes,
-                    who.signer.role if who.signer is not None else None, who, head)
+                    who.signer.role if who.signer is not None else None, who, head, confirm_best_guess)
 
 
 # ---------------------------------------------------------------- writing
@@ -281,6 +318,13 @@ def commit(plan: SignPlan) -> list[dict]:
     problems = _ledger_problems(store)
     if problems:
         raise ledger.LedgerError("The ledger has problems, so nothing was written: " + "; ".join(problems))
+    # A Power BI draft or item edited since the plan was shown is not what the person read.
+    pbi_planned = {c.item.id: c.item.fingerprint for c in plan.checks if c.pbi is not None}
+    if pbi_planned:
+        again, _, _ = _pbi_checks(plan.project, list(pbi_planned), plan.signer, "", plan.confirmed_best_guess)
+        if {c.item.id: c.item.fingerprint for c in again if c.ok} != pbi_planned:
+            raise ledger.LedgerConflict("Not signed: a draft, its evidence or its item changed since it was shown. Review it "
+                                        "again. Nothing was written.")
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
     for check in plan.checks:
         snapshots.write_snapshot(plan.project, check.item)
@@ -303,6 +347,8 @@ def commit(plan: SignPlan) -> list[dict]:
             "tests_passed": check.tests_passed,
             "tests_warned": check.tests_warned,
         }
+        if check.pbi is not None and check.item.definition["basis"] == "best_guess":
+            entry["note"] = pbi_items.BEST_GUESS_NOTE
         new.append(entry)
     return ledger.append(store, new, plan.ledger_head)
 
@@ -343,24 +389,33 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
     project = project or Project()
     store = ledger_store(project)
     head = store.head()                       # the ledger the status below is read from
-    items = load_items(project)
-    item_id = resolve(items, ref)
-    item = items[item_id]
+    if pbi_items.is_pbi(ref):                 # works for an item that is gone from the model too
+        item_id, latest = ref, pbi_items.latest_entries(project).get(ref)
+        run = pbi_items.load(project).run_for(ref)
+        owner = run.owner if run is not None else None
+        kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
+        has_signature = latest is not None and latest.get("action") == "sign"
+    else:
+        items = load_items(project)
+        item_id = resolve(items, ref)
+        item = items[item_id]
+        owner, kind, signed_fingerprint = item.owner, item.kind, item.fingerprint
+        status = item_statuses(project, items)[item_id]
+        has_signature = status.entry is not None and status.status != ledger.REVOKED
     who = acting(project, signer, role, identity=identity, source=source)
     problems = list(who.problems)
-    if item.owner and item.owner != signer:
-        problems.append(f"the owner is {item.owner}; only the owner can revoke it")
+    if owner and owner != signer:
+        problems.append(f"the owner is {owner}; only the owner can revoke it")
     if not reason.strip():
         problems.append("a reason is required")
-    status = item_statuses(project, items)[item_id]
-    if status.entry is None or status.status == ledger.REVOKED:
+    if not has_signature:
         problems.append("it has no signature to revoke")
     if problems:
         raise ledger.LedgerError("Not revoked: " + "; ".join(problems))
     rubric = load_rubric(project)
     entry = {
-        "item": item_id, "kind": item.kind, "action": "revoke", "schema": ledger.SCHEMA, "section": ledger.METADATA, "method": "revoke",
-        "fingerprint": item.fingerprint, **who.entry_fields(),
+        "item": item_id, "kind": kind, "action": "revoke", "schema": ledger.SCHEMA, "section": ledger.METADATA, "method": "revoke",
+        "fingerprint": signed_fingerprint, **who.entry_fields(),
         "signed_on": dt.date.today().isoformat(), "signed_at": _now(),
         "rubric_version": rubric_version(rubric), "rubric_hash": rubric_hash(rubric),
         "reason": reason.strip(),

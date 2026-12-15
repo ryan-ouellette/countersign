@@ -102,6 +102,7 @@ class Context:
     manifest: dict | None = None                 # None: dbt evidence is off
     dbt_nodes: dict[str, dict] = field(default_factory=dict)
     link_tables: bool = True                     # model_checks.lineage.dbt_link
+    manifest_problem: str | None = None          # why manifest is None although dbt sources may need checking
 
 
 @dataclass
@@ -112,6 +113,7 @@ class ModelRun:
     level_note: str = ""
     refused: str | None = None                   # nothing from this model is drafted, and why
     context: Context | None = None
+    owner: str | None = None                     # the signer ID who signs its items, when one is set
     targets: list[Target] = field(default_factory=list)
     refused_items: list[tuple[str, str]] = field(default_factory=list)   # (shown key, why)
 
@@ -137,6 +139,7 @@ class Outcome:
     problems: list[Problem] = field(default_factory=list)
     warnings: list[Problem] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
+    not_public: list[str] = field(default_factory=list)   # cited evidence that isn't public, badly written citations included
     draft_file: str | None = None
 
     @property
@@ -180,10 +183,25 @@ def load_run(project: Project, where: str | None = None, table: str | None = Non
              include_passing: bool = False) -> tuple[list[ModelRun], str | None]:
     """(the models, why nothing can be drafted at all). Raises SettingsError on a broken setting.
     Reads the model files, the dbt manifest and the settings. Sends nothing."""
-    from .service_scan import identity_patterns_for
     settings = load_setting(project, "model_drafting")
     if not settings["enabled"]:
         return [], "model_drafting.enabled is false"
+    runs, problem = load_models(project, where)
+    allowed_kinds = [k.lower() for k in settings["kinds"] if not kinds or k.lower() in kinds]
+    for run in runs:
+        if run.context is not None:
+            _select(run, table, allowed_kinds, include_passing)
+    return runs, problem
+
+
+def load_models(project: Project, where: str | None = None, *, drafting: bool = True) -> tuple[list[ModelRun], str | None]:
+    """The configured models, read, with their level and everything a draft is checked against: (models, why none).
+
+    drafting: what may be drafted: a model whose level can't be used has no context, and a missing dbt manifest stops
+    everything. False, for review and sign-off (a person, no AI): any model that can be read has a context, and a missing
+    manifest is kept as manifest_problem, for the checks that need it."""
+    from .service_scan import identity_patterns_for
+    settings = load_setting(project, "model_drafting")
     plan = models_from_settings(project)
     if plan.problem:
         return [], plan.problem
@@ -193,20 +211,21 @@ def load_run(project: Project, where: str | None = None, table: str | None = Non
     if draft_rules is None:
         return [], problem
     lineage = book.checks["lineage"]
-    manifest = None
-    if settings["evidence"]["dbt"] == "by_lineage":
+    manifest = manifest_problem = None
+    if settings["evidence"]["dbt"] == "by_lineage" or not drafting:
         access = dbt_access(project)
         manifest = access.manifest
         if manifest is None:
-            return [], (f"needs the dbt manifest (dbt descriptions are evidence): "
-                        f"{access.access.why_missing(Access.MANIFEST)}")
+            manifest_problem = (f"needs the dbt manifest (dbt descriptions are evidence): "
+                                f"{access.access.why_missing(Access.MANIFEST)}")
+            if drafting:
+                return [], manifest_problem
     folders = [(c, f) for c, f in plan.folders if not where or _same_folder(f, where)]
     if where and not folders:
         return [], f"no configured model folder is named {where}"
     patterns = identity_patterns_for(project)
     models = {c: read_model(c, f, plan.max_bytes, patterns, max_depth=lineage["max_reference_depth"]) for c, f in folders}
     plan.folders = folders
-    allowed_kinds = [k.lower() for k in settings["kinds"] if not kinds or k.lower() in kinds]
     runs = []
     for (configured, folder), level in zip(folders, levels(project, plan, models).values()):
         model = models[configured]
@@ -217,17 +236,17 @@ def load_run(project: Project, where: str | None = None, table: str | None = Non
         note = level.where_from()
         if patterns.found_in(note):
             note = "set in organization.yml; the reason isn't shown: a person is inside it"
-        run = ModelRun(folder.name, model.key, level.effective, note)
+        run = ModelRun(folder.name, model.key, level.effective, note, owner=level.owner)
         runs.append(run)
-        problem = model.problem or level.problem
-        if level.level == "restricted":
+        problem = model.problem or (level.problem if drafting else None)
+        if level.level == "restricted" and drafting:
             problem = "the model's level is restricted: nothing from it reaches AI"
         if problem:
             run.refused = "(reason not shown: a person is inside it)" if patterns.found_in(problem) else problem
             continue
         run.context = Context(project, model, level, settings, book, draft_rules, patterns, manifest,
-                              dbt_models_by_name(manifest) if manifest else {}, lineage["dbt_link"] == "by_name")
-        _select(run, table, allowed_kinds, include_passing)
+                              dbt_models_by_name(manifest) if manifest else {}, lineage["dbt_link"] == "by_name",
+                              manifest_problem)
     return runs, None
 
 
@@ -292,8 +311,12 @@ def _metric_level(manifest: dict, metric_id: str) -> str | None:
     return max(found, key=LEVELS.index)
 
 
+NOT_A_PASSAGE = re.compile(r"^\s*sensitivity\s*:\s*[a-z]+\s*$", re.IGNORECASE | re.MULTILINE)
+
+
 def reference_passages(project: Project) -> list[dict]:
-    """Every passage of the documents in reference/, with each document's level."""
+    """Every passage of the documents in reference/, with each document's level. A heading on its own and the "Source:
+    ... Sensitivity: ..." note define nothing, so neither is offered; the numbering still counts them."""
     folder = project.root / "reference"
     found = []
     for f in sorted(folder.glob("*")) if folder.exists() else []:
@@ -301,6 +324,8 @@ def reference_passages(project: Project) -> list[dict]:
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         for i, chunk in enumerate((c.strip() for c in re.split(r"\n\s*\n", text) if c.strip()), start=1):
+            if NOT_A_PASSAGE.search(chunk) or all(line.lstrip().startswith("#") for line in chunk.splitlines()):
+                continue
             found.append({"id": f"ref:{f.name}#{i}", "text": chunk, "location": f"reference/{f.name}, passage {i}",
                           "kind": "reference document", "sensitivity": sensitivity_of_document(text)})
     return found
@@ -364,6 +389,47 @@ def gather_evidence(ctx: Context, table: Table, targets: list[Target]) -> tuple[
             if score:
                 add(p["id"], p["text"], p["location"], p["kind"], p["sensitivity"])
     return evidence, own
+
+
+def source_now(ctx: Context, eid: str) -> tuple[str | None, str | None]:
+    """(a cited source's text as it is now, as a draft would copy it; why that can't be checked).
+    (None, None): the source is gone."""
+    text, _, why = _source(ctx, eid)
+    return text, why
+
+
+def source_level(ctx: Context, eid: str) -> str | None:
+    """A cited source's level as it is now, never as the draft file says. None: unclassified, gone or can't be checked, and
+    none of those counts as public."""
+    return _source(ctx, eid)[1]
+
+
+def _source(ctx: Context, eid: str) -> tuple[str | None, str | None, str | None]:
+    """(text, level, why it can't be checked)."""
+    def tidy(text: Any) -> str | None:
+        return _one_line(text or "")[:EVIDENCE_CHARS] or None
+    if eid.startswith("dbt:"):
+        if ctx.manifest is None:
+            return None, None, ctx.manifest_problem or "needs the dbt manifest"
+        name = eid.removeprefix("dbt:")
+        if name.startswith("metric."):
+            mid = next((i for i, m in (ctx.manifest.get("metrics") or {}).items()
+                        if m["name"] == name.removeprefix("metric.")), None)
+            if mid is None:
+                return None, None, None
+            return tidy(ctx.manifest["metrics"][mid].get("description")), _metric_level(ctx.manifest, mid), None
+        model_name, _, column = name.partition(".")
+        node = next((x for x in ctx.manifest["nodes"].values()
+                     if x["resource_type"] == "model" and x["name"] == model_name), None)
+        holder = node if node is None or not column else (node.get("columns") or {}).get(column)
+        if not holder:
+            return None, None, None
+        return tidy(holder.get("description")), sensitivity_of(node, holder if column else None), None
+    if eid.startswith("ref:"):
+        return next(((tidy(p["text"]), p["sensitivity"], None) for p in reference_passages(ctx.project) if p["id"] == eid),
+                    (None, None, None))
+    return next(((tidy(item.description), ctx.level.piece_level, None) for _, item in model_items(ctx.model)
+                 if item.key == eid), (None, None, None))
 
 
 def may_cite(request: Request, target: Target, released: set[str]) -> str:
@@ -489,6 +555,26 @@ def _strings(value: Any) -> list[str]:
     return [str(value)] if value is not None else []
 
 
+def check_text(ctx: Context, target: Target, text: str, excerpts: list[str]) -> tuple[list[Problem], list[Problem]]:
+    """(problems, warnings) of a description itself. A new answer and a saved draft go through the same rules."""
+    problems: list[Problem] = []
+    warnings: list[Problem] = []
+    _, rubric_problems, _ = model_rules.text_result(ctx.book, target.item, text)
+    problems += [Problem("rubric", p) for p in rubric_problems]
+    for figure in unsupported_figures(text, excerpts, [target.item.name, target.table.name]):
+        problems.append(Problem("figure", f"states a figure ({figure}) that isn't in its cited evidence; numbers come from "
+                                          "queries, never from AI"))
+    limits = ctx.settings["description"]
+    if len(text) > limits["max_chars"]:
+        problems.append(Problem("length", f"the description has {len(text)} characters; at most {limits['max_chars']}"))
+    first = len(first_sentence(text))
+    if first > limits["first_sentence_max_chars"]:
+        warnings.append(Problem("first_sentence", f"the first sentence runs to {first} characters; Copilot reads only the "
+                                                  f"start of a description (model_drafting allows "
+                                                  f"{limits['first_sentence_max_chars']})"))
+    return problems, warnings
+
+
 def check_entry(ctx: Context, request: Request, target: Target, entry: dict, released: set[str]) -> tuple[Outcome, list]:
     """(the outcome, the evidence to save) for one item of an answer. Never raises for a bad entry."""
     if any(ctx.patterns.found_in(s) for s in _strings(entry)):
@@ -501,6 +587,7 @@ def check_entry(ctx: Context, request: Request, target: Target, entry: dict, rel
     warnings: list[Problem] = []
 
     cited: list[str] = []
+    not_public: list[str] = []
     saved = []
     items = entry.get("evidence") or []
     if not isinstance(items, list):
@@ -509,6 +596,9 @@ def check_entry(ctx: Context, request: Request, target: Target, entry: dict, rel
     for e in items:
         eid = e.get("id") if isinstance(e, dict) else None
         used_for = e.get("used_for") if isinstance(e, dict) else None
+        named = str(e if eid is None else eid).strip()             # a badly written citation still names its source
+        if named in request.evidence and request.evidence[named]["sensitivity"] != "public" and named not in not_public:
+            not_public.append(named)
         if not isinstance(eid, str) or not eid.strip() or not isinstance(used_for, str) or not used_for.strip():
             problems.append(Problem("citation", "an evidence entry needs both id and used_for"))
             continue
@@ -537,26 +627,15 @@ def check_entry(ctx: Context, request: Request, target: Target, entry: dict, rel
         if missed:
             warnings.append(Problem("basis", f"a best guess, although {', '.join(missed)} was released for this item"))
     basis = "best_guess" if guess else "cited"
-
-    _, rubric_problems, _ = model_rules.text_result(ctx.book, target.item, text)
-    problems += [Problem("rubric", p) for p in rubric_problems]
-    for figure in unsupported_figures(text, [s["excerpt"] for s in saved], [target.item.name, target.table.name]):
-        problems.append(Problem("figure", f"states a figure ({figure}) that isn't in its cited evidence; numbers come from "
-                                          "queries, never from AI"))
-    limits = ctx.settings["description"]
-    if len(text) > limits["max_chars"]:
-        problems.append(Problem("length", f"the description has {len(text)} characters; at most {limits['max_chars']}"))
-    first = len(first_sentence(text))
-    if first > limits["first_sentence_max_chars"]:
-        warnings.append(Problem("first_sentence", f"the first sentence runs to {first} characters; Copilot reads only the "
-                                                  f"start of a description (model_drafting allows "
-                                                  f"{limits['first_sentence_max_chars']})"))
+    text_problems, text_warnings = check_text(ctx, target, text, [s["excerpt"] for s in saved])
+    problems += text_problems
+    warnings += text_warnings
 
     conflicts = entry.get("conflicts") or []
     if not isinstance(conflicts, list):
         conflicts = [conflicts]
     return Outcome(target.key, True, "", basis, text, cited, problems, warnings,
-                   [_one_line(c) for c in conflicts if _one_line(c)]), saved
+                   [_one_line(c) for c in conflicts if _one_line(c)], not_public=not_public), saved
 
 
 # ---------------------------------------------------------------- saved drafts
@@ -622,6 +701,26 @@ def _header(lines: list[str]) -> str:
     return "".join(f"# {'  ' if line.startswith('  ') else ''}{_one_line(line)}\n" for line in lines)
 
 
+def draft_header(saved: dict, problems: list[str], warnings: list[str], in_model: str | None) -> str:
+    """The comment block at the top of a draft file. review_model.py check writes it again with a fresh result."""
+    head = ["DRAFT for a Power BI item. Not signed; nothing is written to the model. Review every line.",
+            f"Item: {json.dumps(saved['item'], ensure_ascii=False)}",
+            f"Drafted by {saved.get('drafted_by')} ({saved.get('drafted_model')}) on {str(saved.get('drafted_at'))[:10]}; "
+            f"policy {saved.get('policy_sha256')}; model level {saved.get('model_level')}",
+            f"Catalog: {NOT_CONNECTED}"]
+    if saved.get("basis") == "best_guess":
+        head.append("BEST GUESS: no evidence cited. Signing it needs its own confirmation.")
+    head.append(f"Check result: {'PASS' if not problems else 'FAIL'}")
+    head += [f"  error: {p}" for p in problems]
+    head += [f"  warning: {w}" for w in warnings]
+    head += [f"  CONFLICT for the owner to resolve: {c}" for c in saved.get("conflicts") or []]
+    about_item = [e for e in saved.get("evidence") or [] if str(e.get("id")).startswith("dbt:")]
+    if in_model and about_item:
+        head.append(f"  Two sources to compare. In the model now: {in_model}")
+        head += [f"  Two sources to compare. {e['id']}: {e.get('excerpt')}" for e in about_item]
+    return _header(head)
+
+
 def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[dict], drafted_by: str, drafted_model: str,
                policy_sha: str, now: dt.datetime) -> str:
     """Write one draft. An earlier draft of the item is moved to replaced/, never overwritten."""
@@ -637,20 +736,6 @@ def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[di
             moved = replaced / f"{path.stem}.{stamp}-{n}.yml"
         path.rename(moved)
     level = ctx.level.effective
-    head = ["DRAFT for a Power BI item. Not signed; nothing is written to the model. Review every line.",
-            f"Item: {json.dumps(target.key, ensure_ascii=False)}",
-            f"Drafted by {drafted_by} ({drafted_model}) on {now.date()}; policy {policy_sha}; model level {level}",
-            f"Catalog: {NOT_CONNECTED}"]
-    if outcome.basis == "best_guess":
-        head.append("BEST GUESS: no evidence cited. Signing it needs its own confirmation.")
-    head.append(f"Check result: {'PASS' if not outcome.problems else 'FAIL'}")
-    head += [f"  error: {p.text}" for p in outcome.problems]
-    head += [f"  warning: {w.text}" for w in outcome.warnings]
-    head += [f"  CONFLICT for the owner to resolve: {c}" for c in outcome.conflicts]
-    about_item = [e for e in evidence if e["id"].startswith("dbt:")]
-    if target.item.description and about_item:
-        head.append(f"  Two sources to compare. In the model now: {target.item.description}")
-        head += [f"  Two sources to compare. {e['id']}: {e['excerpt']}" for e in about_item]
     body = {
         "item": target.key, "item_fingerprint": target.item.fingerprint, "kind": target.kind,
         "supporting": target.supporting, "model_level": level, "drafted_by": drafted_by, "drafted_model": drafted_model,
@@ -659,7 +744,9 @@ def save_draft(ctx: Context, target: Target, outcome: Outcome, evidence: list[di
         "description": outcome.description, "drafted_text_sha256": _sha(outcome.description),
         "evidence": evidence, "conflicts": outcome.conflicts,
     }
-    text = _header(head) + yaml.dump(body, Dumper=FoldedDumper, sort_keys=False, width=100, allow_unicode=True)
+    head = draft_header(body, [p.text for p in outcome.problems], [w.text for w in outcome.warnings],
+                        target.item.description)
+    text = head + yaml.dump(body, Dumper=FoldedDumper, sort_keys=False, width=100, allow_unicode=True)
     path.write_bytes(text.encode("utf-8"))
     return ctx.project.rel(path)
 
@@ -679,15 +766,16 @@ def _texts(public: bool, name: str, text: str) -> dict[str, str]:
 
 def log_outcome(ctx: Context, outcome: Outcome, released: set[str], drafted_by: str, drafted_model: str,
                 now: dt.datetime) -> None:
-    """One item's line. For a model that isn't public: hashes, problem codes and counts, never the AI's words."""
+    """One item's line. For a model that isn't public, or a draft that cites evidence that isn't: hashes, problem codes and
+    counts, never the AI's words."""
     level = ctx.level.effective
-    public = level == "public"
+    public = level == "public" and not outcome.not_public
     fields: dict[str, Any] = {"item": outcome.key, "drafted_by": drafted_by, "model": drafted_model}
     if not outcome.drafted:
         log_line(ctx.project, "not_drafted", ctx.model.key, level, now, **fields, reason=outcome.reason)
         return
     fields.update(basis=outcome.basis, passed_checks=not outcome.problems, evidence_released=sorted(released),
-                  evidence_cited=outcome.cited)
+                  evidence_cited=outcome.cited, evidence_not_public=outcome.not_public)
     if public:
         fields.update(errors=[p.text for p in outcome.problems], warnings=[w.text for w in outcome.warnings],
                       conflicts=outcome.conflicts)
@@ -733,7 +821,11 @@ def process_answer(ctx: Context, request: Request, text: str, released: set[str]
         log_outcome(ctx, outcome, released, drafted_by, drafted_model, now)
         outcomes.append(outcome)
     unasked = sum(len(v) for v in by_item.values())
+    # The whole answer is kept only when everything it could rest on is public: it holds every item's text, also that of
+    # entries which couldn't be read or weren't asked for.
+    public = level == "public" and clean and all(request.evidence[e]["sensitivity"] == "public"
+                                                 for e in released if e in request.evidence)
     log_line(ctx.project, "answer", ctx.model.key, level, now, table=request.table.name, drafted_by=drafted_by,
              model=drafted_model, items_asked=len(request.targets), items_drafted=sum(o.drafted for o in outcomes),
-             entries_not_asked_for=unasked, **_texts(level == "public" and clean, "response", text))
+             entries_not_asked_for=unasked, **_texts(public, "response", text))
     return outcomes, unasked

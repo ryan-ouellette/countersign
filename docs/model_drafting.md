@@ -4,9 +4,9 @@ This page is for whoever owns a Power BI model checked by Countersign. It explai
 model when it drafts descriptions for the model's tables, columns and measures, what it never sends, and how a model
 gets its sensitivity level. The plan is `docs/plans/model_drafting.md` (Connectors step C6).
 
-**Built so far (C6 commits 1 and 2):** the levels, the suggestion, what may be sent, the formula stripping, and the
-drafting command. **Not built yet:** review and signing of Power BI items (commit 3). Until then a draft is only a file to
-read: nothing can sign it, and nothing writes it to the model.
+**Built (C6):** the levels, the suggestion, what may be sent, the formula stripping, the drafting command, and review and
+signing one item at a time. **Not built yet:** signing many items at once (C6b) and writing a signed description to the
+model (C7).
 
 ## The rule in one sentence
 
@@ -120,8 +120,51 @@ the item changes in the model, its draft becomes stale. To see them:
 
 **The two logs.** The gateway's audit log (git-ignored) gets a line for every request, with the model's level; that includes
 requests that hit a rate limit or failed. `governance/draft_log.jsonl` is committed to git, so it keeps a draft's text, its
-conflicts and the AI's answer only when the model's level is public. For any other level it keeps a hash, problem codes and
+conflicts and the AI's answer only when the model's level is public and so is the evidence: a draft that cites evidence that
+isn't public, and an answer to a request that included any, are kept as hashes. Otherwise it keeps a hash, problem codes and
 counts. It still names the items, so treat item names as something the repo's readers can see.
+
+## Reviewing a draft
+
+```powershell
+.\.venv\Scripts\python.exe scripts\review_model.py review "pbi:fec:column:Candidates:party"
+```
+
+It shows the item, its description in the model now, the draft with a mark at character 200, and each source beside what it
+supports. For a dbt source it says whether Countersign holds a signature for it. `draft_model.py list` gives the item IDs; keep
+them in quotes, since names may hold spaces.
+
+- **To change the wording,** edit `description:` in the draft file, then run `review_model.py check "<item>"`. Only the
+  description may be edited: a citation that isn't what the AI cited, or whose source has changed since, fails.
+- **To reject it,** run `review_model.py reject "<item>" --reason "why"`. Who rejected it comes from your git identity. The
+  draft is kept in `rejected/`, and the next draft run tries the item again. The log is in git, so a reason may not name a
+  person, and for a model or evidence that isn't public the log keeps only a hash of it.
+
+## Signing
+
+Only a person signs, one command at a time:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\sign.py sign "pbi:fec:column:Candidates:party" --signer <your signer ID>
+```
+
+Every check runs again first, and the text and its evidence are shown before you confirm. A best guess also needs
+`--confirm-best-guess`. If the draft, its evidence or the item changes between that moment and the write, nothing is signed.
+
+**Only items of a public model can be signed for now.** Signed text is kept in git (`governance/signed/`), and text from other
+models has no home outside git yet. For the same reason, **a draft that cites evidence that isn't public can't be signed**, even
+in a public model: its text may repeat the source. Levels are read from the sources themselves, both now and when the item was
+drafted, and a source with no level doesn't count as public. A formula is kept only as a hash.
+
+| Status (`sign.py status --kind pbi`) | What it means |
+|---|---|
+| signed | the item is as it was when signed, and the model holds the signed text |
+| signed, not yet in the model | signed, but the model file doesn't hold the text yet. **Doesn't count as signed** |
+| edited since signing | the item, a measure its formula relies on, or its description in the model changed. The signature no longer counts |
+| not checked | the model or the signed text can't be read, or the item was renamed or removed |
+
+Renaming an item makes a new, unsigned item. If a cited source changes after signing, the signature stays valid; the Status
+screen counts those items so someone can look at them again.
 
 ## Settings
 
