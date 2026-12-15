@@ -136,6 +136,15 @@ def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | No
         out += ["", f"**Attention:** content above the current ceiling was delivered to {', '.join(breaches)}. "
                 "The policy may have been tightened since; compare policy fingerprints below."]
 
+    # requests that may have gone out but brought no answer back
+    unanswered = Counter((e["provider"], e["decision"]) for e in outbound
+                         if e["decision"] in ("rate_limited", "call_failed"))
+    if unanswered:
+        out += ["", "## Requests with no answer", "",
+                "The provider's rate limit was reached (`rate_limited`) or the call failed (`call_failed`: no key, a "
+                "refused key, no connection). The content may have reached the provider; it isn't counted as delivered.", "",
+                table(["Audience", "Decision", "Times"], [[p, d, n] for (p, d), n in sorted(unanswered.items())])]
+
     # providers the gateway refused (adapters.ai_providers in organization.yml), by reason
     refusals = Counter((e["provider"], e.get("refused_because", "unknown reason"))
                        for e in outbound if e["decision"] == "blocked_provider")

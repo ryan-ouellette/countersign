@@ -20,6 +20,14 @@ and the Status lines; `docs/model_drafting.md` explains it for a model owner). O
 `model_drafting:` settings block (chunk size, neighbour cap, draft limits) arrives with commit 2, the drafter that reads
 it, so no setting sits unused; commit 1's neighbour cap is a constant (50) until then.
 
+**Commit 2 is built** (the drafter): `scripts/draft_model.py` (`draft`, `list`) over `countersign_core/model_drafting.py`, the
+`model_drafting:` settings, `rubric.yml`'s `power_bi_drafts`, the model's level on every audit line, draft and draft log line,
+and the draft log rule from change 2. The FEC dry run gives the expected 42 items, 3 requests and 33 items with their own dbt
+description. Differences from the sections below: `list` came with commit 2 (`review`, `check` and `reject` are commit 3); the
+gateway logs a failed call as `call_failed`, not only a 429 as `rate_limited`; its Claude answer limit went from 4000 to 8000
+tokens, so a 20-item answer isn't cut off; a draft that fails its check is drafted again on the next run, and one edited by
+hand is left alone; conflicts follow the same public-only rule in the draft log as descriptions.
+
 C6 lets an AI draft descriptions for Power BI tables, columns and measures that fail the description rules from C5. Every
 request goes through the one gateway (`scripts/ai_gateway.py`), cites what is already defined (dbt descriptions reached
 through C5's lineage first), or says plainly that it is a best guess. Drafts are saved unsigned. A person reviews, edits,

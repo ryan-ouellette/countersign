@@ -129,7 +129,9 @@ def item_pieces(model: Model, table: Table, item: Table | Column | Measure, leve
         return ItemPieces(key, (), level.problem)
     if level.level == "restricted":
         return ItemPieces(key, (), "the model's level is restricted: nothing from it reaches AI")
-    if table.name in model.restricted_names or item.name in model.restricted_names:
+    if patterns.found_in(model.folder.name) or patterns.found_in(model.key):
+        return ItemPieces(key, (), "the model's name has a person inside it, so nothing from it may be sent")
+    if table.name in model.restricted_names or item.name in model.restricted_names or patterns.found_in(key):
         return ItemPieces(key, (), "its name has a person inside it, so nothing about it may be sent")
     meta_level = level.piece_level
     pieces: list[Piece] = []

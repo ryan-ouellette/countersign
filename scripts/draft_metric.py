@@ -46,7 +46,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ai_gateway import (PROVIDERS, Gateway, GatewayBlocked, Item, ProviderRefused, load_env,  # noqa: E402
+from ai_gateway import (PROVIDERS, Gateway, GatewayBlocked, Item, ProviderRefused, RateLimited, load_env,  # noqa: E402
                         sensitivity_of, sensitivity_of_document)
 # The checks, stamping, saving and applying involve no AI, so they live in the core where the review
 # app can use them without loading the gateway. Re-exported here so existing callers keep working.
@@ -285,6 +285,8 @@ def cmd_draft(args) -> None:
         if not args.response_file:
             print(f"Asking {provider} to draft: {args.request!r} ...")
         text, model = gateway.send(provider, SYSTEM_INSTRUCTIONS, items, purpose="draft_metric")
+    except RateLimited as limited:
+        sys.exit(str(limited))
     except GatewayBlocked as blocked:
         print(f"BLOCKED by the AI gateway: {blocked}")
         for f in blocked.findings:
@@ -319,7 +321,11 @@ def cmd_models(args) -> None:
         gateway = Gateway()
     except SettingsError as e:
         sys.exit(str(e))
-    for name in gateway.list_models("gemini"):
+    try:
+        names = gateway.list_models("gemini")
+    except RateLimited as limited:
+        sys.exit(str(limited))
+    for name in names:
         print(name)
 
 

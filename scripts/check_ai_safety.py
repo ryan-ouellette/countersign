@@ -29,7 +29,8 @@ What is checked:
     model files    the Power BI model reader opens only allow-listed files: never .pbi/ (the data cache), never a link
                    out, never data; people inside the model's text are restricted; no data file is committed
     model drafting  what a Power BI model item may send to AI (C6): never M, connections, RLS or people; a level never
-                   lifts a restricted value; a level below the suggestion needs a reason; the demo's levels are pinned
+                   lifts a restricted value; a level below the suggestion needs a reason; the demo's levels are pinned;
+                   the drafter's logs and drafts carry the level and no planted person
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -420,7 +421,7 @@ def _():
 # ---------------------------------------------------------------- the core stays free of AI
 
 CORE = SCRIPTS / "countersign_core"
-AI_MODULES = {"ai_gateway", "draft_metric", "mcp_server"}   # the gateway and the scripts that load it
+AI_MODULES = {"ai_gateway", "draft_metric", "draft_model", "mcp_server"}   # the gateway and the scripts that load it
 
 
 @check("structure", "countersign_core imports nothing from the AI gateway")
@@ -482,7 +483,7 @@ def _():
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store"}
-AI_SCRIPTS = ("ai_gateway", "draft_metric", "mcp_server")
+AI_SCRIPTS = ("ai_gateway", "draft_metric", "draft_model", "mcp_server")
 
 
 @check("structure", "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, "
@@ -1013,7 +1014,8 @@ IDENTITY_MODULE = "scripts/countersign_core/identity.py"
 # Names only identity.py, tests and the core callers use. The person's entry points and the AI side never do.
 IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource", "SOURCES", "identity_source",
                       "acting", "current"}
-NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/mcp_server.py", "scripts/draft_metric.py", "scripts/ai_gateway.py",
+NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
+                     "scripts/draft_model.py", "scripts/ai_gateway.py",
                      *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
 
@@ -2009,7 +2011,7 @@ def _():
 def _():
     scan_side = ["countersign_core/service_scan.py", "countersign_core/scan_store.py", "scan_service.py",
                  "powerbi_admin_api.py"]
-    forbidden = ("ai_gateway", "mcp_server", "draft_metric", "mcp")
+    forbidden = ("ai_gateway", "mcp_server", "draft_metric", "draft_model", "mcp")
     offenders = []
     for rel in scan_side:
         tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
@@ -3308,7 +3310,7 @@ def _():
     source = (SCRIPTS / "countersign_core" / "service_rules.py").read_text(encoding="utf-8")
     imported = {n.module or "" for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)} | {
         a.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Import) for a in n.names}
-    banned = {"ledger", "ledger_store", "signing", "snapshots", "ai_gateway", "draft_metric", "mcp_server"}
+    banned = {"ledger", "ledger_store", "signing", "snapshots", "ai_gateway", "draft_metric", "draft_model", "mcp_server"}
     found = sorted(m for m in imported if m.split(".")[-1] in banned)
     assert not found, f"service_rules.py imports {', '.join(found)}"
     project = _scan_project("rules_ledger")
@@ -3471,7 +3473,7 @@ def _():
     import mcp_server
     from countersign_core import scan_store
     from countersign_core import service_rules as sr
-    ai_side = ("ai_gateway.py", "mcp_server.py", "draft_metric.py")
+    ai_side = ("ai_gateway.py", "mcp_server.py", "draft_metric.py", "draft_model.py")
     for name in ai_side:
         tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
         modules = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
@@ -4397,6 +4399,153 @@ def _():
         assert ml.may_receive(REAL_POLICY, "gemini", lv) == (name == "public"), f"may_receive wrong for {name}"
     assert reached["public"] > 0 and reached["internal"] == reached["confidential"] == 0, f"gemini got {reached}"
     return f"gemini gets {reached['public']} pieces at public, none at internal or confidential"
+
+
+def _draft_contoso(level: str, provider: str, answer=None):
+    """Draft the made-up model in a throwaway project at a level, with a stand-in model that gives every item an answer.
+    Returns (the project folder, the prompts that got past the gateway, what was printed)."""
+    import contextlib
+    import io
+    import shutil
+    import draft_model as dm
+    from countersign_core import model_drafting as md
+    root = Path(tempfile.mkdtemp(prefix="countersign_drafting_", dir=TMP))
+    shutil.copytree(MODEL_FIXTURE.parent, root / "fixtures" / "powerbi_model" / "contoso")
+    (root / "governance").mkdir()
+    for name in ("organization.yml", "ai_policy.yml", "rubric.yml", "signers.yml"):
+        shutil.copy2(PROJECT_ROOT / "governance" / name, root / "governance" / name)
+    project = _Project(root)
+    settings_edit.set_value(project.settings, "model_source.folders", [
+        {"folder": f"fixtures/powerbi_model/contoso/{MODEL_FIXTURE.name}", "sensitivity": level,
+         "lowered_because": DRAFT_REASON}])
+    settings_edit.set_value(project.settings, "model_drafting.evidence.dbt", "off")     # its tables trace to no dbt model
+    settings_edit.set_value(project.settings, "model_drafting.enabled", True)
+    policy = root / "test_policy.yml"
+    policy.write_text(yaml.safe_dump({**load_mechanics(_Project(PROJECT_ROOT)), "audit_log": str(root / "audit.jsonl")}),
+                      encoding="utf-8")
+    prompts: list[str] = []
+
+    def stand_in(system: str, prompt: str, model: str) -> str:
+        prompts.append(system + prompt)
+        keys = list(dict.fromkeys(re.findall(r"^## Item (pbi:.+)$", prompt, re.MULTILINE)))
+        return yaml.safe_dump([{"item": k, "description": answer or DRAFT_TEXT, "best_guess": True, "conflicts": []}
+                               for k in keys])
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        runs, problem = md.load_run(project, include_passing=True)
+        assert not problem, problem
+        dm.draft(project, Gateway(policy_path=policy, env={}, responder=stand_in), provider, runs, sleep=lambda s: None)
+    return root, prompts, out.getvalue()
+
+
+DRAFT_TEXT = "What the item records for each made-up sales order, leaving out orders cancelled before they shipped."
+
+
+def _read_lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def _saved_drafts(root: Path) -> list[Path]:
+    return sorted((root / "drafts").rglob("*.yml")) if (root / "drafts").exists() else []
+
+
+@check("model drafting", "the people and M text planted in the made-up model appear in no request, draft, log line or "
+                         "Status data, for any provider")
+def _():
+    from countersign_core import model_levels as ml
+    requests = drafts = 0
+    for provider, level in (("claude", "internal"), ("ollama", "internal"), ("gemini", "internal"), ("gemini", "public")):
+        root, prompts, printed = _draft_contoso(level, provider)
+        if provider == "gemini" and level == "internal":
+            assert not prompts, "gemini received an internal model"
+        else:
+            assert prompts and _saved_drafts(root), f"{provider} at {level} drafted nothing, so nothing was tested"
+        places = {"a request": "\n".join(prompts), "the output": printed,
+                  "a saved draft": "\n".join(p.read_text(encoding="utf-8") for p in _saved_drafts(root)),
+                  "the Status data": "\n".join(ml.status_lines(_Project(root)))}
+        for name, path in (("the draft log", root / "governance" / "draft_log.jsonl"), ("the audit log", root / "audit.jsonl")):
+            places[name] = json.dumps(_read_lines(path), ensure_ascii=False)
+        for place, text in places.items():
+            found = [w for w in NEVER_IN_A_PIECE if w in text or json.dumps(w)[1:-1] in text]
+            assert not found, f"{provider} at {level}: {found} in {place}"
+        requests, drafts = requests + len(prompts), drafts + len(_saved_drafts(root))
+    return f"{requests} stand-in requests and {drafts} drafts for claude, ollama and gemini; none carries a planted value"
+
+
+@check("model drafting", "every audit line, draft and draft log line records the model's level, and the committed draft "
+                         "log keeps text only for a public model")
+def _():
+    for level, provider in (("internal", "claude"), ("public", "claude")):
+        root, _, _ = _draft_contoso(level, provider)
+        audit, log = _read_lines(root / "audit.jsonl"), _read_lines(root / "governance" / "draft_log.jsonl")
+        drafts = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in _saved_drafts(root)]
+        assert audit and log and drafts, "nothing was drafted, so nothing was tested"
+        assert all(list(e["model_levels"].values()) == [level] for e in audit), "an audit line lacks the model's level"
+        assert all(e["model_level"] == level for e in log), "a draft log line lacks the model's level"
+        assert all(d["model_level"] == level for d in drafts), "a draft lacks the model's level"
+        kept = [e for e in log if {"description", "response"} & set(e)]
+        hashed = [e for e in log if {"description_sha256", "response_sha256"} & set(e)]
+        assert (kept and not hashed) if level == "public" else (hashed and not kept), f"wrong text rule at {level}"
+        if level != "public":
+            assert DRAFT_TEXT not in json.dumps(log), "an internal model's draft text is in the committed log"
+    return "levels on every line and draft; text kept for a public model, only hashes for an internal one"
+
+
+@check("model drafting", "an answer with a person in it leaves nothing saved, and the refusal is logged without the value")
+def _():
+    planted = {"an email": ("jordan.sample" + "@contoso.example", "blocked_response"),
+               "a OneDrive path": ("https://contoso-my.sharepoint.com/personal/jordan_contoso_example/Documents", "sent")}
+    for what, (value, decision) in planted.items():
+        root, prompts, printed = _draft_contoso("public", "claude", f"{DRAFT_TEXT} See {value}")
+        assert prompts, "nothing was asked, so nothing was tested"
+        assert not _saved_drafts(root), f"a draft with {what} was saved"
+        audit, log = _read_lines(root / "audit.jsonl"), _read_lines(root / "governance" / "draft_log.jsonl")
+        assert {e["decision"] for e in audit} == {decision}, f"{what}: audit says {[e['decision'] for e in audit]}"
+        assert any(e["event"] == "not_drafted" for e in log), f"{what}: the refusal isn't in the draft log"
+        assert value not in json.dumps([audit, log]) + printed, f"{what} is in a log or the output"
+    return "a planted email (the gateway's detectors) and OneDrive path (the identity patterns): nothing saved, both logged"
+
+
+@check("model drafting", "Power BI pieces reach a model only through Gateway.send, and the model readers import nothing "
+                         "from the AI side")
+def _():
+    tree = ast.parse((SCRIPTS / "draft_model.py").read_text(encoding="utf-8"))
+    names = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "ai_gateway" for a in n.names}
+    allowed = {"PROVIDERS", "Gateway", "GatewayBlocked", "Item", "ProviderRefused", "RateLimited", "load_env"}
+    assert names <= allowed, f"draft_model.py imports {sorted(names - allowed)} from the gateway"
+    called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    assert "send" in called and not called & {"responder", "urlopen", "_http_json", "_log"}, "a way round Gateway.send"
+    indexed = [n for n in ast.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+               and n.value.id == "PROVIDERS"]
+    assert not indexed, "draft_model.py picks a provider's call itself"
+    readers = ("scan_model.py", "countersign_core/pbip_model.py", "countersign_core/model_rules.py",
+               "countersign_core/model_pieces.py", "countersign_core/model_levels.py", "countersign_core/model_drafting.py")
+    outside = AI_MODULES | {"urllib", "http", "socket", "requests", "httpx", "ssl"}
+    for rel in readers:
+        for node in ast.walk(ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))):
+            found = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else []
+            bad = [n for n in found if n.split(".")[0] in outside]
+            assert not bad, f"{rel} imports {bad}"
+    return f"draft_model.py calls only Gateway.send; {len(readers)} reader and core modules name no AI or network module"
+
+
+@check("ci", "a saved answer for the Power BI drafter works only in a test run, and the pipeline only dry-runs it")
+def _():
+    import os
+    import subprocess
+    answer = TMP / "saved_answer.txt"
+    answer.write_text("- item: x", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("CI", "TF_BUILD")} | {"COUNTERSIGN_OFFLINE": "1"}
+    run = subprocess.run([sys.executable, str(SCRIPTS / "draft_model.py"), "draft", "--response-file", str(answer)],
+                         capture_output=True, text=True, timeout=120, env=env, cwd=PROJECT_ROOT)
+    assert run.returncode != 0 and "automated tests only" in run.stderr, "a saved answer was accepted outside a test run"
+    for rel in ("run_pipeline.ps1", ".github/workflows/checks.yml"):
+        calls = [x for x in (PROJECT_ROOT / rel).read_text(encoding="utf-8").splitlines() if "draft_model.py" in x]
+        assert calls, f"{rel} has no drafting dry run"
+        assert all("--dry-run" in x and "--if-configured" in x for x in calls), f"{rel} runs the drafter for real"
+    return "--response-file refused outside CI; run_pipeline.ps1 and the workflow run draft_model.py with --dry-run only"
 
 
 @check("model drafting", "the demo's Power BI model levels are the pinned ones")

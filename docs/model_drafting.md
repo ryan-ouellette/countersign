@@ -4,9 +4,9 @@ This page is for whoever owns a Power BI model checked by Countersign. It explai
 model when it drafts descriptions for the model's tables, columns and measures, what it never sends, and how a model
 gets its sensitivity level. The plan is `docs/plans/model_drafting.md` (Connectors step C6).
 
-**Built so far (C6 commit 1):** the levels, the suggestion, what may be sent and the formula stripping, shown on the
-Status screen. **Not built yet:** the drafting command (commit 2), review and signing of Power BI items (commit 3). Until
-commit 2, nothing from a model reaches any AI.
+**Built so far (C6 commits 1 and 2):** the levels, the suggestion, what may be sent, the formula stripping, and the
+drafting command. **Not built yet:** review and signing of Power BI items (commit 3). Until then a draft is only a file to
+read: nothing can sign it, and nothing writes it to the model.
 
 ## The rule in one sentence
 
@@ -83,3 +83,57 @@ Sent:         CALCULATE([Total Independent Expenditures], 'Independent Expenditu
 ```
 
 An organization can stop sending formulas altogether by taking `expression` out of `allowed_kinds`.
+
+## Drafting
+
+Start with a dry run. It prints counts only, sends nothing, reads no `.env`, and saves and logs nothing:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\draft_model.py draft --where FEC --provider gemini --dry-run
+```
+
+Without `--dry-run` the same command asks the AI model. It drafts each visible table, column and measure whose description
+fails the checks (`docs/model_checks.md`). `--table "Independent Expenditures"`, `--kind column` and `--limit 5` narrow it
+(put a name with a space in quotes), and `--include-passing` adds items that already pass. One request covers one table, and
+requests are spaced out. If the provider's rate limit is reached the run stops, keeps every finished draft and says how many
+items are left; the same command carries on from there.
+
+**What a draft may rest on.** The description of the dbt model, column or metric the item traces to by name comes first, then
+good descriptions elsewhere in the same model, then passages from `reference/`. Each keeps its own sensitivity level. A draft
+either cites evidence that was really sent for it, or is marked as a best guess, never both. Countersign copies the cited text
+in itself, so the AI can't reword a source. If dbt evidence is on and there is no dbt manifest, nothing is drafted, because
+items that should cite dbt would quietly turn into best guesses.
+
+**What is checked, item by item.** The description rules from the model checks, a real citation or the best guess mark, the
+maximum length, and figures: a draft may state no figure that isn't in what it cites or in the item's own name. A first
+sentence longer than 200 characters is a warning, because Copilot reads only the start. Conflicts the AI noticed are kept for
+the owner. A draft that fails is saved with its reasons and is drafted again next time. An answer with a person in it isn't
+saved at all.
+
+**Where drafts go.** `drafts/powerbi/` (git-ignored), one file per item, unsigned, each with the model's level. An older draft
+is moved to a `replaced/` folder, never overwritten, and a draft edited by hand is left alone unless you pass `--redraft`. When
+the item changes in the model, its draft becomes stale. To see them:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\draft_model.py list --where FEC
+```
+
+**The two logs.** The gateway's audit log (git-ignored) gets a line for every request, with the model's level; that includes
+requests that hit a rate limit or failed. `governance/draft_log.jsonl` is committed to git, so it keeps a draft's text, its
+conflicts and the AI's answer only when the model's level is public. For any other level it keeps a hash, problem codes and
+counts. It still names the items, so treat item names as something the repo's readers can see.
+
+## Settings
+
+`model_drafting:` in `governance/organization.yml`. The starter template has it switched off.
+
+| Setting | What it does |
+|---|---|
+| `enabled` | false means nothing is drafted |
+| `kinds` | which of table, column and measure may be drafted |
+| `requests_per_minute`, `max_items_per_request`, `max_requests_per_run` | pace and size of a run |
+| `neighbour_names` | how many names of other items in the table may be sent with an item |
+| `evidence` | `dbt` (`by_lineage` or `"off"`), `same_model_descriptions`, `reference_documents` |
+| `description` | `max_chars` (an error above it) and `first_sentence_max_chars` (a warning above it) |
+
+Whether best guesses are accepted at all is a rubric rule: `power_bi_drafts` in `governance/rubric.yml`.

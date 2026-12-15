@@ -75,6 +75,11 @@ class ProviderRefused(GatewayBlocked):
         self.provider, self.reason, self.allowed = provider, reason, allowed
 
 
+class RateLimited(GatewayBlocked):
+    """The provider answered HTTP 429: its rate limit was reached. Logged as rate_limited; the caller decides whether to
+    stop, and keeps what it already has."""
+
+
 SETTING = "adapters.ai_providers"
 _NAME_SHAPE = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
@@ -154,13 +159,14 @@ class Gateway:
             return list(self._stand_in_providers)
         return list(org_settings.load_setting(Project(PROJECT_ROOT), SETTING))
 
-    def check_provider(self, provider: str, purpose: str) -> list[str]:
+    def check_provider(self, provider: str, purpose: str, *, model_levels: dict[str, str] | None = None) -> list[str]:
         """Refuse, and log, a provider that isn't built or isn't allowed. Sends nothing.
 
         The first thing send() and list_models() do. draft_metric.py calls it too, before gathering evidence,
         so the person gets the message straight away. Returns the allowed list it checked against.
         """
         allowed: list[str] | None = None
+        levels = _model_levels(model_levels)
         where = f"governance/organization.yml ({SETTING})"
         if provider not in PROVIDERS:
             close = [c for c in difflib.get_close_matches(str(provider).lower(), list(PROVIDERS), n=1)]
@@ -171,7 +177,8 @@ class Gateway:
             try:
                 allowed = self.allowed_providers()
             except org_settings.SettingsError as e:
-                self._refusal(provider, purpose, "settings_invalid", None, e.problems[0] if e.problems else str(e))
+                self._refusal(provider, purpose, "settings_invalid", None, e.problems[0] if e.problems else str(e),
+                              levels)
                 raise ProviderRefused(f"{e}\nNo AI provider can be used until this is fixed.",
                                       provider, "settings_invalid", None) from None
             if provider in allowed:
@@ -185,14 +192,14 @@ class Gateway:
                 reason, message = "not_allowed", (
                     f"{provider} isn't an allowed AI provider here.\n"
                     f"Allowed in {where}: {', '.join(allowed)}.\nAn admin can add {provider} there.")
-        self._refusal(provider, purpose, reason, allowed)
+        self._refusal(provider, purpose, reason, allowed, None, levels)
         raise ProviderRefused(message, provider, reason, allowed)
 
     def _refusal(self, provider: str, purpose: str, reason: str, allowed: list[str] | None,
-                 problem: str | None = None) -> None:
+                 problem: str | None = None, levels: dict | None = None) -> None:
         entry = {"at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose,
                  "provider": provider if provider in PROVIDERS or _shown(provider) != "(value not shown)"
-                 else "(value not shown)",
+                 else "(value not shown)", **(levels or {}),
                  "items_sent": 0, "decision": "blocked_provider", "refused_because": reason}
         if allowed is not None:
             entry["providers_allowed"] = allowed
@@ -277,11 +284,15 @@ class Gateway:
         return "\n".join(parts).strip() + "\n"
 
     # ---- the one way out
-    def send(self, provider: str, system: str, items: list[Item], purpose: str) -> tuple[str, str]:
-        allowed = self.check_provider(provider, purpose)          # always first, stand-in model or not
+    # model_levels: the Power BI model a request is about and its level, {model key: level} (C6). It is only recorded, on
+    # every audit line the request writes; each piece's own level decides what is sent.
+    def send(self, provider: str, system: str, items: list[Item], purpose: str, *,
+             model_levels: dict[str, str] | None = None) -> tuple[str, str]:
+        allowed = self.check_provider(provider, purpose, model_levels=model_levels)   # always first, stand-in or not
+        levels = _model_levels(model_levels)
         if self.responder is None and runtime.offline():
             self._log({"at": dt.datetime.now().isoformat(timespec="seconds"), "purpose": purpose,
-                       "provider": provider, "model": self._model_name(provider), "items_sent": 0,
+                       "provider": provider, "model": self._model_name(provider), **levels, "items_sent": 0,
                        "decision": "blocked_offline", "offline_by": runtime.offline_reason(),
                        "providers_allowed": allowed})
             raise GatewayBlocked(offline_message(), [])
@@ -293,6 +304,7 @@ class Gateway:
             "purpose": purpose,
             "provider": provider,
             "model": model,
+            **levels,
             "policy_sha256": hashlib.sha256(json.dumps(self.policy, sort_keys=True).encode()).hexdigest()[:16],
             "items_sent": len(sent),
             "sent_by_kind": _count(i.kind for i in sent),
@@ -313,11 +325,20 @@ class Gateway:
 
         if self.policy["log_full_prompt"]:
             entry["prompt"] = prompt
-        if self.responder is not None:
-            text = self.responder(system, prompt, model)
-        else:
-            text, model = PROVIDERS[provider](self.env, system, prompt)
-            entry["model"] = model
+        try:
+            if self.responder is not None:
+                text = self.responder(system, prompt, model)
+            else:
+                text, model = PROVIDERS[provider](self.env, system, prompt)
+                entry["model"] = model
+        except RateLimited:                        # the request went out, so it is logged like any other
+            entry["decision"] = "rate_limited"
+            self._log(entry)
+            raise
+        except (Exception, SystemExit):            # no key, a refused key, no connection: logged too, then as before
+            entry["decision"] = "call_failed"
+            self._log(entry)
+            raise
 
         out_findings = self.detect(text)
         entry["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
@@ -408,6 +429,15 @@ class Gateway:
             f.write(json.dumps(entry) + "\n")
 
 
+def _model_levels(levels: dict[str, str] | None) -> dict:
+    """{"model_levels": {model key: level}} for an audit line, or nothing for a request not about a Power BI model."""
+    if levels is None:
+        return {}
+    if not levels or any(level not in LEVELS for level in levels.values()):
+        raise ValueError(f"model_levels must give each model one of {', '.join(LEVELS)}")
+    return {"model_levels": dict(levels)}
+
+
 def _count(values) -> dict:
     counts: dict[str, int] = {}
     for key in values:
@@ -458,7 +488,8 @@ def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace")[:500]
         if e.code == 429:
-            sys.exit("The model's free-tier limit was reached (HTTP 429). Wait a minute, or until tomorrow for daily limits.")
+            raise RateLimited("The model's free-tier limit was reached (HTTP 429). Wait a minute, or until tomorrow for "
+                              "daily limits.", [])
         if e.code in (401, 403):
             sys.exit(f"The API key was rejected (HTTP {e.code}). Check the key in your .env file.\n{detail}")
         if e.code == 404:
@@ -498,7 +529,7 @@ def _call_claude(env: dict, system: str, prompt: str) -> tuple[str, str]:
     if not key:
         sys.exit("No ANTHROPIC_API_KEY in .env.")
     model = env.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
-    body = {"model": model, "max_tokens": 4000, "system": system, "messages": [{"role": "user", "content": prompt}]}
+    body = {"model": model, "max_tokens": 8000, "system": system, "messages": [{"role": "user", "content": prompt}]}
     result = _http_json("https://api.anthropic.com/v1/messages", body,
                         {"x-api-key": key, "anthropic-version": "2023-06-01"})
     return "".join(b.get("text", "") for b in result.get("content", []) if b.get("type") == "text"), model

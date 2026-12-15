@@ -129,6 +129,25 @@ model_checks:                              # checks on Power BI model files (C5)
     dbt_link: by_name                      # by_name | off: link a traced source to a dbt model of the same name
     max_reference_depth: 5                 # 1 to 10: how far references to other queries are followed
 
+model_drafting:                            # AI drafts of Power BI descriptions (C6, scripts/draft_model.py). Every request
+                                           # goes through the AI gateway (ai_policy.yml, the sensitivity block and each
+                                           # model's level above). Drafts are unsigned, in the git-ignored drafts/powerbi/
+  enabled: true                             # false: nothing is drafted
+  kinds: [table, column, measure]          # which items may be drafted
+  requests_per_minute: 5                   # 1 to 60: how fast requests are made
+  max_items_per_request: 20                # 1 to 50: a table's items are split into requests of this size
+  max_requests_per_run: 50                 # 1 to 1000
+  neighbour_names: 50                      # 0 to 200: names (never values) of the table's other columns and measures
+  evidence:                                # what a draft may cite
+    dbt: by_lineage                        # by_lineage | "off": descriptions of the dbt model a table traces to
+                                           # (by_lineage needs the dbt manifest)
+    same_model_descriptions: true          # descriptions elsewhere in the model that pass the rubric
+    reference_documents: true              # passages from reference/
+  description:
+    max_chars: 400                         # 100 to 2000: a longer draft fails its check
+    first_sentence_max_chars: 200          # 50 to 2000: a longer first sentence is a warning (Copilot reads the first
+                                           # 200 characters)
+
 tenant_capture:                            # the tenant capture (scan_service.py --tenant, Connectors C4b), read only.
                                            # Same adapter as service_scanner. Saved in scans/tenant/ (git-ignored),
                                            # never in the ledger, never sent to AI

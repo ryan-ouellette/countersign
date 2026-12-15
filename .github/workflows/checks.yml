@@ -75,6 +75,9 @@ jobs:
       - name: Power BI model checks (the made-up model's expected findings; a different result fails)
         run: python scripts/scan_model.py --checks --if-configured --expect-fixture
 
+      - name: AI drafting for Power BI items (dry run; nothing is sent, no model is called)
+        run: python scripts/draft_model.py draft --dry-run --if-configured
+
       - name: Governance check (rubric as code)
         run: python scripts/check_governance.py
 

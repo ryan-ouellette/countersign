@@ -188,12 +188,36 @@ def _description(book: Book, rule_id: str, name: str, description: str | None,
     return (rules.FAILED if problems else rules.PASSED), problems, notes
 
 
-def _supporting(book: Book, m: Measure) -> bool:
+def is_supporting(book: Book, m: Measure) -> bool:
+    """R-057 by convention: hidden, or in one of the supporting folders."""
     sup = book.checks["supporting_measures"]
     if sup["hidden"] and m.hidden:
         return True
     folder = (m.display_folder or "").lower()
     return bool(folder) and any(fnmatch.fnmatchcase(folder, p.lower()) for p in sup["display_folders"])
+
+
+def description_result(book: Book, table: Table, item: Table | Column | Measure) -> tuple[str, list[str], list[str]]:
+    """(status, problems, notes) for an item's description as it is in the file. The checks and the drafter (C6) both
+    use it, so a draft is offered for exactly the items the checks fail."""
+    desc = book.checks["descriptions"]
+    if not desc["enabled"]:
+        return rules.NOT_CHECKED, ["model_checks.descriptions.enabled is false"], []
+    hidden = item.hidden if isinstance(item, Table) else isinstance(item, Column) and (item.hidden or table.hidden)
+    if hidden and not desc["hidden_columns_need_description"]:
+        return NOTHING, [], ["hidden"]
+    return text_result(book, item, item.description)
+
+
+def text_result(book: Book, item: Table | Column | Measure, text: str | None) -> tuple[str, list[str], list[str]]:
+    """The same description rules on another text, such as a draft."""
+    if isinstance(item, Measure):
+        supporting = is_supporting(book, item)
+        status, problems, notes = _description(
+            book, MEASURE_DESC, item.name, text,
+            book.checks["supporting_measures"]["supporting_min_length"] if supporting else None)
+        return status, problems, ["supporting measure" if supporting else "business metric"] + notes
+    return _description(book, TABLE_DESC if isinstance(item, Table) else COLUMN_DESC, item.name, text)
 
 
 def _id_kind(book: Book, column: Column, related: set[tuple[str, str]]) -> str | None:
@@ -255,35 +279,18 @@ def check_model(model: Model, book: Book, dbt_names: dict[str, str] | None, dbt_
     else:
         out.append(Finding(READ, model.shown(model.name), rules.PASSED, notes=[f"{len(model.files_read)} files"]))
 
-    desc = book.checks["descriptions"]
-    hidden_too = desc["hidden_columns_need_description"]
-
-    def described(rule_id: str, subject: str, name: str, description: str | None, hidden: bool,
-                  min_length: int | None = None, note: str | None = None) -> None:
-        if not desc["enabled"]:
-            out.append(Finding(rule_id, subject, rules.NOT_CHECKED, ["model_checks.descriptions.enabled is false"]))
-            return
-        if hidden and not hidden_too:
-            out.append(Finding(rule_id, subject, NOTHING, notes=["hidden"]))
-            return
-        status, problems, notes = _description(book, rule_id, name, description, min_length)
-        if note:
-            notes = [note] + notes
+    def described(rule_id: str, subject: str, table: Table, item: Table | Column | Measure) -> None:
+        status, problems, notes = description_result(book, table, item)
         out.append(Finding(rule_id, subject, status, problems, notes))
 
     for t in model.tables:
-        described(TABLE_DESC, model.shown(t.name), t.name, t.description, t.hidden)
+        described(TABLE_DESC, model.shown(t.name), t, t)
     for t in model.tables:
         for c in t.columns:
-            described(COLUMN_DESC, f"{model.shown(t.name)}[{model.shown(c.name)}]", c.name, c.description,
-                      c.hidden or t.hidden)
-    supporting_length = book.checks["supporting_measures"]["supporting_min_length"]
+            described(COLUMN_DESC, f"{model.shown(t.name)}[{model.shown(c.name)}]", t, c)
     for t in model.tables:
         for m in t.measures:
-            supporting = _supporting(book, m)
-            described(MEASURE_DESC, f"{model.shown(t.name)}[{model.shown(m.name)}]", m.name, m.description, False,
-                      supporting_length if supporting else None,
-                      "supporting measure" if supporting else "business metric")
+            described(MEASURE_DESC, f"{model.shown(t.name)}[{model.shown(m.name)}]", t, m)
 
     # ID and year columns
     ids = book.checks["id_columns"]

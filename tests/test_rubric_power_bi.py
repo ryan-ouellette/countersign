@@ -16,6 +16,7 @@ from countersign_core.rubric import load_rubric, rubric_version
 from countersign_core.signing import verify
 
 POWER_BI_SECTIONS = ("power_bi_tables", "power_bi_columns", "power_bi_measures")
+DRAFT_SECTION = "power_bi_drafts"           # AI drafts of Power BI descriptions (C6, commit 2)
 # The rubric without its Power BI sections, as it was before C5 (commit 4841045): the sections dbt items are judged by.
 # A deliberate change to them changes this pin in the same commit, and the owner re-signs what it affects.
 DBT_RUBRIC_FINGERPRINT = "sha256:1821d4202b4fe8b3eed278b6ee362655954082185858f8e426ca35e4b064dba5"
@@ -32,8 +33,13 @@ class SignedItemsStaySigned(unittest.TestCase):
         for section in POWER_BI_SECTIONS:
             self.assertIn("description", self.rubric[section]["rules"])
 
+    def test_the_draft_section_leaves_the_metric_rule_alone(self):
+        self.assertEqual(self.rubric[DRAFT_SECTION], {"evidence": {"required": True, "best_guess_instead": True},
+                                                      "best_guess": {"confirm_at_sign_off": True}})
+        self.assertTrue(self.rubric["metrics"]["rules"]["meta.evidence"]["required"])
+
     def test_the_dbt_part_of_the_rubric_is_unchanged(self):
-        dbt_part = {k: v for k, v in self.rubric.items() if k not in POWER_BI_SECTIONS}
+        dbt_part = {k: v for k, v in self.rubric.items() if k not in (*POWER_BI_SECTIONS, DRAFT_SECTION)}
         self.assertEqual(fingerprint(dbt_part), DBT_RUBRIC_FINGERPRINT)
 
     def test_the_rubric_version_did_not_go_up(self):

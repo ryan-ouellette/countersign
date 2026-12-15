@@ -98,3 +98,13 @@ power_bi_measures:          # business metrics; a supporting measure needs only 
     description:
       required: true
       min_length: 60        # the same as a dbt metric: what is counted and what is excluded
+
+# AI drafts of Power BI descriptions (Connectors C6, scripts/draft_model.py). It applies only to those drafts, so the
+# version stays 1; a drafted dbt metric still needs a citation (metrics, meta.evidence above).
+power_bi_drafts:
+  evidence:
+    required: true                # at least one released citation...
+    best_guess_instead: true      # ...or best_guess: true with no citation. false: an item with nothing released to
+                                  # cite isn't drafted
+  best_guess:
+    confirm_at_sign_off: true     # always true: signing a best guess needs its own confirmation

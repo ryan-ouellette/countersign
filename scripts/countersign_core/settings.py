@@ -597,6 +597,9 @@ def _model_folders(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+DRAFT_KINDS = ("table", "column", "measure")                # Power BI items an AI may draft a description for (C6)
+DRAFT_DBT_CHOICES = ("by_lineage", "off")
+
 SUMMARIZE_CHOICES = ("none", "count", "distinctCount")     # summarize settings an ID or year column may have
 SUMMARIZE_FLOOR = ("none",)                                 # Don't summarize always passes
 NO_SOURCE_CHOICES = ("note", "fail")
@@ -1063,6 +1066,24 @@ SHAPE: dict = {
             "max_reference_depth": Leaf(_whole_number(1, 10), "built; how far references to other queries are followed"),
         },
     },
+    "model_drafting": {
+        "enabled": Leaf(_flag, "built; AI drafts of Power BI descriptions (C6, draft_model.py); false: nothing is drafted"),
+        "kinds": Leaf(_words_from(DRAFT_KINDS, (), "item kinds", False), "built; which items may be drafted"),
+        "requests_per_minute": Leaf(_whole_number(1, 60), "built; draft_model.py waits between requests"),
+        "max_items_per_request": Leaf(_whole_number(1, 50), "built; a table's items are split into requests this size"),
+        "max_requests_per_run": Leaf(_whole_number(1, 1000), "built; one run stops after this many requests"),
+        "neighbour_names": Leaf(_whole_number(0, 200), "built; names of other columns and measures sent with a table"),
+        "evidence": {
+            "dbt": Leaf(_one_of(DRAFT_DBT_CHOICES), "built; dbt descriptions reached through lineage are evidence"),
+            "same_model_descriptions": Leaf(_flag, "built; good descriptions elsewhere in the model are evidence"),
+            "reference_documents": Leaf(_flag, "built; passages from reference/ are evidence"),
+        },
+        "description": {
+            "max_chars": Leaf(_whole_number(100, 2000), "built; a longer draft fails its check"),
+            "first_sentence_max_chars": Leaf(_whole_number(50, 2000), "built; a longer first sentence is a warning "
+                                                                      "(Copilot reads the first 200 characters)"),
+        },
+    },
     "tenant_capture": {
         "tenant_settings": Leaf(_flag, "built; asked of the tenant capture (C4b): tenant settings (groups restricted)"),
         "connections": Leaf(_flag, "built; asked of the tenant capture: connections shared with the scanner"),
@@ -1265,6 +1286,17 @@ def _tenant_capture_block(key: str, value: dict, _: Project | None) -> list[str]
 
 
 BLOCK_RULES["tenant_capture"] = _tenant_capture_block
+
+
+def _draft_description_block(key: str, value: dict, _: Project | None) -> list[str]:
+    """The first sentence can't be allowed to run longer than the whole description (C6)."""
+    first, whole = value.get("first_sentence_max_chars"), value.get("max_chars")
+    if _is_int(first) and _is_int(whole) and first > whole:
+        return [f"{key}.first_sentence_max_chars: may not be above {key}.max_chars ({whole})"]
+    return []
+
+
+BLOCK_RULES["model_drafting.description"] = _draft_description_block
 
 
 # ---------------------------------------------------------------- walking the file against the shape

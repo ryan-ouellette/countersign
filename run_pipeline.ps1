@@ -53,6 +53,7 @@ Invoke-Step "Tenant capture (read only; the adapter in organization.yml)" { & $v
 Invoke-Step "Service rules on the latest scan (findings on the made-up tenant are expected; a different result fails)" { & $venvPython scripts\scan_service.py --rules --if-configured --expect-fixture }
 Invoke-Step "Power BI model files (read only, no network; allow-listed files only, never .pbi/)" { & $venvPython scripts\scan_model.py --read --if-configured }
 Invoke-Step "Power BI model checks (findings on the made-up model are expected; a different result fails)" { & $venvPython scripts\scan_model.py --checks --if-configured --expect-fixture }
+Invoke-Step "AI drafting for Power BI items (dry run: counts only, nothing is sent)" { & $venvPython scripts\draft_model.py draft --dry-run --if-configured }
 Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_governance.py }
 $verifyArgs = @("scripts\sign.py", "verify")
 if ($Strict) { $verifyArgs += "--strict" } else { $verifyArgs += "--strict-ledger" }

@@ -21,6 +21,9 @@ Findings name tables, columns and measures. They never show a description, a DAX
 server, or an RLS filter. A name with a person inside it (an email, a `C:\Users\<name>` folder, a OneDrive address)
 shows as "(name not shown)".
 
+Descriptions that fail can be drafted by an AI, for a person to review: a separate command with its own rules about what may
+leave the machine (`docs/model_drafting.md`). Running the checks never sends anything.
+
 ## The checks
 
 | Check | Requirement | What it looks at |
