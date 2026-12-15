@@ -72,10 +72,10 @@ table 'Independent Expenditures'
 		dataType: int64
 		formatString: 0
 		lineageTag: 9ac1693e-cc2b-4945-b30d-b425da680379
-		summarizeBy: sum
+		summarizeBy: none
 		sourceColumn: election_cycle
 
-		annotation SummarizationSetBy = Automatic
+		annotation SummarizationSetBy = User
 
 	column election_type
 		dataType: string

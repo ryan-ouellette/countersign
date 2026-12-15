@@ -14,7 +14,7 @@ from countersign_core.project import Project
 from countersign_core.service_scan import identity_patterns_for
 
 FEC = ROOT / "powerbi" / "FEC.SemanticModel"
-FEC_FINGERPRINT = "2ef9eb30b3537665"      # the same with CRLF (Desktop) or LF (a Linux checkout) line endings
+FEC_FINGERPRINT = "f959800161869121"      # the same with CRLF (Desktop) or LF (a Linux checkout) line endings
 MARTS = {"Independent Expenditures": "fct_independent_expenditures", "Candidates": "dim_candidates",
          "Committees": "dim_committees"}
 
@@ -63,12 +63,19 @@ class FecModel(unittest.TestCase):
         self.assertTrue(all(t.hidden and t.source.kind == m_source.CALCULATED for t in auto))
 
     def test_year_columns(self):
-        # Desktop rewrote the fact table and set election_cycle to Sum; it left Candidates alone, so election_year
-        # still has no summarize setting in its file: not checked, never passed
-        cycle = self.findings[(mr.ID_COLUMNS, "Independent Expenditures[election_cycle]")]
-        self.assertEqual((cycle.status, cycle.reasons),
-                         (rules.FAILED, ["a year column set to Sum: set Summarize by to Don't summarize"]))
-        self.assertEqual(self.findings[(mr.ID_COLUMNS, "Candidates[election_year]")].status, rules.NOT_CHECKED)
+        # Desktop set election_cycle to Sum and left election_year with no setting (C5); both were set to Don't
+        # summarize before C6 (2026-12-13), so a signature on either never depends on fixing them later
+        for subject in ("Independent Expenditures[election_cycle]", "Candidates[election_year]"):
+            self.assertEqual(self.findings[(mr.ID_COLUMNS, subject)].status, rules.PASSED, subject)
+        year = {c.name: c.summarize_by for c in self.model.columns if c.name in ("election_cycle", "election_year")}
+        self.assertEqual(year, {"election_cycle": "none", "election_year": "none"})
+
+    def test_model_check_counts(self):
+        counts = {}
+        for f in self.findings.values():
+            counts[f.status] = counts.get(f.status, 0) + 1
+        self.assertEqual(counts.get(rules.NOT_CHECKED, 0), 0)
+        self.assertEqual(counts.get(rules.FAILED, 0), 42)        # the 42 missing descriptions C6 drafts
 
     def test_id_columns_are_text_and_hidden_on_the_fact_table(self):
         for column in ("ie_id", "spender_id", "candidate_id"):

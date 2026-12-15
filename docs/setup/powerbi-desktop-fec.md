@@ -24,6 +24,13 @@ as a year column set to Sum; `election_year` is not checked; the 3 tables and 38
 (C6 drafts them) and the "Opposing" measure is blank on purpose. The content fingerprint is pinned in
 `tests/test_fec_model.py`.
 
+**Year columns fixed before C6 (2026-12-13, C6 commit 0).** Both year columns were set to Don't summarize in the TMDL by
+hand, the way Desktop writes it: `summarizeBy: none` and `annotation SummarizationSetBy = User` on `election_cycle` and
+`election_year`. The summarize setting is part of each column's fingerprint, so fixing it after a description is signed
+would void that signature. The checks now find **17 passed, 42 failed, 0 not checked, 49 nothing to check**: the 42 are
+the missing descriptions. The owner opens and saves the model in Desktop afterwards to confirm Desktop changes nothing;
+if it rewrites either column, the pin in `tests/test_fec_model.py` shows it.
+
 ## Why Parquet
 
 Desktop can't read the DuckDB file (`data/fec.duckdb`) without an ODBC driver. An ODBC driver needs administrator

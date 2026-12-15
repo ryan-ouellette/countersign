@@ -77,7 +77,10 @@ table Candidates
 		dataType: int64
 		formatString: 0
 		lineageTag: c9d5dd96-7222-4e96-bd24-de4665ade631
+		summarizeBy: none
 		sourceColumn: election_year
+
+		annotation SummarizationSetBy = User
 
 	column principal_campaign_committee_id
 		dataType: string

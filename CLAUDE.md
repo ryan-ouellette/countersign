@@ -303,7 +303,8 @@ results are pinned in `expected_checks.json` (pipeline and CI, `--expect-fixture
 and opened, refreshed and saved in Desktop by the owner (2026-12-13); `.pbi/` stays git-ignored. It is in the demo's
 `model_source.folders`. Its tables read `data/powerbi/*.parquet` through the `DataFolder` parameter and each traces to
 its dbt mart; Desktop added auto date/time tables and set `election_cycle` to Sum (failed), and left `election_year`
-with no setting (not checked). `tests/test_fec_model.py` pins its fingerprint and results; a safety check proves no
+with no setting (not checked). Before C6 both were set to Don't summarize in the TMDL (C6 commit 0): the FEC checks are
+now 17 passed, 42 failed (the missing descriptions), 0 not checked. `tests/test_fec_model.py` pins its fingerprint and results; a safety check proves no
 file under `powerbi/` names a person. What Desktop changed is in `docs/setup/powerbi-desktop-fec.md`. C5 is done.
 
 ## Earlier: step 2, the review app
