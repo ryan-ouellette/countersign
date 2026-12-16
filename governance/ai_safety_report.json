@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-15T00:10:43",
+  "checked_at": "2026-12-15T19:25:18",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 135,
+  "passed": 136,
   "failed": 0,
   "not_checked": 0,
-  "total": 135,
+  "total": 136,
   "results": [
     {
       "group": "leaks",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "328 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "329 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -922,6 +922,13 @@
       "status": "passed",
       "passed": true,
       "detail": "internal evidence: refused with the reason, hashes only; a source made confidential after drafting: refused; public evidence: signed, text kept"
+    },
+    {
+      "group": "model drafting",
+      "check": "a public model's request holds public evidence only, and the dry run lists what is withheld",
+      "status": "passed",
+      "passed": true,
+      "detail": "internal and confidential documents withheld from a public model and listed; a public one sent"
     },
     {
       "group": "model signing",

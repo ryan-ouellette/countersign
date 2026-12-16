@@ -125,6 +125,7 @@ class Request:
     pieces: list[Piece]
     evidence: dict[str, dict]
     own: dict[str, list[str]]                    # item key -> evidence IDs about that very item
+    held_back: list[tuple[str, str]] = field(default_factory=list)   # (evidence ID safe to show, level): never in a piece
 
 
 @dataclass
@@ -311,6 +312,7 @@ def _metric_level(manifest: dict, metric_id: str) -> str | None:
     return max(found, key=LEVELS.index)
 
 
+HIDDEN_EVIDENCE = "(a source whose name has a person inside it)"
 NOT_A_PASSAGE = re.compile(r"^\s*sensitivity\s*:\s*[a-z]+\s*$", re.IGNORECASE | re.MULTILINE)
 
 
@@ -331,6 +333,12 @@ def reference_passages(project: Project) -> list[dict]:
     return found
 
 
+def public_only(ctx: Context) -> bool:
+    """A public model's drafts use public evidence only: its signed text and draft log are committed to git, and the AI may
+    repeat a source without citing it."""
+    return ctx.level.effective == "public"
+
+
 def gather_evidence(ctx: Context, table: Table, targets: list[Target]) -> tuple[dict[str, dict], dict[str, list[str]]]:
     """(evidence by ID, the IDs about each item itself). A text with a person inside it is restricted."""
     evidence: dict[str, dict] = {}
@@ -345,6 +353,9 @@ def gather_evidence(ctx: Context, table: Table, targets: list[Target]) -> tuple[
         evidence[eid] = {"text": text, "location": location, "kind": kind, "sensitivity": sensitivity}
         if about is not None:
             own[about].append(eid)
+
+    def usable(eid: str) -> bool:
+        return eid in evidence and (not public_only(ctx) or evidence[eid]["sensitivity"] == "public")
 
     use = ctx.settings["evidence"]
     if ctx.manifest is not None:
@@ -385,9 +396,12 @@ def gather_evidence(ctx: Context, table: Table, targets: list[Target]) -> tuple[
                 ctx.level.piece_level)
     if use["reference_documents"]:
         scored = [(-len(wanted & word_stems(p["text"])), p) for p in reference_passages(ctx.project)]
-        for score, p in sorted(scored, key=lambda r: r[0])[:MAX_PASSAGES]:
-            if score:
-                add(p["id"], p["text"], p["location"], p["kind"], p["sensitivity"])
+        room = MAX_PASSAGES                        # a passage that will be held back never takes a public one's place
+        for score, p in sorted(scored, key=lambda r: r[0]):
+            if not score or not room:
+                break
+            add(p["id"], p["text"], p["location"], p["kind"], p["sensitivity"])
+            room -= usable(p["id"])
     return evidence, own
 
 
@@ -450,6 +464,12 @@ def build_request(ctx: Context, targets: list[Target], expression_text: str) -> 
     table = targets[0].table
     node = linked_dbt_model(ctx, table)
     evidence, own = gather_evidence(ctx, table, targets)
+    held_back = []
+    if public_only(ctx):
+        for eid in [i for i, e in evidence.items() if e["sensitivity"] != "public"]:
+            held_back.append((HIDDEN_EVIDENCE if ctx.patterns.found_in(eid) else eid,
+                              evidence.pop(eid)["sensitivity"] or "unclassified"))
+        own = {key: [i for i in ids if i in evidence] for key, ids in own.items()}
     asked = {t.key for t in targets}
 
     def built(item: Table | Column | Measure) -> tuple[Piece, ...]:
@@ -473,7 +493,7 @@ def build_request(ctx: Context, targets: list[Target], expression_text: str) -> 
         pieces.append(Piece(EVIDENCE, f"[{eid}] ({e['kind']}) {e['text']}", eid, e["sensitivity"],
                             "Evidence: what is already defined (cite these IDs only)"))
     pieces.append(Piece(INSTRUCTION, _rules_text(ctx), "countersign", "public", "Rules and format"))
-    return Request(table, targets, pieces, evidence, own)
+    return Request(table, targets, pieces, evidence, own, held_back)
 
 
 def _rules_text(ctx: Context) -> str:
@@ -827,5 +847,5 @@ def process_answer(ctx: Context, request: Request, text: str, released: set[str]
                                                  for e in released if e in request.evidence)
     log_line(ctx.project, "answer", ctx.model.key, level, now, table=request.table.name, drafted_by=drafted_by,
              model=drafted_model, items_asked=len(request.targets), items_drafted=sum(o.drafted for o in outcomes),
-             entries_not_asked_for=unasked, **_texts(public, "response", text))
+             entries_not_asked_for=unasked, evidence_held_back=len(request.held_back), **_texts(public, "response", text))
     return outcomes, unasked

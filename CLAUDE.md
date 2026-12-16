@@ -322,7 +322,11 @@ figure its evidence doesn't. The gateway logs the model's level on every line, a
 call (`call_failed`) too. No real model has been called while building. **Commit 3 is built** (`docs/plans/model_signing.md`, approved
 2026-12-14): review, check and reject (`scripts/review_model.py`) and single sign-off through `sign.py`, for public models only until
 non-public signed text has a home outside git (an open item in `docs/plans/connectors.md`). Claude never runs `sign.py sign` or
-`revoke` on this project, not even with `--dry-run`: signing is tested only in throwaway projects. Next: C6b (bulk sign-off).
+`revoke` on this project, not even with `--dry-run`: signing is tested only in throwaway projects.
+
+C6b is `docs/plans/bulk_signoff.md` (bulk sign-off, R-093; waiting for the owner's approval, so don't build it yet). Its first change
+is built: a public model's drafts use public evidence only (`model_drafting.public_only`); anything else is never put in the
+request, and the dry run lists it.
 
 ## Earlier: step 2, the review app
 

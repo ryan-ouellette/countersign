@@ -297,7 +297,14 @@ class NotPublic(SigningProject):
 
 
 class EvidenceNotPublic(SigningProject):
-    """A public model whose draft rests on a document that isn't public: its text must not reach git."""
+    """A public model whose draft rests on a document that isn't public: its text must not reach git. Such a document isn't
+    sent for a public model any more, so these tests switch that rule off to prove the ones behind it hold on their own."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(md, "public_only", lambda ctx: False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     SECRET = "Number of distinct sales orders, leaving out the ones the pricing desk voided."
 
@@ -371,6 +378,18 @@ class EvidenceNotPublic(SigningProject):
         pbi_review.reject_powerbi_draft(self.project, ORDERS, "Repeats the pricing desk rule", identity=SAM)
         self.assertIn("reason_sha256", self.log()[-1])
         self.assertNotIn("pricing desk", self.project.draft_log.read_text(encoding="utf-8"))
+
+
+class ModelMadePublicLater(SigningProject):
+    """Drafted from internal evidence while the model was internal, then the model was made public."""
+
+    level = "internal"
+
+    def test_the_old_draft_still_cannot_be_signed(self):
+        self.reference.write_text(self.reference.read_text(encoding="utf-8").replace("public", "internal"), encoding="utf-8")
+        self.draft_cited()
+        use_contoso(self.project, "public")
+        self.assertIn("cites evidence that isn't public", self.refused(ORDERS))
 
 
 class Statuses(SigningProject):

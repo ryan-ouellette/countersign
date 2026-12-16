@@ -91,6 +91,15 @@ class Prepared:
             targets = [t for t in targets if t.key not in dropped]
 
 
+def show_held_back(prepared: list[Prepared], words: str) -> None:
+    """The evidence a public model's requests leave out, by source and level. Never its text."""
+    found = list(dict.fromkeys(pair for p in prepared for pair in p.request.held_back))
+    if found:
+        print(f"  {words} {len(found)} (evidence that isn't public; this model is, so its drafts use public evidence only)")
+        for source, level in found:
+            print(f"    {source}  {level}")
+
+
 # ---------------------------------------------------------------- drafting
 
 class Drafter:
@@ -140,9 +149,10 @@ class Drafter:
             return
         asked = ready.request.targets
         print(f"\n{run.name}, table {asked[0].table.name}: asking {self.provider} for {n(len(asked), 'item')}; releasing "
-              f"{n(len(ready.sent), 'piece')}, withholding {len(ready.withheld)}")
+              f"{n(len(ready.sent), 'piece')}, withholding {len(ready.withheld) + len(ready.request.held_back)}")
         for reason, sources in group_withheld(ready.withheld).items():
             print(f"  withheld {len(sources)} ({reason})")
+        show_held_back([ready], "withheld")
         self.pace(ctx.settings["requests_per_minute"])
         self.requests += 1
         try:
@@ -298,6 +308,7 @@ def dry_run(gateway: Gateway, provider: str, runs: list[md.ModelRun], *, limit: 
         print("  Would send: " + (", ".join(f"{k} {c}" for k, c in sent.items()) or "nothing"))
         for reason, sources in group_withheld([w for p in asked for w in p.withheld]).items():
             print(f"  Would withhold: {len(sources)} ({reason})")
+        show_held_back(asked, "Would withhold:")
         dropped = [why for p in ready for _, why in p.not_drafted]
         for why in dict.fromkeys(dropped):
             print(f"  Would not draft: {dropped.count(why)} ({why})")

@@ -570,7 +570,81 @@ class Fec(TempProject):
                         (meta or {}).pop("sensitivity", None)
         ready = self.prepared()[0]
         self.assertFalse([e for e in ready.released if e.startswith("dbt:dim_candidates")])
-        self.assertTrue([w for w in ready.withheld if w["source"].startswith("dbt:dim_candidates")])
+        self.assertFalse([i for i in ready.items if i.source.startswith("dbt:dim_candidates")])
+        self.assertIn(("dbt:dim_candidates.party", "internal"), ready.request.held_back)
+        self.assertFalse(any(ready.request.own.values()))
+
+
+class PublicEvidenceOnly(DraftingProject):
+    """A public model's drafts use public evidence only (C6b, first change); any other model's follow the ceilings."""
+
+    level = "public"
+    SECRET = "Sales orders are counted once; the pricing desk voids the rest."
+
+    def documents(self, **levels):
+        folder = self.project.root / "reference"
+        folder.mkdir(exist_ok=True)
+        for name, level in levels.items():
+            note = f"Sensitivity: {level}" if level else "Source: made up"
+            (folder / f"{name}.md").write_text(f"# Orders\n\n{note}\n\n{self.SECRET} ({name})\n", encoding="utf-8")
+
+    def dry(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            dm.dry_run(gateway_for(self.project.root, StandIn()), "claude", md.load_run(self.project)[0])
+        return out.getvalue()
+
+    def test_only_public_evidence_is_sent(self):
+        self.documents(open="public", inside="internal", secret="confidential", unmarked=None)
+        self.draft()
+        sent = "\n".join(self.stand_in.prompts)
+        self.assertIn("(open)", sent)
+        for name in ("inside", "secret", "unmarked"):
+            self.assertNotIn(f"({name})", sent)
+            self.assertNotIn(f"{name}.md", sent)
+        self.assertIn("evidence that isn't public", self.out)
+
+    def test_the_dry_run_lists_each_source_once_with_its_level_and_no_text(self):
+        self.documents(open="public", inside="internal", unmarked=None)
+        out = self.dry()
+        self.assertIn("Would withhold: 2 (evidence that isn't public", out)
+        self.assertEqual(out.count("ref:inside.md#"), 1)
+        self.assertRegex(out, r"ref:inside\.md#\d  internal")
+        self.assertRegex(out, r"ref:unmarked\.md#\d  unclassified")
+        self.assertNotIn("ref:open.md", out)
+        self.assertNotIn("pricing desk", out)
+
+    def test_nothing_is_listed_when_all_evidence_is_public(self):
+        self.documents(open="public")
+        self.assertNotIn("evidence that isn't public", self.dry())
+
+    def test_an_internal_model_still_gets_internal_evidence(self):
+        use_contoso(self.project, "internal")
+        self.documents(inside="internal")
+        self.draft()
+        self.assertIn("(inside)", "\n".join(self.stand_in.prompts))
+
+    def test_withheld_passages_never_crowd_out_public_ones(self):
+        self.documents(**{f"a{i}": "internal" for i in range(md.MAX_PASSAGES + 2)}, z="public")
+        self.draft()
+        self.assertIn("(z)", "\n".join(self.stand_in.prompts))
+
+    def test_citing_a_withheld_source_fails_the_check_and_the_log_names_no_source(self):
+        self.documents(inside="internal")
+        key = self.first()
+        self.draft(StandIn({key: {"best_guess": False, "evidence": [{"id": "ref:inside.md#3", "used_for": "x"}]}}))
+        line = next(e for e in self.log if e.get("item") == key)
+        self.assertFalse(line["passed_checks"])
+        self.assertIn("wasn't released", line["errors"][0])
+        self.assertNotIn("ref:inside.md#3", line["evidence_released"])
+        self.assertTrue(any(e.get("evidence_held_back") for e in self.log if e["event"] == "answer"))
+
+    def test_a_source_name_with_a_person_inside_is_not_shown(self):
+        planted = "jordan.sample" + "@contoso.example"
+        self.documents(**{planted: "public"})
+        out = self.dry()
+        self.assertNotIn("jordan", out)
+        self.assertIn(md.HIDDEN_EVIDENCE, out)
 
 
 class CommandLine(DraftingProject):

@@ -4643,8 +4643,13 @@ def _():
 @check("model signing", "a draft citing evidence that isn't public can't be signed, and the committed log keeps only hashes of "
                         "it, even for a public model")
 def _():
-    for level in ("internal", "public"):                     # nothing above internal is ever sent to be cited
-        project, who = _signing_contoso(reference=level)
+    from unittest import mock
+    from countersign_core import model_drafting as md
+    for level in ("internal", "public"):
+        # An internal source isn't released for a public model at all (the next check). That rule is switched off here, so
+        # this proves the rules behind it hold on their own.
+        with mock.patch.object(md, "public_only", lambda ctx: False):
+            project, who = _signing_contoso(reference=level)
         log = _read_lines(project.draft_log)
         lines = [e for e in log if e.get("evidence_cited")]
         assert any(e["item"] == SIGN_ITEM for e in lines), f"nothing cited the {level} document, so nothing was tested"
@@ -4664,6 +4669,28 @@ def _():
         assert "isn't public" in (why or ""), f"a draft citing a {level} document was signed or refused for another reason: {why}"
     return ("internal evidence: refused with the reason, hashes only; a source made confidential after drafting: refused; "
             "public evidence: signed, text kept")
+
+
+@check("model drafting", "a public model's request holds public evidence only, and the dry run lists what is withheld")
+def _():
+    import contextlib
+    import io
+    import draft_model as dm
+    from countersign_core import model_drafting as md
+    planted = "Sales orders are counted once each."
+    for level in ("internal", "confidential", "public"):
+        root, prompts, _ = _draft_contoso("public", "claude", reference=level)
+        sent, public = "\n".join(prompts), level == "public"
+        assert prompts and (planted in sent) == public and (CITED_ID in sent) == public, f"wrong release of a {level} document"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            dm.dry_run(Gateway(policy_path=root / "test_policy.yml", env={}, responder=lambda *a: ""), "claude",
+                       md.load_run(_Project(root), include_passing=True)[0], redraft=True)
+        assert (f"{CITED_ID}  {level}" in out.getvalue()) != public, f"the dry run is wrong about a {level} document"
+        assert planted not in out.getvalue(), "the dry run prints a source's text"
+    _, prompts, _ = _draft_contoso("internal", "claude", reference="internal")
+    assert planted in "\n".join(prompts), "an internal model lost its internal evidence, so this check proves nothing"
+    return "internal and confidential documents withheld from a public model and listed; a public one sent"
 
 
 @check("model signing", "snapshots, the ledger, review output and rejections hold no formula, M text or planted person, and "

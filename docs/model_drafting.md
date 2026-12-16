@@ -99,7 +99,10 @@ requests are spaced out. If the provider's rate limit is reached the run stops, 
 items are left; the same command carries on from there.
 
 **What a draft may rest on.** The description of the dbt model, column or metric the item traces to by name comes first, then
-good descriptions elsewhere in the same model, then passages from `reference/`. Each keeps its own sensitivity level. A draft
+good descriptions elsewhere in the same model, then passages from `reference/`. Each keeps its own sensitivity level. **For a
+public model only public evidence is used**: anything else, a source with no level included, is never put in the request, and the
+dry run lists it with its level. (The text of a public model's drafts can end up in git, and the AI may repeat a source without
+citing it.) A draft
 either cites evidence that was really sent for it, or is marked as a best guess, never both. Countersign copies the cited text
 in itself, so the AI can't reword a source. If dbt evidence is on and there is no dbt manifest, nothing is drafted, because
 items that should cite dbt would quietly turn into best guesses.
