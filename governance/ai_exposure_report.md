@@ -1,8 +1,8 @@
 # AI exposure report
 
-Generated 2026-12-15T21:16:43 from `governance/ai_gateway_log.jsonl`.
-Period covered: 2026-11-25T23:33:40 to 2026-11-25T23:34:22 (4 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 139 of 139 passed at 2026-12-15T20:52:54.
+Generated 2026-12-16T00:06:00 from `governance/ai_gateway_log.jsonl`.
+Period covered: 2026-11-25T23:33:40 to 2026-12-15T22:53:22 (20 log entries).
+Latest leak tests (`scripts/check_ai_safety.py`): 139 of 139 passed at 2026-12-16T00:05:59.
 
 ## Who received content
 
@@ -10,32 +10,46 @@ Model providers receive requests from Countersign; `mcp_agent` is any agent call
 
 | Audience | Calls | Delivered | Blocked before sending | Answer discarded | Refused (provider not allowed) | Highest level delivered | Ceiling | Within ceiling |
 |---|---|---|---|---|---|---|---|---|
+| claude | 1 | 0 | 0 | 0 | 0 | none | internal | yes |
+| gemini | 15 | 9 | 0 | 0 | 0 | public | public | yes |
 | mcp_agent | 3 | 3 | 0 | 0 | 0 | public | internal | yes |
+
+## Requests with no answer
+
+The provider's rate limit was reached (`rate_limited`) or the call failed (`call_failed`: no key, a refused key, no connection). The content may have reached the provider; it isn't counted as delivered.
+
+| Audience | Decision | Times |
+|---|---|---|
+| claude | call_failed | 1 |
+| gemini | call_failed | 6 |
 
 ## What was delivered
 
 | Kind of content | Pieces |
 |---|---|
-| evidence | 61 |
+| evidence | 180 |
+| model_metadata | 66 |
 | definition | 33 |
+| instruction | 21 |
 | description | 18 |
 | status | 3 |
-| instruction | 3 |
 | request | 1 |
 | test_name | 1 |
+| expression | 1 |
 
 | Sensitivity | Pieces |
 |---|---|
-| public | 120 |
+| public | 324 |
 | internal | 0 |
 | confidential | 0 |
 | restricted | 0 |
 
 | Source | Pieces |
 |---|---|
-| dbt | 109 |
-| countersign | 6 |
-| ref | 3 |
+| dbt | 148 |
+| pbi | 78 |
+| ref | 72 |
+| countersign | 24 |
 | request | 1 |
 | draft | 1 |
 
@@ -67,6 +81,7 @@ Service rule findings delivered to AI: **0** (counted from the audit log). Nothi
 
 | Policy fingerprint | Log entries |
 |---|---|
+| 6b3e75fe035a4aeb | 16 |
 | 86981843dfb0b0b4 | 3 |
 
 To verify a request: its `prompt_sha256` in the log is the SHA-256 of the system instructions followed by the prompt text stored with it.
