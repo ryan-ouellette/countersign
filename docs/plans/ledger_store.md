@@ -177,6 +177,8 @@ alphabetical order; nothing else about the line changes:
 
 ## 5. Room for batches (R-093), not built
 
+**Since C6b, commit 2:** the batch fields are no longer refused; `docs/plans/bulk_signoff.md` section 3 has the rules.
+
 R-093 needs each entry in a bulk sign-off to carry the batch ID and the batch's item count (and to mark items
 added back on purpose as included exceptions). The format leaves room this way:
 

@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-15T19:25:18",
+  "checked_at": "2026-12-15T20:05:40",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 136,
   "failed": 0,
@@ -277,7 +277,7 @@
       "check": "only people's decisions are appended to the ledger",
       "status": "passed",
       "passed": true,
-      "detail": "only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is writable; a finding, a rule result, a waiver, a Service governance entry, a scan action, a batch are each refused"
+      "detail": "11 broken batches refused, a good one accepted, and no script writes one yet; only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is writable; a finding, a rule result, a waiver, a Service governance entry, a scan action are each refused"
     },
     {
       "group": "ledger",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "154 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "157 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",

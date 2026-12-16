@@ -22,7 +22,9 @@ Entry formats (verify_entries() checks them). Older entries are never rewritten:
     schema 3   every new entry (L3): "section" too, one of SECTIONS. Only fields from SCHEMA_3_FIELDS.
                metadata: action and method sign or revoke, a signer_role from ROLES, a revoke has a reason.
                service_governance and waivers: no approved entry format yet, so any such entry fails.
-               batch_id, batch_size and batch_exception are reserved for bulk sign-off (R-093), not built.
+               Bulk sign-off (R-093): every entry of a batch also has batch_id and batch_size, and batch_exception: true
+               when the signer added the item back on purpose. batch_problems() has the rules. A single sign-off has none
+               of the three. Nothing writes a batch yet (docs/plans/bulk_signoff.md, commit 3).
 Schema numbers never go down from one entry to the next, so a later entry can't drop its role or section.
 Only people's decisions go in the ledger (sign-offs and revokes today; waivers and attestations later).
 Rule results, scans and findings never do: the closed field list leaves nowhere to put them.
@@ -38,6 +40,7 @@ An item's status comes from its latest entry in its section (metadata for everyt
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -66,7 +69,9 @@ WRITABLE_SECTIONS = (METADATA,)                          # the others wait for a
 SECTION_ACTIONS = {METADATA: ("sign", "revoke")}         # what a person can decide in each section
 SCHEMA_3_FIELDS = REQUIRED_FIELDS + ("kind", "schema", "section", "method", "signer_role",
                                      "tests_passed", "tests_warned", "reason", "note")
-BATCH_FIELDS = ("batch_id", "batch_size", "batch_exception")   # reserved for bulk sign-off (R-093)
+BATCH_FIELDS = ("batch_id", "batch_size", "batch_exception")   # only on the entries of a bulk sign-off (R-093)
+BATCH_ID = re.compile(r"batch:[0-9a-f]{16}")
+BATCH_SHARED = ("signer", "signer_role", "git_name", "git_email", "signed_on", "signed_at", "rubric_version", "rubric_hash")
 ROLES = ("Business Analyst", "Business Owner", "Product Owner")   # the only roles that can ever sign
 
 
@@ -150,10 +155,7 @@ def _schema_3_problems(number: int, entry: dict) -> list[str]:
         return [f"line {number}: unknown section {section!r} (known: {', '.join(SECTIONS)})"]
     if section not in WRITABLE_SECTIONS:
         return [f"line {number}: section {section} has no approved entry format yet"]
-    batch = [f for f in BATCH_FIELDS if f in entry]
-    if batch:
-        problems.append(f"line {number}: {', '.join(batch)}: batch fields are reserved for bulk sign-off "
-                        f"(R-093), not built yet")
+    problems += _batch_field_problems(number, entry)
     unknown = sorted(f for f in entry if f not in SCHEMA_3_FIELDS and f not in BATCH_FIELDS)
     if unknown:
         problems.append(f"line {number}: {', '.join(unknown)} not allowed in a schema 3 entry; the ledger records "
@@ -169,6 +171,68 @@ def _schema_3_problems(number: int, entry: dict) -> list[str]:
         problems.append(f"line {number}: schema 3 entry without a signer_role")
     if entry.get("action") == "revoke" and not str(entry.get("reason") or "").strip():
         problems.append(f"line {number}: a revoke without a reason")
+    return problems
+
+
+def batch_id(head: str, batch: list[dict]) -> str:
+    """A batch's ID, worked out from the ledger's head before it and its items and fingerprints in order, so the same ID can
+    never stand for another batch."""
+    return "batch:" + sha256_text(json.dumps([head, [[e.get("item"), e.get("fingerprint")] for e in batch]],
+                                             ensure_ascii=False)).removeprefix("sha256:")[:16]
+
+
+def _batch_field_problems(number: int, entry: dict) -> list[str]:
+    """What one entry's batch fields must look like on their own."""
+    found = [f for f in BATCH_FIELDS if f in entry]
+    if not found:
+        return []
+    if "batch_id" not in entry or "batch_size" not in entry:
+        return [f"line {number}: {', '.join(found)} without {'batch_id' if 'batch_id' not in entry else 'batch_size'}; "
+                f"every entry of a batch has both"]
+    problems = []
+    if entry.get("action") != "sign":
+        problems.append(f"line {number}: batch fields on a {entry.get('action')}; only sign-offs are made in a batch")
+    if not isinstance(entry["batch_id"], str) or not BATCH_ID.fullmatch(entry["batch_id"]):
+        problems.append(f"line {number}: batch_id isn't a batch ID")
+    size = entry["batch_size"]
+    if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+        problems.append(f"line {number}: batch_size must be a whole number of at least 1")
+    if "batch_exception" in entry and entry["batch_exception"] is not True:
+        problems.append(f"line {number}: batch_exception is either true or left out")
+    return problems
+
+
+def batch_problems(numbered: list[tuple[int, dict]]) -> list[str]:
+    """Rules across the entries of each batch: consecutive, as many as batch_size says, one signer, time and rubric, no item
+    twice, and the ID that belongs to exactly these entries. Entries need their prev."""
+    runs: list[list[tuple[int, dict]]] = []
+    last = None
+    for number, entry in numbered:
+        name = entry.get("batch_id")
+        if name is not None and name == last:
+            runs[-1].append((number, entry))
+        elif name is not None:
+            runs.append([(number, entry)])
+        last = name
+    problems, seen = [], []
+    for run in runs:
+        first, entries_ = run[0][0], [e for _, e in run]
+        name, size = entries_[0]["batch_id"], entries_[0].get("batch_size")
+        if name in seen:
+            problems.append(f"line {first}: {name} is used again; a batch's entries are consecutive, and its ID is used once")
+            continue
+        seen.append(name)
+        if any(e.get("batch_size") != len(run) for e in entries_):
+            problems.append(f"line {first}: {name} has {len(run)} entries, but batch_size says {size}")
+        mixed = [f for f in BATCH_SHARED if any(e.get(f) != entries_[0].get(f) for e in entries_)]
+        if mixed:
+            problems.append(f"line {first}: {name} mixes {', '.join(mixed)}; one person signs a batch at one moment")
+        items = [e.get("item") for e in entries_]
+        if any(items.count(i) > 1 for i in items):
+            problems.append(f"line {first}: {name} signs an item twice")
+        if name != batch_id(entries_[0].get("prev"), entries_):
+            problems.append(f"line {first}: {name} doesn't belong to these entries (its ID is worked out from the ledger before "
+                            f"it and its items and fingerprints)")
     return problems
 
 
@@ -190,6 +254,8 @@ def entry_problems(numbered: list[tuple[int, dict]]) -> list[str]:
             highest, highest_line = schema, number
         if schema < 3 and "section" in entry:
             problems.append(f"line {number}: section on a schema {schema} entry (sections start at schema 3)")
+        if schema < 3 and any(f in entry for f in BATCH_FIELDS):
+            problems.append(f"line {number}: batch fields on a schema {schema} entry (batches start at schema 3)")
         if schema == 1:
             if "signer_role" in entry:
                 problems.append(f"line {number}: signer_role on an entry without a schema")
@@ -200,7 +266,7 @@ def entry_problems(numbered: list[tuple[int, dict]]) -> list[str]:
             problems += _schema_3_problems(number, entry)
         if role and role not in ROLES:
             problems.append(f"line {number}: signer_role {role!r} is not one of {', '.join(ROLES)}")
-    return problems
+    return problems + batch_problems(numbered)
 
 
 def new_entry_problems(new_entries: list[dict]) -> list[str]:
@@ -251,11 +317,11 @@ def append(store: "LedgerStore", new_entries: list[dict], expected_head: str) ->
         raise LedgerError("The ledger chain is broken, so nothing was written: " + "; ".join(problems))
     numbered = [(line.number, line.entry) for line in lines if line.entry is not None]
     last = lines[-1].number if lines else 0
-    numbered += [(last + i, e) for i, e in enumerate(new_entries, start=1)]
+    raws, written = chained_lines(expected_head, new_entries)
+    numbered += [(last + i, e) for i, e in enumerate(written, start=1)]
     problems = new_entry_problems(new_entries) + entry_problems(numbered)
     if problems:
         raise LedgerError("Invalid ledger entries, so nothing was written: " + "; ".join(problems))
-    raws, written = chained_lines(expected_head, new_entries)
     store.append(raws, expected_head)
     return written
 

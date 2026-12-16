@@ -1,13 +1,14 @@
 # Plan: bulk sign-off (Connectors C6b, R-093)
 
-Status: **plan, waiting for the owner's approval.** Written 2026-12-15 against `e180326`. Only the first change (section 1) is
-built. It fills in section 8 of `docs/plans/model_drafting.md`, from R-093 and the build spec's "Signing many items at once".
+Status: **approved by the owner on 2026-12-15** (all six recommendations). Written against `e180326`. **Commits 1 and 2 are built**
+(sections 1, 3 and 4); nothing writes a batch yet. One detail differs: a switch for something that isn't built must stay off, so
+`signing.bulk.enabled` is `false` in the demo too until commit 3 builds the command. It fills in section 8 of `docs/plans/model_drafting.md`, from R-093 and the build spec's "Signing many items at once".
 
 After C6b, a signer can pick a set of items with filters, read every one, see a counted summary, type the count and sign them
 together. The ledger still gets one entry per item. No AI is involved, MCP and the AI tools can't reach it, and nothing is
 written to the Power BI model (that is C7).
 
-**This changes what the ledger accepts** (section 3), so it needs your OK on its own. The 55 existing entries stay valid.
+**This changes what the ledger accepts** (section 3), which the owner approved. The 55 existing entries stay valid.
 
 ## 1. First change: public evidence only for a public model (built)
 
@@ -168,8 +169,8 @@ Expected: about 1,285 tests, 139 safety checks, rubric 8/8, 55 ledger entries, 4
 
 ## 11. Commits
 
-1. **Public evidence only** (section 1). Built, not committed.
-2. **Ledger rules and settings** (sections 3 and 4). Nothing can write a batch yet.
+1. **Public evidence only** (section 1). Built.
+2. **Ledger rules and settings** (sections 3 and 4). Built. Nothing can write a batch yet.
 3. **The batch command** (sections 5 to 8), its tests, safety checks and docs.
 
 Each stops for your review. I never run `sign.py sign` on this project, dry runs included; you run the first real batch.
@@ -186,7 +187,7 @@ model (C7), and separation of duties (L2).
 - **A long list is hard to read in a terminal.** Filters by kind keep a batch small.
 - **Undoing a wrong batch** takes one revoke per item.
 
-## 14. Questions for the owner
+## 14. Questions for the owner (all answered yes, 2026-12-15)
 
 1. **The ledger format** in section 3, with `schema` staying 3? *Recommend: yes.*
 2. **Best guesses, warnings and conflicts** left out, and added back one at a time by name? *Recommend: yes.*

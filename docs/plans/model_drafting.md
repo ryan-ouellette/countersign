@@ -499,7 +499,7 @@ and is what you'd use for the FEC items if C6b isn't built yet.
 
 ## 8. Bulk sign-off (R-093): a separate step, C6b, right after
 
-**Planned in `docs/plans/bulk_signoff.md`** (waiting for approval), which replaces this section where they differ.
+**Planned in `docs/plans/bulk_signoff.md`** (approved 2026-12-15), which replaces this section where they differ.
 
 **Recommendation: its own step, planned and approved on its own, built right after commit 3 and before you sign the FEC
 items** (Q6). Reasons: it unlocks the reserved ledger fields `batch_id`, `batch_size` and `batch_exception`, which is a

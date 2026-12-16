@@ -1279,15 +1279,44 @@ def _():
         for case, bad in (("a finding", {**base, "findings": ["x"]}), ("a rule result", {**base, "status": "passed"}),
                           ("a waiver", {**base, "section": "waivers"}),
                           ("a Service governance entry", {**base, "section": "service_governance"}),
-                          ("a scan action", {**base, "action": "scan"}), ("a batch", {**base, "batch_id": "b"})):
+                          ("a scan action", {**base, "action": "scan"})):
             try:
                 ledger.append(store, [bad], ledger.GENESIS)
             except ledger.LedgerError:
                 refused.append(case)
             else:
                 raise AssertionError(f"{case} was appended to the ledger")
+        # Bulk sign-off's entries (R-093): a good batch is accepted, and one broken batch for each rule is refused.
+        two = [base, {**base, "item": "metric:y", "fingerprint": "sha256:y"}]
+        real = {"batch_id": ledger.batch_id(ledger.GENESIS, two), "batch_size": 2}
+        good = [{**e, **real} for e in two]
+        revoke = {**base, "action": "revoke", "method": "revoke", "reason": "r"}
+        alone = {"batch_id": ledger.batch_id(ledger.GENESIS, [base]), "batch_size": 1}
+        batches = {
+            "no size": [{**base, "batch_id": alone["batch_id"]}], "no ID": [{**base, "batch_size": 1}],
+            "an exception outside a batch": [{**base, "batch_exception": True}],
+            "a false exception": [{**base, **alone, "batch_exception": False}],
+            "a revoke": [{**revoke, **alone}], "a wrong size": [{**e, "batch_size": 3} for e in good],
+            "a missing entry": good[:1], "entries in between": [good[0], {**base, "item": "metric:z"}, good[1]],
+            "two signers": [good[0], {**good[1], "signer": "t"}],
+            "an item twice": [{**base, "batch_id": ledger.batch_id(ledger.GENESIS, [base, base]), "batch_size": 2}] * 2,
+            "another batch's ID": [{**e, "batch_id": alone["batch_id"]} for e in good]}
+        for case, bad in batches.items():
+            try:
+                ledger.append(store, bad, ledger.GENESIS)
+            except ledger.LedgerError:
+                continue
+            raise AssertionError(f"a batch with {case} was appended to the ledger")
         assert not store.path.exists(), "a refused append wrote something"
-    return (f"only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is "
+        ledger.append(store, good, ledger.GENESIS)
+        assert len(store.read_lines()) == 2, "a good batch wasn't written, so the refusals prove nothing"
+    writers = [p.relative_to(PROJECT_ROOT).as_posix() for p in sorted(SCRIPTS.rglob("*.py"))
+               if p.name not in ("ledger.py", "check_ai_safety.py")
+               and any(isinstance(n, ast.Constant) and n.value in ledger.BATCH_FIELDS or
+                       isinstance(n, (ast.Name, ast.Attribute)) and getattr(n, "id", getattr(n, "attr", "")) == "BATCH_FIELDS"
+                       for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
+    assert not writers, f"nothing may write a batch until bulk sign-off is built: {writers}"
+    return (f"{len(batches)} broken batches refused, a good one accepted, and no script writes one yet; only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is "
             f"writable; {', '.join(refused)} are each refused")
 
 

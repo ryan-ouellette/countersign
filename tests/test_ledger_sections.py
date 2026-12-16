@@ -41,6 +41,11 @@ def write_chained(path: Path, entries: list[dict]) -> None:
     path.write_bytes("".join(r + "\n" for r in raws).encode("utf-8"))
 
 
+def batch(head: str, entries: list[dict], **fields) -> list[dict]:
+    """The entries as one valid batch on top of head; fields then replace batch fields to break a rule."""
+    return [e | {"batch_id": ledger.batch_id(head, entries), "batch_size": len(entries)} | fields for e in entries]
+
+
 class Formats(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -136,16 +141,6 @@ class Formats(unittest.TestCase):
                 self.assertIn(f"{field} not allowed in a schema 3 entry", problems[0])
                 self.refused(v3("metric:b", **{field: ["x"]}), "people's decisions only")
 
-    # 30
-    def test_batch_fields_are_reserved(self):
-        for fields in ({"batch_id": "batch:1"}, {"batch_size": 212}, {"batch_exception": True},
-                       {"batch_id": "batch:1", "batch_size": 2}):
-            with self.subTest(fields=fields):
-                problems = self.problems([v3("metric:a", **fields)])
-                self.assertEqual(len(problems), 1, problems)
-                self.assertIn("reserved for bulk sign-off (R-093), not built yet", problems[0])
-                self.refused(v3("metric:b", **fields), "reserved for bulk sign-off")
-
     def test_new_entries_are_always_schema_3(self):
         write_chained(self.path, [v1("metric:a")])
         for old in (v1("metric:b"), v2("metric:b")):
@@ -183,6 +178,115 @@ class Formats(unittest.TestCase):
 
 
 @needs_dbt_state
+class Batches(unittest.TestCase):
+    """Bulk sign-off's entries (R-093, Connectors C6b commit 2). Nothing writes one yet; these are the ledger's rules."""
+
+    A, B, C = v3("metric:a"), v3("metric:b", fingerprint="sha256:bbb"), v3("metric:c", fingerprint="sha256:ccc")
+
+    setUp, tearDown, problems = Formats.setUp, Formats.tearDown, Formats.problems
+
+    def start(self) -> str:
+        write_chained(self.path, [v3("metric:z")])
+        return self.store.head()
+
+    def refuse(self, entries: list[dict], words: str) -> None:
+        """Refused by ledger.append and by the store itself, with nothing written; and reported by verify."""
+        before = self.path.read_bytes()
+        head = self.store.head()
+        raws, _ = ledger.chained_lines(head, entries)
+        for write in (lambda: ledger.append(self.store, entries, head), lambda: self.store.append(raws, head)):
+            with self.assertRaises(ledger.LedgerError) as caught:
+                write()
+            self.assertIn(words, str(caught.exception))
+            self.assertEqual(self.path.read_bytes(), before)
+        self.path.write_bytes(before + "".join(r + "\n" for r in raws).encode("utf-8"))
+        self.assertTrue(any(words in p for p in ledger.verify_entries(self.store)), ledger.verify_entries(self.store))
+        self.path.write_bytes(before)
+
+    def test_a_batch_between_single_sign_offs_verifies(self):
+        head = self.start()
+        good = batch(head, [self.A, self.B])
+        good[1]["batch_exception"] = True
+        written = ledger.append(self.store, good, head)
+        self.assertEqual([e["batch_size"] for e in written], [2, 2])
+        ledger.append(self.store, [self.C], self.store.head())
+        head = self.store.head()
+        ledger.append(self.store, batch(head, [self.A, self.B]), head)         # the same items again: another ID
+        self.assertEqual((ledger.verify_chain(self.store), ledger.verify_entries(self.store)), ([], []))
+        self.assertEqual(len({e["batch_id"] for e in ledger.entries(self.store) if "batch_id" in e}), 2)
+
+    def test_an_items_status_ignores_the_batch(self):
+        head = self.start()
+        ledger.append(self.store, batch(head, [self.A, self.B]), head)
+        latest = ledger.latest_by_item(ledger.entries(self.store))
+        self.assertEqual(ledger.status_of("sha256:aaa", latest["metric:a"], 1), ledger.SIGNED)
+
+    def test_each_entry_needs_both_fields_and_the_right_types(self):
+        head = self.start()
+        good = batch(head, [self.A])[0]
+        no_id, no_size = ({k: v for k, v in good.items() if k != f} for f in ("batch_id", "batch_size"))
+        for bad, words in ((no_id, "batch_size without batch_id"), (no_size, "batch_id without batch_size"),
+                           (self.A | {"batch_exception": True}, "batch_exception without batch_id"),
+                           (good | {"batch_id": "batch:1"}, "batch_id isn't a batch ID"),
+                           (good | {"batch_id": 7}, "batch_id isn't a batch ID"),
+                           (good | {"batch_size": "1"}, "batch_size must be a whole number"),
+                           (good | {"batch_size": True}, "batch_size must be a whole number"),
+                           (good | {"batch_size": 0}, "batch_size must be a whole number"),
+                           (good | {"batch_exception": False}, "batch_exception is either true or left out")):
+            with self.subTest(words=words):
+                self.refuse([bad], words)
+
+    def test_a_revoke_is_never_in_a_batch(self):
+        head = self.start()
+        self.refuse(batch(head, [v3("metric:a", action="revoke", method="revoke", reason="why")]), "batch fields on a revoke")
+
+    def test_the_size_is_the_number_of_entries(self):
+        head = self.start()
+        full = batch(head, [self.A, self.B, self.C])
+        self.refuse(full[:2], "has 2 entries, but batch_size says 3")
+        self.refuse(batch(head, [self.A, self.B], batch_size=5), "has 2 entries, but batch_size says 5")
+
+    def test_a_batch_cut_short_at_the_end_of_the_file_is_reported(self):
+        head = self.start()
+        ledger.append(self.store, batch(head, [self.A, self.B, self.C]), head)
+        lines = self.path.read_bytes().splitlines(keepends=True)
+        self.path.write_bytes(b"".join(lines[:-1]))
+        self.assertEqual(ledger.verify_chain(self.store), [])                  # the chain alone can't see this
+        self.assertIn("has 2 entries, but batch_size says 3", "; ".join(ledger.verify_entries(self.store)))
+
+    def test_a_batch_is_consecutive_and_its_id_is_never_used_again(self):
+        head = self.start()
+        a, b = batch(head, [self.A, self.B])
+        self.refuse([a, self.C, b], "is used again")
+        written = ledger.append(self.store, [a, b], head)
+        self.refuse([self.C | {"batch_id": written[0]["batch_id"], "batch_size": 3}], "but batch_size says 2")
+        ledger.append(self.store, [self.C], self.store.head())
+        self.refuse([a, b], "is used again")
+
+    def test_one_person_signs_a_batch_at_one_moment(self):
+        head = self.start()
+        for field, other in (("signer", "other"), ("signer_role", "Product Owner"), ("signed_at", "2026-12-15T00:00:00+00:00"),
+                             ("rubric_version", 2)):
+            with self.subTest(field=field):
+                self.refuse(batch(head, [self.A, self.B | {field: other}]), f"mixes {field}")
+
+    def test_no_item_twice(self):
+        head = self.start()
+        self.refuse(batch(head, [self.A, self.A | {"fingerprint": "sha256:bbb"}]), "signs an item twice")
+
+    def test_the_id_belongs_to_exactly_these_entries(self):
+        head = self.start()
+        for entries in (batch(ledger.GENESIS, [self.A, self.B]),
+                        batch(head, [self.A, self.B], batch_id=ledger.batch_id(head, [self.B, self.A])),
+                        batch(head, [self.A, self.B], batch_id="batch:" + "0" * 16)):
+            self.refuse(entries, "doesn't belong to these entries")
+
+    def test_older_entries_have_no_batch_fields(self):
+        for old in (v1("metric:a"), v2("metric:a")):
+            found = self.problems([old | {"batch_id": "batch:" + "0" * 16, "batch_size": 1}])
+            self.assertTrue(any("batches start at schema 3" in p for p in found), found)
+
+
 class Writing(TempProject):
     # 31
     def test_a_new_sign_writes_section_metadata_and_schema_3(self):

@@ -37,6 +37,10 @@ signing:
   allowed_roles: [Business Analyst, Business Owner, Product Owner]   # which roles may sign, from the three
                                            # that ever can. Each person's role is in signers.yml. Business
                                            # Owner signing is on when Business Owner is listed here
+  bulk:                                    # signing many items at once (R-093; docs/plans/bulk_signoff.md)
+    enabled: false                         # not built yet, so it must stay false
+    roles: [Business Owner]                # who may sign in bulk, also in allowed_roles
+    max_items: 50                          # the largest batch, 2 to 1000; a larger set is refused, never cut short
 
 sensitivity:                               # what may reach AI, by level (R-091, R-033). Levels, lowest to highest:
                                            # public, internal, confidential, restricted. The gateway's safety

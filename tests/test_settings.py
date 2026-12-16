@@ -16,6 +16,7 @@ from tests.support import ROOT, TempProject, start_from_known_adapters
 
 from countersign_core import settings as S
 from countersign_core import settings_edit
+from countersign_core.project import Project
 from countersign_core.settings import MissingSettings, SettingsError, load_settings, settings_problems
 
 DEMO = "governance/organization.yml"
@@ -216,6 +217,37 @@ class SettingsTest(TempProject):
                          ["Business Analyst", "Business Owner", "Product Owner"])
         rows = {key: note for key, _, note in S.describe(load_settings(self.project))}
         self.assertEqual(rows["signing.allowed_roles"], "built; read by signing from step 4")
+
+    # Connectors C6b, commit 2
+    def test_bulk_signing_roles_and_limit(self):
+        self.assertEqual(load_settings(Project(ROOT)).get("signing.bulk"),
+                         {"enabled": False, "roles": ["Business Owner"], "max_items": 50})
+        cases = [("roles", ["Data Steward"], 'signing.bulk.roles: unknown role "Data Steward"'),
+                 ("roles", "Business Owner", "signing.bulk.roles: must be a list of roles, found text"),
+                 ("roles", ["Business Owner", "Business Owner"], "signing.bulk.roles: lists Business Owner more than once"),
+                 ("max_items", 1, "signing.bulk.max_items: must be a whole number from 2 to 1000"),
+                 ("max_items", 1001, "signing.bulk.max_items: must be a whole number from 2 to 1000"),
+                 ("max_items", True, "signing.bulk.max_items: must be a whole number from 2 to 1000"),
+                 ("enabled", True, "signing.bulk.enabled: bulk sign-off (sign.py sign --batch) isn't built yet")]
+        good = load_settings(self.project).get("signing.bulk")
+        for key, value, expected in cases:
+            with self.subTest(key=key, value=value):
+                self.set_setting(f"signing.bulk.{key}", value)
+                self.assertProblem(expected)
+                self.set_setting(f"signing.bulk.{key}", good[key])
+        load_settings(self.project)
+
+    def test_a_bulk_role_must_be_an_allowed_role(self):
+        self.set_setting("signing.bulk.roles", ["Business Owner"])
+        load_settings(self.project)
+        self.set_setting("signing.allowed_roles", ["Product Owner"])
+        self.assertProblem("signing.bulk.roles: Business Owner isn't in signing.allowed_roles")
+
+    def test_the_bulk_settings_are_required_and_the_template_lets_nobody_sign_in_bulk(self):
+        template = yaml.safe_load(self.path(TEMPLATE).read_text(encoding="utf-8"))
+        self.assertEqual(template["signing"]["bulk"], {"enabled": False, "roles": [], "max_items": 50})
+        self.remove_setting("signing.bulk.max_items")
+        self.assertProblem("signing.bulk.max_items: missing")
 
     # 18 (Connectors C1a)
     def test_demo_scans_the_fixture_with_every_option_and_keeps_30_runs(self):

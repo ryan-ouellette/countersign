@@ -146,7 +146,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `run_app.ps1` + `scripts/review_app/` | The review app (Streamlit): start it with `run_app.ps1`, then open http://127.0.0.1:8501. Status screen so far (read only); Inbox and Review come next |
 | `governance/signers.yml` | The people (data for the git identity source): each signer ID with the git user.name and user.email it must match and their role (no default role; the admin flag comes with L2). Which roles may sign is in `organization.yml` |
 | `scripts/countersign_core/ledger_store.py` | The ledger storage interface (`LedgerStore`: `location`, `read_lines`, `head`, `append`; no edit or delete) and its one implementation, `jsonl`, picked by `adapters.ledger_store`. Nothing else opens the ledger file. `append` refuses unless the head is still the one the caller planned against, and writes raw LF bytes in append mode. Also the read-only append-only check across git history (`sign.py check-append`) |
-| `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Every new entry is `"schema": 3` with a `section` (`metadata` today; `service_governance` and `waivers` reserved) and `signer_role`, from a closed field list; the 55 earlier entries (schema 1) count as `metadata` and are never rewritten. Schema numbers never go down. `batch_id`, `batch_size` and `batch_exception` are reserved for bulk sign-off (R-093) and refused until it is built. Only people's decisions go in it, never rule results or scans |
+| `governance/signoffs.jsonl` | The sign-off ledger: append-only, hash-chained, one entry per signature; written only by `sign.py`, through the ledger store. Every new entry is `"schema": 3` with a `section` (`metadata` today; `service_governance` and `waivers` reserved) and `signer_role`, from a closed field list; the 55 earlier entries (schema 1) count as `metadata` and are never rewritten. Schema numbers never go down. `batch_id`, `batch_size` and `batch_exception` are for bulk sign-off (R-093): the ledger checks a batch's rules (`ledger.batch_problems`), and nothing writes one until C6b commit 3. Only people's decisions go in it, never rule results or scans |
 | `scripts/ai_gateway.py` + `governance/ai_policy.yml` | The only way to AI: allowed providers and sensitivity ceilings (from `organization.yml`), allow-list, detectors, audit log (the mechanics, in `ai_policy.yml`) |
 | `scripts/countersign_core/ai_policy.py` + `policy_baseline.py` | The one reader of `ai_policy.yml`: `load_policy` joins its mechanics with `organization.yml`'s `sensitivity` block into the policy the gateway, MCP server, `draft_metric.py` and safety checks use. A key in both files stops. The policy fingerprint covers both files; the demo's is pinned in `policy_baseline.py` (`6b3e75fe035a4aeb` from C6 commit 1, when `allowed_kinds` gained `model_metadata` and `expression` and the key `expression_text` came in; `86981843dfb0b0b4` before), and a deliberate policy change updates the pin in the same commit. `policy_baseline.py` also pins the demo's Power BI model levels (`DEMO_MODEL_LEVELS`), which sit outside the fingerprint |
 | `scripts/mcp_server.py` | Countersign as an MCP server for Claude Desktop |
@@ -324,9 +324,11 @@ call (`call_failed`) too. No real model has been called while building. **Commit
 non-public signed text has a home outside git (an open item in `docs/plans/connectors.md`). Claude never runs `sign.py sign` or
 `revoke` on this project, not even with `--dry-run`: signing is tested only in throwaway projects.
 
-C6b is `docs/plans/bulk_signoff.md` (bulk sign-off, R-093; waiting for the owner's approval, so don't build it yet). Its first change
-is built: a public model's drafts use public evidence only (`model_drafting.public_only`); anything else is never put in the
-request, and the dry run lists it.
+C6b is `docs/plans/bulk_signoff.md` (bulk sign-off, R-093; approved 2026-12-15, three commits). **Commit 1 is
+built:** a public model's drafts use public evidence only (`model_drafting.public_only`); anything else is never put in the
+request, and the dry run lists it. **Commit 2 is built:** the ledger's rules for batch entries (schema stays 3) and the settings
+`signing.bulk` (`enabled` must stay false until the command exists; `roles`, each also an allowed role; `max_items`). Next: commit 3,
+`sign.py sign --batch`.
 
 ## Earlier: step 2, the review app
 

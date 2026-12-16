@@ -370,6 +370,20 @@ def _allowed_roles(key: str, value: Any, _: Project) -> list[str]:
     return problems
 
 
+def _bulk_roles(key: str, value: Any, project: Project) -> list[str]:
+    return [] if value == [] else _allowed_roles(key, value, project)      # nobody: what the template starts with
+
+
+def _signing_block(key: str, value: dict, _: Project) -> list[str]:
+    """A role that may sign in bulk must be one that may sign at all."""
+    bulk, allowed = value.get("bulk"), value.get("allowed_roles")
+    roles = bulk.get("roles") if isinstance(bulk, dict) else None
+    if not isinstance(roles, list) or not isinstance(allowed, list):
+        return []
+    return [f"{key}.bulk.roles: {r} isn't in {key}.allowed_roles, so it can't sign in bulk either"
+            for r in roles if r in ROLES and r not in allowed]
+
+
 def _source_systems(key: str, value: Any, _: Project) -> list[str]:
     if not isinstance(value, list):
         return [f"{key}: must be a list, found {_kind(value)}"]
@@ -999,6 +1013,11 @@ SHAPE: dict = {
     },
     "signing": {
         "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
+        "bulk": {
+            "enabled": Leaf(_toggle_off("bulk sign-off (sign.py sign --batch)"), "not built: must stay false"),
+            "roles": Leaf(_bulk_roles, "checked; for bulk sign-off (R-093), not built yet"),
+            "max_items": Leaf(_whole_number(2, 1000), "checked; for bulk sign-off (R-093), not built yet"),
+        },
     },
     "sensitivity": {
         "max_sensitivity_sent": Leaf(_ceiling_level, "built; read by the AI gateway: ceiling for model providers"),
@@ -1274,6 +1293,7 @@ SHAPE: dict = {
 }
 
 
+BLOCK_RULES["signing"] = _signing_block
 BLOCK_RULES["sensitivity"] = _sensitivity_block
 BLOCK_RULES["service_rules.connections"] = _connections_block
 
