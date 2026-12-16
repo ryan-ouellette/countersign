@@ -111,6 +111,7 @@ class LedgerSection:
     without_role: int
     snapshots: int
     snapshot_problems: list[str]
+    batches: str | None = None           # one line about bulk sign-offs, when there are any
 
     @property
     def ok(self) -> bool:
@@ -307,6 +308,7 @@ def _ledger(project: Project) -> LedgerSection:
         without_role=sum(1 for e in entries if not e.get("signer_role")),
         snapshots=snap.count,
         snapshot_problems=[f"altered: {f}" for f in snap.altered] + [f"not stored: {m}" for m in snap.missing],
+        batches=ledger.batch_line(entries),
     )
 
 

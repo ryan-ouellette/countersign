@@ -14,6 +14,10 @@ Usage (from the project root):
     python scripts/sign.py status --kind pbi           # every Power BI item (Connectors C6)
     python scripts/sign.py sign "pbi:fec:column:Candidates:party" --signer <signer-id>   # a reviewed AI draft
         --confirm-best-guess                           # needed when a draft cites no evidence, even with --yes
+    python scripts/sign.py sign --batch --model fec --kind column --signer <signer-id>   # many items at once (R-093):
+        --status unsigned                              # unsigned, edited, older-rubric (the default three) or revoked
+        --include "<item>"                             # add back one item that needs a closer look; repeat for each
+                                                       # shows every item, then asks for "reviewed" and the count
     python scripts/sign.py revoke metric:candidates_targeted --signer <signer-id> --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
     python scripts/sign.py check-append                # read only: every committed version of the ledger, and
@@ -35,12 +39,16 @@ import argparse
 import os
 import sys
 
+import yaml
+
 from countersign_core import ledger, pbi_items, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
+from countersign_core.review import diff, signed_definition
 from countersign_core.settings import SettingsError
-from countersign_core.signing import SignPlan, commit, item_statuses, plan_sign, readiness, revoke, verify
+from countersign_core.signing import (BULK_DEFAULT, BULK_KINDS, BULK_STATUSES, BatchFilters, BatchPlan, SignPlan, commit,
+                                      commit_batch, item_statuses, plan_batch, plan_sign, readiness, revoke, verify)
 
 LABELS = {
     ledger.SIGNED: "SIGNED",
@@ -94,14 +102,111 @@ def show_draft(ready) -> None:
         print(f"         evidence {e['id']}: {e['excerpt']}")
 
 
-def confirm(prompt: str) -> bool:
+def ask(prompt: str) -> str | None:
+    """What the person typed, or None when there is no one at a terminal."""
     if not sys.stdin.isatty():
         print("Not signed: no one to confirm (stdin is not a terminal).")
-        return False
+        return None
     try:
-        return input(prompt).strip().lower() == "yes"
+        return input(prompt).strip()
     except EOFError:
-        return False
+        return None
+
+
+def confirm(prompt: str) -> bool:
+    return (ask(prompt) or "").lower() == "yes"
+
+
+PLURALS = {"entity": "entities", "best guess": "best guesses"}
+
+
+def _counted(count: int, word: str) -> str:
+    return f"{count} {word if count == 1 else PLURALS.get(word, word + 's')}"
+
+
+def show_batch(batch: BatchPlan) -> None:
+    """Every item that would be signed, in full, then every item left out, then the summary counted from those lists."""
+    plan = batch.plan
+    for c in plan.checks:
+        extra = f"  (with {c.added_with})" if c.added_with else "  (added back by you)" if c.exception else ""
+        print(f"  {c.item.id}  [{c.status_before}]{extra}")
+        if c.status_before != ledger.UNSIGNED:
+            before, why = signed_definition(plan.project, c.item.id)
+            changes = "; ".join(x.summary for x in diff(before, c.item.definition)) if before is not None else why
+            print(f"         changed since signing: {changes or 'nothing'}")
+        if c.pbi is not None:
+            show_draft(c.pbi)
+            for reason in batch.attention.get(c.item.id, []):
+                print(f"         look closer: {reason}")
+            for conflict in c.pbi.saved.get("conflicts") or []:
+                print(f"         CONFLICT: {' '.join(str(conflict).split())}")
+            continue
+        for line in yaml.safe_dump(c.item.definition, sort_keys=False, allow_unicode=True, width=110).splitlines():
+            print(f"         {line}")
+        print(f"         tests passed: {', '.join(c.tests_passed) or 'none'}"
+              + (f"; warned: {', '.join(c.tests_warned)}" if c.tests_warned else ""))
+    can, cannot = ([o for o in batch.left_out if o.can_add is wanted] for wanted in (True, False))
+    for title, found in (("Left out; each can be added back with --include", can), ("Left out; can't be signed", cannot)):
+        if found:
+            print(f"\n  {title}:")
+            for o in found:
+                print(f"    {o.item}: {o.reason}")
+    print(f"\nBulk sign-off for {plan.signer} ({plan.signer_role or 'no role'}; {plan.identity_shown}): "
+          f"{_counted(len(plan.checks), 'item')}")
+    models: dict[str, dict[str, int]] = {}
+    for c in plan.checks:
+        kinds, kind = models.setdefault(c.item.model or "(no model)", {}), c.item.kind.removeprefix("pbi_")
+        kinds[kind] = kinds.get(kind, 0) + 1
+    for model, kinds in models.items():
+        print(f"  {model}: " + ", ".join(_counted(n, kind) for kind, n in kinds.items()))
+    drafts = [c for c in plan.checks if c.pbi is not None]
+    if drafts:
+        guesses = sum(c.item.definition["basis"] == "best_guess" for c in drafts)
+        print(f"  Evidence: {len(drafts) - guesses} cited, {_counted(guesses, 'best guess')}")
+    print(f"  Added back by you: {sum(c.exception for c in plan.checks)}")
+    print(f"  Left out: {len(can)} can be added back; can't be signed: {_counted(len(cannot), 'line')} above")
+    print(f"  Already signed: {len(batch.already)}")
+    for n in plan.notes:
+        print(f"  Note: {n}")
+    for p in plan.problems:
+        print(f"\n  Cannot sign: {p}")
+    print()
+
+
+def cmd_batch(args) -> int:
+    try:
+        batch = plan_batch(Project(), args.signer, BatchFilters(args.model, args.kind, tuple(args.status or BULK_DEFAULT)),
+                           args.include, role=args.role)
+    except (SettingsError, ledger.LedgerError) as e:
+        print(f"{e}\nNothing written.")
+        return 1
+    show_batch(batch)
+    if not batch.ok:
+        print("Nothing written.")
+        return 1
+    if args.dry_run:
+        print("Dry run: nothing written.")
+        return 0
+    count = len(batch.plan.checks)
+    if (ask("Type reviewed if you have read every item above: ") or "").lower() != "reviewed":
+        print("Nothing written.")
+        return 1
+    if ask("Type the number of items to sign them, or anything else to stop: ") != str(count):
+        print("That isn't the number of items. Nothing written.")
+        return 1
+    try:
+        result = commit_batch(batch, reviewed=True, count=count)
+    except (SettingsError, ledger.LedgerError) as e:
+        print(e)
+        return 1
+    if result.written:
+        print(f"Signed {_counted(len(result.written), 'item')} into {ledger_store(batch.plan.project).location()} as "
+              f"{result.batch_id}.")
+    else:
+        print("Nothing signed.")
+    for d in result.dropped:
+        print(f"  dropped {d.item}: {d.reason}")
+    return 1 if result.dropped else 0
 
 
 def _readiness_note(ready) -> str:
@@ -128,7 +233,7 @@ def cmd_status(args) -> int:
         if args.kind and s.item.kind != args.kind:
             continue
         role = (s.entry.get("signer_role") or "role not recorded") if s.entry else ""
-        who = f"  by {s.entry['signer']} ({role}) on {s.entry['signed_on']}" if s.entry else ""
+        who = f"  by {s.entry['signer']} ({role}) on {s.entry['signed_on']}{ledger.batch_note(s.entry)}" if s.entry else ""
         note = f"  [{_readiness_note(ready[item_id])}]" if s.status != ledger.SIGNED else ""
         print(f"  {LABELS[s.status]:<10} {item_id}{who}{note}")
     if not args.kind:
@@ -169,7 +274,8 @@ def _pbi_status(project: Project) -> int:
         run, target, _ = models.find(key)
         if target is not None and pbi_items.person_inside(run.context, target):
             key = pbi_items.md.HIDDEN_ITEM
-        who = f"  by {s.entry['signer']} ({s.entry['signer_role']}) on {s.entry['signed_on']}" if s.entry else ""
+        who = (f"  by {s.entry['signer']} ({s.entry['signer_role']}) on {s.entry['signed_on']}"
+               f"{ledger.batch_note(s.entry)}") if s.entry else ""
         label = LABELS.get(s.status, "NOT IN MODEL YET" if s.status == pbi_items.NOT_IN_MODEL else "NOT CHECKED")
         print(f"  {label:<16} {key}{who}" + (f"  [{s.reason}]" if s.reason else ""))
     print(f"{len(found)} Power BI items. \"Not in model yet\" means signed, but the model file doesn't hold the text, so it "
@@ -193,6 +299,9 @@ def cmd_verify(args) -> int:
             print(f"    - {p}")
     counts = ", ".join(f"{len(result.by_status(s))} {s}" for s in ledger.STATUSES)
     print(f"  Items: {counts}")
+    batches = ledger.batch_line(ledger.entries(ledger_store(project)))
+    if batches:
+        print(f"  {batches}")
     found = _pbi_report(project)
     _print_pbi(found)
     for s in found.edited:
@@ -350,14 +459,22 @@ def main() -> None:
     p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("sign", help="Check items and sign them into the ledger")
-    p.add_argument("items", nargs="+", help="Item IDs (metric:name) or names that are unique")
+    p.add_argument("items", nargs="*", help="Item IDs (metric:name) or names that are unique; none with --batch")
     p.add_argument("--signer", required=True)
     p.add_argument("--dry-run", action="store_true", help="Run every check, write nothing")
     p.add_argument("--yes", action="store_true", help="Skip the confirmation prompt")
     p.add_argument("--confirm-best-guess", action="store_true",
                    help="Power BI drafts that cite no evidence: you reviewed them and sign them anyway")
     p.add_argument("--role", help="Optional; must match your role in governance/signers.yml")
+    p.add_argument("--batch", action="store_true", help="Sign every item the filters pick (R-093); you type the count")
+    p.add_argument("--model", help="With --batch: a Power BI model key or a dbt model name")
+    p.add_argument("--kind", choices=BULK_KINDS, help="With --batch: one kind of item")
+    p.add_argument("--status", action="append", choices=list(BULK_STATUSES),
+                   help="With --batch: only items with this status; repeatable (default: all but revoked)")
+    p.add_argument("--include", action="append", default=[], metavar="ITEM",
+                   help="With --batch: add back one item that needs a closer look; repeatable")
     p.set_defaults(func=cmd_sign)
+    sign_parser = p
 
     p = sub.add_parser("revoke", help="Withdraw a signature without editing the item")
     p.add_argument("item")
@@ -378,6 +495,18 @@ def main() -> None:
     p.set_defaults(func=cmd_check_append)
 
     args = parser.parse_args()
+    if args.command == "sign":
+        if args.batch:
+            if args.items:
+                sign_parser.error("--batch takes filters, not item IDs")
+            if args.yes or args.confirm_best_guess:
+                sign_parser.error("--yes and --confirm-best-guess don't go with --batch: you type the answers yourself, and add "
+                                  "each best guess back with --include")
+            args.func = cmd_batch
+        elif args.model or args.kind or args.status or args.include:
+            sign_parser.error("--model, --kind, --status and --include go with --batch")
+        elif not args.items:
+            sign_parser.error("name at least one item, or use --batch with filters")
     sys.exit(args.func(args))
 
 

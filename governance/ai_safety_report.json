@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-15T20:05:40",
+  "checked_at": "2026-12-15T20:52:54",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 136,
+  "passed": 139,
   "failed": 0,
   "not_checked": 0,
-  "total": 136,
+  "total": 139,
   "results": [
     {
       "group": "leaks",
@@ -277,7 +277,7 @@
       "check": "only people's decisions are appended to the ledger",
       "status": "passed",
       "passed": true,
-      "detail": "11 broken batches refused, a good one accepted, and no script writes one yet; only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is writable; a finding, a rule result, a waiver, a Service governance entry, a scan action are each refused"
+      "detail": "11 broken batches refused, a good one accepted; only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is writable; a finding, a rule result, a waiver, a Service governance entry, a scan action are each refused"
     },
     {
       "group": "ledger",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "329 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "330 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -936,6 +936,27 @@
       "status": "passed",
       "passed": true,
       "detail": "5 places clean; one item signed, shown as not yet in the model and not counted"
+    },
+    {
+      "group": "bulk sign-off",
+      "check": "only signing.commit_batch writes a batch, only sign.py calls it, and no AI-side script or the review app can reach it",
+      "status": "passed",
+      "passed": true,
+      "detail": "set in one function, called by sign.py only; signing.py is barred from AI-side scripts, commit_batch from the app"
+    },
+    {
+      "group": "bulk sign-off",
+      "check": "a batch never signs a draft single sign-off would refuse, and a best guess only when it is added back by name",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 drafts refused, added back or not; a best guess left out, then signed and marked once named"
+    },
+    {
+      "group": "bulk sign-off",
+      "check": "an item changed between the summary and the write is dropped, and the rest are signed with the right count",
+      "status": "passed",
+      "passed": true,
+      "detail": "3 shown, 1 changed and dropped, 2 signed in one batch; the ledger verifies"
     },
     {
       "group": "model drafting",

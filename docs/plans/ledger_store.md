@@ -175,9 +175,10 @@ alphabetical order; nothing else about the line changes:
 {"action": "sign", "fingerprint": "sha256:...", "git_email": "<listed email>", "git_name": "<listed name>", "item": "metric:total_independent_expenditures", "kind": "metric", "method": "sign", "prev": "sha256:<hash of line 55>", "rubric_hash": "sha256:...", "rubric_version": 1, "schema": 3, "section": "metadata", "signed_at": "...", "signed_on": "...", "signer": "<signer-id>", "signer_role": "Business Owner", "tests_passed": ["..."], "tests_warned": []}
 ```
 
-## 5. Room for batches (R-093), not built
+## 5. Room for batches (R-093)
 
-**Since C6b, commit 2:** the batch fields are no longer refused; `docs/plans/bulk_signoff.md` section 3 has the rules.
+**Built in C6b:** the batch fields are no longer refused, and `sign.py sign --batch` writes them; `docs/plans/bulk_signoff.md`
+section 3 has the rules. The rest of this section is the plan as it was before that.
 
 R-093 needs each entry in a bulk sign-off to carry the batch ID and the batch's item count (and to mark items
 added back on purpose as included exceptions). The format leaves room this way:

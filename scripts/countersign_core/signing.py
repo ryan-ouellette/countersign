@@ -22,6 +22,8 @@ entries, so editing one of them later voids only that one.
 
 Power BI items (pbi:...; pbi_items.py) go through the same plan, commit and revoke. What is checked is their draft, not
 the dbt rubric rules and tests: see pbi_items.to_sign. A best guess needs confirm_best_guess.
+
+Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from .items import Item, load_items, resolve
 from .project import Project
 from .rubric import load_rubric, rubric_hash, rubric_version, rubric_results
 from .rules import Access, Result
+from .settings import load_setting
 
 
 # ---------------------------------------------------------------- status of every item
@@ -91,6 +94,7 @@ class ItemCheck:
     added_with: str | None = None       # set when a model's sign-off pulled this item in
     not_checked: list[str] = field(default_factory=list)   # checks that couldn't run: they block too
     pbi: pbi_items.ToSign | None = None  # a Power BI item: the draft being signed, for the person to read
+    exception: bool = False              # in a batch: the person added it back by name
 
     @property
     def ok(self) -> bool:
@@ -329,28 +333,319 @@ def commit(plan: SignPlan) -> list[dict]:
     for check in plan.checks:
         snapshots.write_snapshot(plan.project, check.item)
     signed_at = _now()
-    new = []
-    for check in plan.checks:
-        entry = {
-            "item": check.item.id,
-            "kind": check.item.kind,
-            "action": "sign",
-            "schema": ledger.SCHEMA,
-            "section": ledger.METADATA,
-            "method": plan.method,
-            "fingerprint": check.item.fingerprint,
-            **who,
-            "signed_on": check.signed_on,
-            "signed_at": signed_at,
-            "rubric_version": plan.rubric_version,
-            "rubric_hash": plan.rubric_hash,
-            "tests_passed": check.tests_passed,
-            "tests_warned": check.tests_warned,
-        }
-        if check.pbi is not None and check.item.definition["basis"] == "best_guess":
-            entry["note"] = pbi_items.BEST_GUESS_NOTE
-        new.append(entry)
-    return ledger.append(store, new, plan.ledger_head)
+    return ledger.append(store, [_sign_entry(plan, check, who, signed_at) for check in plan.checks], plan.ledger_head)
+
+
+def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> dict:
+    entry = {
+        "item": check.item.id,
+        "kind": check.item.kind,
+        "action": "sign",
+        "schema": ledger.SCHEMA,
+        "section": ledger.METADATA,
+        "method": plan.method,
+        "fingerprint": check.item.fingerprint,
+        **who,
+        "signed_on": check.signed_on,
+        "signed_at": signed_at,
+        "rubric_version": plan.rubric_version,
+        "rubric_hash": plan.rubric_hash,
+        "tests_passed": check.tests_passed,
+        "tests_warned": check.tests_warned,
+    }
+    if check.pbi is not None and check.item.definition["basis"] == "best_guess":
+        entry["note"] = pbi_items.BEST_GUESS_NOTE
+    return entry
+
+
+# ---------------------------------------------------------------- many items at once (R-093)
+#
+#     plan_batch(...)      picks the set with filters, checks every item, writes nothing
+#     commit_batch(plan)   checks every item again, drops what changed, and writes the rest in one append
+#
+# A batch never signs what single sign-off would refuse: both use the same item checks. Items that pass but need a closer
+# look (a best guess, a warning, a conflict) are left out, and added back one at a time by name.
+
+BULK_STATUSES = {"unsigned": ledger.UNSIGNED, "edited": ledger.EDITED, "older-rubric": ledger.OLDER_RUBRIC,
+                 "revoked": ledger.REVOKED}
+BULK_DEFAULT = ("unsigned", "edited", "older-rubric")          # a revoked item was withdrawn on purpose: ask for it
+BULK_DBT_KINDS = ("model", "dimension", "entity", "metric")    # never a filing review: each is its own decision
+BULK_KINDS = (*pbi_items.KINDS, *BULK_DBT_KINDS)
+
+
+@dataclass
+class BatchFilters:
+    model: str | None = None
+    kind: str | None = None
+    statuses: tuple[str, ...] = BULK_DEFAULT
+
+
+@dataclass
+class LeftOut:
+    item: str                            # safe to show
+    reason: str
+    can_add: bool = False                # it passes, but a person has to add it back by name
+
+
+@dataclass
+class _Picked:
+    """What the filters give right now."""
+    who: Acting
+    ctx: SignContext
+    head: str
+    blocking: list[str]                  # problems that stop the whole batch, also at the write
+    checks: dict[str, ItemCheck] = field(default_factory=dict)          # every item that could be signed
+    attention: dict[str, list[str]] = field(default_factory=dict)       # why some of those are left out
+    left_out: list[LeftOut] = field(default_factory=list)
+    already: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    known: set[str] = field(default_factory=set)                        # the names --model could mean
+    not_owned: dict[tuple[str, str | None], int] = field(default_factory=dict)
+    other_status: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class BatchPlan:
+    plan: SignPlan                       # checks: exactly the items that would be signed
+    filters: BatchFilters
+    left_out: list[LeftOut]
+    already: list[str]
+    attention: dict[str, list[str]]
+    identity: Identity | None = None     # tests only, like source: who plan_batch was told is signing
+    source: IdentitySource | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.plan.ok
+
+
+@dataclass
+class BatchResult:
+    written: list[dict]
+    dropped: list[LeftOut]
+    batch_id: str | None
+
+
+def _bulk_problems(project: Project, who: Acting) -> tuple[list[str], int]:
+    """(why this person can't sign in bulk, the largest batch)."""
+    bulk = load_setting(project, "signing.bulk")
+    if not bulk["enabled"]:
+        return ["bulk sign-off is off (signing.bulk.enabled in organization.yml)"], bulk["max_items"]
+    if who.signer is not None and who.signer.role not in bulk["roles"]:
+        return [f"the role {who.signer.role} may not sign in bulk (signing.bulk.roles in organization.yml)"], bulk["max_items"]
+    return [], bulk["max_items"]
+
+
+def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, identity: Identity | None,
+          role: str | None, source: IdentitySource | None) -> _Picked:
+    """Every item the filters pick, checked as single sign-off checks it."""
+    head = ledger_store(project).head()
+    items = {} if filters.kind in pbi_items.KINDS else load_items(project)
+    who, problems, ctx = _context(project, signer, identity, role, items, source)
+    picked = _Picked(who, ctx, head, problems + _bulk_problems(project, who)[0])
+    picked.known = {i.name for i in items.values() if i.kind == "model"}
+    wanted = {BULK_STATUSES[s] for s in filters.statuses}
+    _pick_dbt(picked, items, signer, filters, signed_on, wanted)
+    if filters.kind is None or filters.kind in pbi_items.KINDS:
+        _pick_pbi(picked, signer, filters, signed_on, wanted)
+    for (model, owner), count in picked.not_owned.items():
+        why = f"the owner is {owner}" if owner else "the model has no owner, so each item is signed on its own"
+        picked.left_out.append(LeftOut(f"{count} item(s) of {model}", why))
+    option = {status: name for name, status in BULK_STATUSES.items()}
+    picked.notes += [f"{count} item(s) {status}: not picked (--status {option[status]} picks them)"
+                     for status, count in picked.other_status.items()]
+    return picked
+
+
+def _pick_dbt(picked: _Picked, items: dict[str, Item], signer: str, filters: BatchFilters, signed_on: str,
+              wanted: set[str]) -> None:
+    statuses = item_statuses(picked.ctx.project, items)
+    chosen: dict[str, str | None] = {}                            # item -> the model that brought it along
+    for item_id, item in items.items():
+        if item.kind not in BULK_DBT_KINDS or filters.kind not in (None, item.kind) \
+                or filters.model not in (None, item.model):
+            continue
+        status = statuses[item_id].status
+        if status == ledger.SIGNED:
+            picked.already.append(item_id)
+        elif item.owner != signer:
+            key = (item.model or item_id, item.owner)
+            picked.not_owned[key] = picked.not_owned.get(key, 0) + 1
+        elif status not in wanted:
+            picked.other_status[status] = picked.other_status.get(status, 0) + 1
+        else:
+            chosen[item_id] = None
+    for item_id in [i for i in chosen if items[i].kind == "model"]:
+        for child in items[item_id].children:
+            if statuses[child].status != ledger.SIGNED:
+                chosen.setdefault(child, item_id)
+    checks = {}
+    for item_id, parent in chosen.items():
+        check = checks[item_id] = ItemCheck(items[item_id], statuses[item_id].status, signed_on, added_with=parent)
+        _check_item(check, signer, picked.ctx)
+        if check.status_before == ledger.REVOKED and ledger.REVOKED not in wanted:
+            check.problems.append("it was revoked: --status revoked picks it")
+    for item_id, check in checks.items():                         # a model never goes in without its parts
+        check.problems += [f"its part {c} can't be signed" for c in items[item_id].children if c in checks and not checks[c].ok]
+    for item_id, check in checks.items():                         # and parts that only came along never go in without it
+        if check.added_with and check.ok and not checks[check.added_with].ok:
+            check.problems.append(f"it came along with {check.added_with}, which is left out")
+    for item_id, check in checks.items():
+        if not check.ok:
+            picked.left_out.append(LeftOut(item_id, _why(check.problems, check.not_checked)))
+            continue
+        picked.checks[item_id] = check
+        picked.notes += [f"{r} is {statuses[r].status}: sign it on its own; {item_id} counts as signed only once every review is"
+                         for r in items[item_id].reviews if not statuses[r].counts_as_signed]
+
+
+def _pick_pbi(picked: _Picked, signer: str, filters: BatchFilters, signed_on: str, wanted: set[str]) -> None:
+    project = picked.ctx.project
+    models = pbi_items.load(project)
+    picked.known |= {run.key for run in models.runs}
+    if models.problem and (filters.model is None or filters.kind):
+        picked.left_out.append(LeftOut("every Power BI item", f"not checked: {models.problem}"))
+    statuses = pbi_items.statuses(project, models)
+    newer = 0
+    for run in models.runs:
+        if filters.model not in (None, run.key):
+            continue
+        if run.context is None:
+            picked.left_out.append(LeftOut(run.name, f"not checked: {run.refused}"))
+            continue
+        for key, (item_run, target) in models.items.items():
+            status = statuses[key]
+            if item_run is not run or filters.kind not in (None, target.kind) or not pbi_items.listed(models, status):
+                continue
+            signed = status.status in (ledger.SIGNED, pbi_items.NOT_IN_MODEL)
+            if not signed and run.owner != signer:
+                picked.not_owned[(run.name, run.owner)] = picked.not_owned.get((run.name, run.owner), 0) + 1
+                continue
+            if not signed and status.status != pbi_items.NOT_CHECKED and status.status not in wanted:
+                picked.other_status[status.status] = picked.other_status.get(status.status, 0) + 1
+                continue
+            ready = pbi_items.to_sign(project, models, key, confirm_best_guess=True, status=status)
+            if signed or ready.already:
+                picked.already.append(key)
+                newer += signed and not ready.already and ready.item is not None
+            elif ready.item is None or ready.problems or ready.not_checked:
+                picked.left_out.append(LeftOut(ready.key, _why(ready.problems, ready.not_checked)))
+            else:
+                picked.checks[key] = ItemCheck(ready.item, status.status, signed_on, pbi=ready)
+                if ready.attention:
+                    picked.attention[key] = ready.attention
+    if newer:
+        picked.notes.append(f"{newer} signed item(s) have a newer draft: sign those on their own")
+
+
+def _why(problems: list[str], not_checked: list[str]) -> str:
+    return "; ".join(problems + [f"not checked: {n}" for n in not_checked])
+
+
+def plan_batch(project: Project | None, signer: str, filters: BatchFilters, include: list[str] | tuple[str, ...] = (), *,
+               identity: Identity | None = None, today: dt.date | None = None, role: str | None = None,
+               source: IdentitySource | None = None) -> BatchPlan:
+    """The set the filters pick, every item checked. include: items that need a closer look, each added back by name.
+    identity and source: tests only."""
+    project = project or Project()
+    signed_on = (today or dt.date.today()).isoformat()
+    unknown = ([filters.kind] if filters.kind not in (None, *BULK_KINDS) else []) \
+        + [s for s in filters.statuses if s not in BULK_STATUSES]
+    if unknown:
+        raise ledger.LedgerError(f"Not signed: unknown filter value {', '.join(map(repr, unknown))}")
+    if filters.model is None and filters.kind is None:
+        raise ledger.LedgerError("Not signed: pick the set with --model or --kind")
+    picked = _pick(project, signer, filters, signed_on, identity, role, source)
+    problems = list(picked.blocking)
+    if filters.model is not None and filters.model not in picked.known:
+        problems.append(f"no model is called {filters.model} (known: {', '.join(sorted(picked.known)) or 'none'})")
+    reasons = {o.item: o.reason for o in picked.left_out}
+    for name in dict.fromkeys(include):
+        if name in picked.attention:
+            picked.checks[name].exception = True
+        elif name in picked.checks:
+            problems.append(f"{name}: it is in the batch already, so it needs no --include")
+        else:
+            problems.append(f"{name}: it can't be added back: {reasons.get(name, 'it is not in the set the filters pick')}")
+    checks = [c for key, c in picked.checks.items() if key not in picked.attention or c.exception]
+    left_out = [LeftOut(key, "; ".join(why), True) for key, why in picked.attention.items()
+                if not picked.checks[key].exception] + picked.left_out
+    largest = _bulk_problems(project, picked.who)[1]
+    if len(checks) > largest:
+        problems.append(f"{len(checks)} items is more than the largest batch, {largest} (signing.bulk.max_items). Narrow the "
+                        "filters: a batch is never cut short")
+    if not checks and not problems:
+        problems.append("nothing to sign")
+    rubric, who = picked.ctx.rubric, picked.who
+    plan = SignPlan(project, signer, who.identity, "sign", checks, problems, [], rubric_version(rubric), rubric_hash(rubric),
+                    picked.notes, who.signer.role if who.signer is not None else None, who, picked.head)
+    return BatchPlan(plan, filters, left_out, picked.already, picked.attention, identity, source)
+
+
+def commit_batch(batch: BatchPlan, *, reviewed: bool, count: int) -> BatchResult:
+    """Sign a batch the person was shown: they said they reviewed it and typed how many items it has. Everything is checked
+    again. An item that changed, or was signed meanwhile, is dropped and reported; anything wrong with the whole batch
+    refuses all of it. The rest is one append: all entries or none."""
+    plan = batch.plan
+    if not batch.ok or plan.acting is None or not plan.acting.ok or plan.acting.signer.id != plan.signer:
+        raise ledger.LedgerError("Not signed: the batch has problems. Fix them and plan again.")
+    if reviewed is not True:
+        raise ledger.LedgerError("Not signed: confirm that you have reviewed every item")
+    if isinstance(count, bool) or count != len(plan.checks):
+        raise ledger.LedgerError(f"Not signed: the batch has {len(plan.checks)} items, and {count} was typed")
+    now = _pick(plan.project, plan.signer, batch.filters, plan.checks[0].signed_on, batch.identity, None, batch.source)
+    blocking = list(now.blocking)
+    if rubric_hash(now.ctx.rubric) != plan.rubric_hash:
+        blocking.append("the rubric changed since the summary was shown")
+    if len(plan.checks) > _bulk_problems(plan.project, now.who)[1]:
+        blocking.append("the batch is larger than signing.bulk.max_items now allows")
+    if blocking:
+        raise ledger.LedgerError("Not signed, nothing was written: " + "; ".join(blocking))
+    dropped, meanwhile = _changed_since(batch, now)
+    signing = [(now.checks[c.item.id], c.exception) for c in plan.checks if c.item.id not in dropped]
+    result = BatchResult([], [LeftOut(key, why) for key, why in dropped.items()], None)
+    if not signing:
+        return result
+    # Snapshots first, ledger second, so an entry never points at a missing snapshot.
+    for check, _ in signing:
+        snapshots.write_snapshot(plan.project, check.item)
+    signed_at, who = _now(), now.who.entry_fields()
+    new = [_sign_entry(plan, check, who, signed_at) for check, _ in signing]
+    result.batch_id = ledger.batch_id(now.head, new)
+    for entry, (_, exception) in zip(new, signing):
+        entry.update(batch_id=result.batch_id, batch_size=len(new))
+        if exception:
+            entry["batch_exception"] = True
+    result.written = ledger.append(ledger_store(plan.project), new, now.head)
+    return result
+
+
+def _changed_since(batch: BatchPlan, now: _Picked) -> tuple[dict[str, str], set[str]]:
+    """(item -> why it can't be signed as shown, the ones among them that were signed meanwhile)."""
+    checks = batch.plan.checks
+    reasons = {o.item: o.reason for o in now.left_out}
+    dropped: dict[str, str] = {}
+    meanwhile = set()
+    for check in checks:
+        key, again = check.item.id, now.checks.get(check.item.id)
+        if key in now.already:
+            dropped[key] = "already signed since the summary was shown"
+            meanwhile.add(key)
+        elif again is None:
+            dropped[key] = reasons.get(key, "it is no longer in the set the filters pick")
+        elif again.item.fingerprint != check.item.fingerprint:
+            dropped[key] = "it changed since the summary was shown"
+        elif now.attention.get(key, []) != batch.attention.get(key, []) \
+                or (check.pbi is not None and again.pbi.saved != check.pbi.saved):
+            dropped[key] = "its draft or what needs a closer look changed since the summary was shown"
+    for check in checks:                                          # a model never goes in without its parts
+        lost = [c for c in check.item.children if c in dropped and c not in meanwhile]
+        if lost and check.item.id not in dropped:
+            dropped[check.item.id] = f"its part {lost[0]} was dropped"
+    for check in checks:                                          # and parts that only came along never go in without it
+        if check.added_with in dropped and check.added_with not in meanwhile and check.item.id not in dropped:
+            dropped[check.item.id] = f"it came along with {check.added_with}, which was dropped"
+    return dropped, meanwhile
 
 
 def sign_reviewed(project: Project | None, refs: list[str], expected: dict[str, str], *, confirmed: bool,

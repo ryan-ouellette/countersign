@@ -413,10 +413,13 @@ class ToSign:
     not_checked: list[str] = field(default_factory=list)
     already: bool = False
     current_description: str | None = None
+    attention: list[str] = field(default_factory=list)       # it passes, but bulk sign-off leaves it out (R-093)
 
 
-def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: bool = False) -> ToSign:
-    """Everything that must be true of the item and its draft. Who signs is signing.py's job."""
+def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: bool = False,
+            status: PbiStatus | None = None) -> ToSign:
+    """Everything that must be true of the item and its draft. Who signs is signing.py's job. status: the item's status when
+    the caller already has it from statuses(), so a batch reads the ledger once."""
     run, target, why = models.find(key)
     if target is None:
         shown = key if run is not None or not models.runs else key.split(":")[0] + ":..."
@@ -427,8 +430,8 @@ def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: b
     ctx = run.context
     if person_inside(ctx, target):
         return ToSign(md.HIDDEN_ITEM, None, None, problems=[PERSON_INSIDE])
-    version = rubric_version(load_rubric(project))
-    status = status_of(project, models, key, latest_entries(project).get(key), version)
+    if status is None:
+        status = status_of(project, models, key, latest_entries(project).get(key), rubric_version(load_rubric(project)))
     result = ToSign(key, None, status, current_description=target.item.description)
     if run.level != SIGNABLE_LEVEL:
         result.problems.append(f"the model's level is {run.level}: only items of a public model can be signed for now, "
@@ -448,6 +451,10 @@ def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: b
     if checked.saved is None or not checked.ok or checked.cant_sign:
         return result
     definition = signed_definition(ctx.model, target, checked.saved)
+    conflicts = len(checked.saved.get("conflicts") or [])
+    result.attention = [*(["a best guess"] if definition["basis"] == "best_guess" else []),
+                        *(f"warning: {w}" for w in checked.warnings),
+                        *([f"{conflicts} conflict(s) to resolve"] if conflicts else [])]
     result.item = Item(id=key, kind=definition["kind"], name=target.item.name, model=ctx.model.key, owner=run.owner,
                        definition=definition, source_files=[])
     if status.status in (ledger.SIGNED, NOT_IN_MODEL) and all(

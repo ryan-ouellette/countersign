@@ -192,6 +192,7 @@ def start_from_known_adapters(project: Project) -> None:
     organization.yml says (it may be switched to powerbi_admin_api for a live run, list other model folders, or be laid
     out differently). Changed by meaning: layout and comments kept. Nobody signs in bulk, so a test can change
     signing.allowed_roles on its own (a bulk role must be an allowed one)."""
+    settings_edit.set_value(project.settings, "signing.bulk.enabled", False)
     settings_edit.set_value(project.settings, "signing.bulk.roles", [])
     settings_edit.set_value(project.settings, "adapters.service_scanner", "fixture")
     settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")

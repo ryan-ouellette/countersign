@@ -360,7 +360,7 @@ def _():
     forbidden = ["countersign_core.signing", "countersign_core.ledger", "countersign_core.snapshots",
                  "countersign_core.ledger_store", "ledger_store(", "LedgerStore",
                  "from countersign_core import", "write_snapshot", "backfill(",
-                 "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke("]
+                 "signoffs.jsonl", "plan_sign", "plan_import_yaml", "commit(", "revoke(", "plan_batch", "commit_batch"]
     found = [f for f in forbidden if f in source]
     assert not found, f"the MCP server references signing code: {found}"
     return "no ledger, signing or snapshot code is reachable from the MCP server"
@@ -1310,13 +1310,7 @@ def _():
         assert not store.path.exists(), "a refused append wrote something"
         ledger.append(store, good, ledger.GENESIS)
         assert len(store.read_lines()) == 2, "a good batch wasn't written, so the refusals prove nothing"
-    writers = [p.relative_to(PROJECT_ROOT).as_posix() for p in sorted(SCRIPTS.rglob("*.py"))
-               if p.name not in ("ledger.py", "check_ai_safety.py")
-               and any(isinstance(n, ast.Constant) and n.value in ledger.BATCH_FIELDS or
-                       isinstance(n, (ast.Name, ast.Attribute)) and getattr(n, "id", getattr(n, "attr", "")) == "BATCH_FIELDS"
-                       for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
-    assert not writers, f"nothing may write a batch until bulk sign-off is built: {writers}"
-    return (f"{len(batches)} broken batches refused, a good one accepted, and no script writes one yet; only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is "
+    return (f"{len(batches)} broken batches refused, a good one accepted; only signing.py appends (sign, revoke) and only ledger.py calls a store's append; only metadata is "
             f"writable; {', '.join(refused)} are each refused")
 
 
@@ -4753,6 +4747,122 @@ def _():
         found = [w for w in (*NEVER_IN_A_PIECE, "DISTINCTCOUNT") if w in text]
         assert not found, f"{found} in {place}"
     return f"{len(places)} places clean; one item signed, shown as not yet in the model and not counted"
+
+
+def _plan_contoso_batch(project, who, include=()):
+    from countersign_core.signing import BatchFilters, plan_batch
+    assert project.root.resolve() != PROJECT_ROOT.resolve(), "signing checks never touch the real ledger"
+    return plan_batch(project, "sam-sample", BatchFilters("contoso-sales"), include, identity=who)
+
+
+def _batch_contoso(level: str = "public", reference: str | None = None):
+    """_signing_contoso, with the made-up signer owning the model and allowed to sign in bulk."""
+    project, who = _signing_contoso(level, reference)
+    folder = {**yaml.safe_load(project.settings.read_text(encoding="utf-8"))["model_source"]["folders"][0], "owner": "sam-sample"}
+    settings_edit.set_value(project.settings, "model_source.folders", [folder])
+    settings_edit.set_value(project.settings, "signing.bulk.roles", ["Business Owner"])
+    settings_edit.set_value(project.settings, "signing.bulk.enabled", True)
+    return project, who
+
+
+@check("bulk sign-off", "only signing.commit_batch writes a batch, only sign.py calls it, and no AI-side script or the review app "
+                        "can reach it")
+def _():
+    from countersign_core import ledger
+    from countersign_core.app_settings import WRITE_NAMES
+    entry_points = {"plan_batch", "commit_batch"}
+
+    def sets_a_field(node) -> bool:
+        return isinstance(node, ast.Constant) and node.value in ledger.BATCH_FIELDS \
+            or isinstance(node, ast.keyword) and node.arg in ledger.BATCH_FIELDS \
+            or getattr(node, "id", getattr(node, "attr", None)) == "BATCH_FIELDS"
+
+    writers, callers = set(), set()
+    for path in sorted(SCRIPTS.rglob("*.py")):
+        rel = path.relative_to(SCRIPTS).as_posix()
+        if rel in ("countersign_core/ledger.py", "check_ai_safety.py"):        # the rules themselves, and this test of them
+            continue
+        for top in ast.parse(path.read_text(encoding="utf-8")).body:
+            for node in ast.walk(top):
+                if sets_a_field(node):
+                    writers.add((rel, getattr(top, "name", "module level")))
+                names = {getattr(node, "id", None), getattr(node, "attr", None)}
+                names |= {node.name} if isinstance(node, ast.alias) else set()
+                names |= {node.value} if isinstance(node, ast.Constant) and isinstance(node.value, str) else set()
+                if names & entry_points:
+                    callers.add(rel)
+    assert writers == {("countersign_core/signing.py", "commit_batch")}, f"batch fields are set in {sorted(writers)}"
+    # app_settings.py names commit_batch only to bar the review app from it.
+    assert callers == {"sign.py", "countersign_core/app_settings.py"}, \
+        f"bulk sign-off is named in {sorted(callers)}"
+    assert "commit_batch" in WRITE_NAMES, "the review app may use commit_batch"
+    assert "signing" in PERSON_MODULES, "AI-side scripts may load signing.py"
+    return "set in one function, called by sign.py only; signing.py is barred from AI-side scripts, commit_batch from the app"
+
+
+@check("bulk sign-off", "a batch never signs a draft single sign-off would refuse, and a best guess only when it is added back by "
+                        "name")
+def _():
+    from countersign_core import ledger
+    from countersign_core.signing import commit_batch
+    tampering = {
+        "a stale draft": lambda p: _change_draft(p, "item_fingerprint: sha256:", "item_fingerprint: sha256:0"),
+        "a best guess relabelled as cited": lambda p: _change_draft(p, "basis: best_guess", "basis: cited"),
+        "a failing text": lambda p: _change_draft(p, "What the item records", "In 1999 it records"),
+        "a draft the log doesn't know": lambda p: p.draft_log.unlink(),
+        "a model that isn't public": None,
+        "a model that can't be read": lambda p: settings_edit.set_value(p.settings, "adapters.model_source", "none"),
+    }
+    for what, change in tampering.items():
+        project, who = _batch_contoso("public" if change else "internal")
+        if change:
+            change(project)
+        for include in ((), (SIGN_ITEM,)):
+            batch = _plan_contoso_batch(project, who, include)
+            assert SIGN_ITEM not in [c.item.id for c in batch.plan.checks], f"{what} is in a batch (added back: {bool(include)})"
+        assert not batch.ok, f"{what} could be added back"
+        try:
+            commit_batch(batch, reviewed=True, count=len(batch.plan.checks))
+        except ledger.LedgerError:
+            pass
+        else:
+            raise AssertionError(f"a batch asking for {what} was written")
+        assert not (project.root / "governance" / "signoffs.jsonl").exists(), f"{what}: something was written"
+    project, who = _batch_contoso()
+    left = _plan_contoso_batch(project, who)
+    assert not left.plan.checks and SIGN_ITEM in [o.item for o in left.left_out if o.can_add], "a best guess wasn't left out"
+    batch = _plan_contoso_batch(project, who, (SIGN_ITEM,))
+    for reviewed, count in ((False, 1), (True, 2)):
+        try:
+            commit_batch(batch, reviewed=reviewed, count=count)
+        except ledger.LedgerError:
+            continue
+        raise AssertionError("a batch was written without the review and the right count")
+    written = commit_batch(batch, reviewed=True, count=1).written
+    assert [(e["item"], e.get("batch_exception")) for e in written] == [(SIGN_ITEM, True)] and written[0].get("note"), \
+        "a best guess added back by name wasn't signed and marked"
+    return f"{len(tampering)} drafts refused, added back or not; a best guess left out, then signed and marked once named"
+
+
+@check("bulk sign-off", "an item changed between the summary and the write is dropped, and the rest are signed with the right count")
+def _():
+    from countersign_core import ledger
+    from countersign_core.ledger_store import ledger_store
+    from countersign_core.signing import commit_batch
+    project, who = _batch_contoso(reference="public")
+    # Every cited draft here has a conflict, so three are added back by name.
+    cited = [o.item for o in _plan_contoso_batch(project, who).left_out if o.can_add and "conflict" in o.reason]
+    batch = _plan_contoso_batch(project, who, [SIGN_ITEM, *[i for i in cited if i != SIGN_ITEM][:2]])
+    shown = [c.item.id for c in batch.plan.checks]
+    assert batch.ok and SIGN_ITEM in shown and len(shown) > 2, f"too few cited drafts to test with: {shown}"
+    _change_draft(project, CITED_TEXT[:12], "Changed. " + CITED_TEXT[:12])
+    result = commit_batch(batch, reviewed=True, count=len(shown))
+    assert [d.item for d in result.dropped] == [SIGN_ITEM], f"dropped: {[d.item for d in result.dropped]}"
+    assert [e["item"] for e in result.written] == [i for i in shown if i != SIGN_ITEM], "the rest weren't signed"
+    assert {e["batch_size"] for e in result.written} == {len(shown) - 1}, "batch_size isn't the number written"
+    store = ledger_store(project)
+    assert not ledger.verify_chain(store) + ledger.verify_entries(store), "the ledger doesn't verify"
+    return f"{len(shown)} shown, 1 changed and dropped, {len(result.written)} signed in one batch; the ledger verifies"
 
 
 @check("model drafting", "the demo's Power BI model levels are the pinned ones")

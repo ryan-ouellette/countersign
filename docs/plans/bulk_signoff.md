@@ -1,8 +1,7 @@
 # Plan: bulk sign-off (Connectors C6b, R-093)
 
-Status: **approved by the owner on 2026-12-15** (all six recommendations). Written against `e180326`. **Commits 1 and 2 are built**
-(sections 1, 3 and 4); nothing writes a batch yet. One detail differs: a switch for something that isn't built must stay off, so
-`signing.bulk.enabled` is `false` in the demo too until commit 3 builds the command. It fills in section 8 of `docs/plans/model_drafting.md`, from R-093 and the build spec's "Signing many items at once".
+Status: **approved by the owner on 2026-12-15** (all six recommendations). Written against `e180326`. **All three commits are built**,
+and `signing.bulk.enabled` is now `true` in the demo. It fills in section 8 of `docs/plans/model_drafting.md`, from R-093 and the build spec's "Signing many items at once".
 
 After C6b, a signer can pick a set of items with filters, read every one, see a counted summary, type the count and sign them
 together. The ledger still gets one entry per item. No AI is involved, MCP and the AI tools can't reach it, and nothing is
@@ -171,7 +170,7 @@ Expected: about 1,285 tests, 139 safety checks, rubric 8/8, 55 ledger entries, 4
 
 1. **Public evidence only** (section 1). Built.
 2. **Ledger rules and settings** (sections 3 and 4). Built. Nothing can write a batch yet.
-3. **The batch command** (sections 5 to 8), its tests, safety checks and docs.
+3. **The batch command** (sections 5 to 8), its tests, safety checks and docs. Built.
 
 Each stops for your review. I never run `sign.py sign` on this project, dry runs included; you run the first real batch.
 

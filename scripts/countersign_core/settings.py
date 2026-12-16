@@ -380,7 +380,9 @@ def _signing_block(key: str, value: dict, _: Project) -> list[str]:
     roles = bulk.get("roles") if isinstance(bulk, dict) else None
     if not isinstance(roles, list) or not isinstance(allowed, list):
         return []
-    return [f"{key}.bulk.roles: {r} isn't in {key}.allowed_roles, so it can't sign in bulk either"
+    nobody = [f"{key}.bulk.enabled: bulk sign-off is on, but {key}.bulk.roles is empty, so nobody could use it"] \
+        if bulk.get("enabled") is True and not roles else []
+    return nobody + [f"{key}.bulk.roles: {r} isn't in {key}.allowed_roles, so it can't sign in bulk either"
             for r in roles if r in ROLES and r not in allowed]
 
 
@@ -1014,9 +1016,9 @@ SHAPE: dict = {
     "signing": {
         "allowed_roles": Leaf(_allowed_roles, "built; read by signing from step 4"),
         "bulk": {
-            "enabled": Leaf(_toggle_off("bulk sign-off (sign.py sign --batch)"), "not built: must stay false"),
-            "roles": Leaf(_bulk_roles, "checked; for bulk sign-off (R-093), not built yet"),
-            "max_items": Leaf(_whole_number(2, 1000), "checked; for bulk sign-off (R-093), not built yet"),
+            "enabled": Leaf(_flag, "built; sign.py sign --batch (R-093)"),
+            "roles": Leaf(_bulk_roles, "built; who may sign in bulk"),
+            "max_items": Leaf(_whole_number(2, 1000), "built; the largest batch"),
         },
     },
     "sensitivity": {

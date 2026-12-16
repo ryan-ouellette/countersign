@@ -4,9 +4,8 @@ This page is for whoever owns a Power BI model checked by Countersign. It explai
 model when it drafts descriptions for the model's tables, columns and measures, what it never sends, and how a model
 gets its sensitivity level. The plan is `docs/plans/model_drafting.md` (Connectors step C6).
 
-**Built (C6):** the levels, the suggestion, what may be sent, the formula stripping, the drafting command, and review and
-signing one item at a time. **Not built yet:** signing many items at once (C6b) and writing a signed description to the
-model (C7).
+**Built (C6):** the levels, the suggestion, what may be sent, the formula stripping, the drafting command, review, and signing
+one item at a time or many at once (C6b). **Not built yet:** writing a signed description to the model (C7).
 
 ## The rule in one sentence
 
@@ -168,6 +167,24 @@ drafted, and a source with no level doesn't count as public. A formula is kept o
 
 Renaming an item makes a new, unsigned item. If a cited source changes after signing, the signature stays valid; the Status
 screen counts those items so someone can look at them again.
+
+### Many items at once
+
+```powershell
+.\.venv\Scripts\python.exe scripts\sign.py sign --batch --model fec --kind column --signer <your signer ID> --dry-run
+```
+
+`--batch` picks a set with filters instead of names: `--model`, `--kind` and `--status` (at least a model or a kind). It shows every
+item in full, then what is left out and why, then a counted summary. Without `--dry-run` it then asks you to type `reviewed` and
+the number of items. It works for dbt models, dimensions, entities and metrics too, never for filing reviews.
+
+- Only items you own are picked: a Power BI model needs an `owner` in `model_source.folders`.
+- **Best guesses, and drafts with warnings or conflicts, are left out.** Add one back with `--include "<item>"`, repeated for each;
+  the ledger marks it as added back on purpose. An item that single sign-off would refuse can't be added back.
+- If an item changes before the write, it is dropped and listed, and the rest are signed. The ledger gets one entry per item, all
+  with the same batch ID. Signatures are revoked one at a time.
+- `signing.bulk` in `organization.yml` says whether it is on, which roles may use it and the largest batch. A larger set is refused,
+  never cut short.
 
 ## Settings
 

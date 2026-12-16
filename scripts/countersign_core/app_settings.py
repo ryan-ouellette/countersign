@@ -61,7 +61,7 @@ def settings_problems(project: Project | None = None) -> list[str]:
 
 
 READ_ONLY_FILES = ("review_app/app.py", "review_app/status.py", "countersign_core/status.py")
-WRITE_NAMES = {"commit", "sign_reviewed", "revoke", "apply_draft", "reject_draft", "reject_powerbi_draft", "recheck", "save_draft", "process_draft",
+WRITE_NAMES = {"commit", "commit_batch", "sign_reviewed", "revoke", "apply_draft", "reject_draft", "reject_powerbi_draft", "recheck", "save_draft", "process_draft",
                "backfill", "write_snapshot", "log_draft_event", "run_build",
                "write_text", "write_bytes", "unlink", "rmdir", "mkdir", "rename", "touch", "rmtree", "move"}
 WRITE_MODULES = {"subprocess", "shutil"}

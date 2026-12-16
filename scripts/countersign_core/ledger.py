@@ -24,7 +24,7 @@ Entry formats (verify_entries() checks them). Older entries are never rewritten:
                service_governance and waivers: no approved entry format yet, so any such entry fails.
                Bulk sign-off (R-093): every entry of a batch also has batch_id and batch_size, and batch_exception: true
                when the signer added the item back on purpose. batch_problems() has the rules. A single sign-off has none
-               of the three. Nothing writes a batch yet (docs/plans/bulk_signoff.md, commit 3).
+               of the three. Only signing.commit_batch writes them (docs/plans/bulk_signoff.md).
 Schema numbers never go down from one entry to the next, so a later entry can't drop its role or section.
 Only people's decisions go in the ledger (sign-offs and revokes today; waivers and attestations later).
 Rule results, scans and findings never do: the closed field list leaves nowhere to put them.
@@ -179,6 +179,21 @@ def batch_id(head: str, batch: list[dict]) -> str:
     never stand for another batch."""
     return "batch:" + sha256_text(json.dumps([head, [[e.get("item"), e.get("fingerprint")] for e in batch]],
                                              ensure_ascii=False)).removeprefix("sha256:")[:16]
+
+
+def batch_note(entry: dict | None) -> str:
+    """", in batch:..." for an item signed in a batch, else nothing."""
+    return f", in {entry['batch_id']}" if entry and entry.get("batch_id") else ""
+
+
+def batch_line(all_entries: list[dict]) -> str | None:
+    """"Batches: 1 (34 items, 1 added back on purpose)", or None when nothing was signed in bulk."""
+    batched = [e for e in all_entries if e.get("batch_id")]
+    if not batched:
+        return None
+    added = sum(1 for e in batched if e.get("batch_exception"))
+    return (f"Batches: {len({e['batch_id'] for e in batched})} ({len(batched)} items"
+            + (f", {added} added back on purpose" if added else "") + ")")
 
 
 def _batch_field_problems(number: int, entry: dict) -> list[str]:

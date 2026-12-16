@@ -61,6 +61,8 @@ def _ledger(status) -> None:
     st.write(", ".join(f"{section.counts[s]} {s}" for s in ledger.STATUSES))
     st.caption(f"{section.with_role} entries record the signer's role; "
                f"{section.without_role} were signed before roles (role not recorded)")
+    if section.batches:
+        st.caption(section.batches)
     st.markdown("**Power BI items**")
     for line in status.pbi_signing:
         (st.warning if "ot checked: " in line else st.write)(line)

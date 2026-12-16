@@ -46,7 +46,7 @@ signing:
                                            # that ever can. Each person's role is in signers.yml. Business
                                            # Owner signing is on when Business Owner is listed here
   bulk:                                    # signing many items at once (R-093; docs/plans/bulk_signoff.md)
-    enabled: false                         # not built yet, so it must stay false
+    enabled: false                         # true needs at least one role below
     roles: []                              # who may sign in bulk, also in allowed_roles; [] is nobody
     max_items: 50                          # the largest batch, 2 to 1000; a larger set is refused, never cut short
 

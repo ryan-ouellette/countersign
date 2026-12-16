@@ -221,14 +221,15 @@ class SettingsTest(TempProject):
     # Connectors C6b, commit 2
     def test_bulk_signing_roles_and_limit(self):
         self.assertEqual(load_settings(Project(ROOT)).get("signing.bulk"),
-                         {"enabled": False, "roles": ["Business Owner"], "max_items": 50})
+                         {"enabled": True, "roles": ["Business Owner"], "max_items": 50})
         cases = [("roles", ["Data Steward"], 'signing.bulk.roles: unknown role "Data Steward"'),
                  ("roles", "Business Owner", "signing.bulk.roles: must be a list of roles, found text"),
                  ("roles", ["Business Owner", "Business Owner"], "signing.bulk.roles: lists Business Owner more than once"),
                  ("max_items", 1, "signing.bulk.max_items: must be a whole number from 2 to 1000"),
                  ("max_items", 1001, "signing.bulk.max_items: must be a whole number from 2 to 1000"),
                  ("max_items", True, "signing.bulk.max_items: must be a whole number from 2 to 1000"),
-                 ("enabled", True, "signing.bulk.enabled: bulk sign-off (sign.py sign --batch) isn't built yet")]
+                 ("enabled", "on purpose", "signing.bulk.enabled: must be true or false"),
+                 ("enabled", True, "signing.bulk.enabled: bulk sign-off is on, but signing.bulk.roles is empty")]
         good = load_settings(self.project).get("signing.bulk")
         for key, value, expected in cases:
             with self.subTest(key=key, value=value):
