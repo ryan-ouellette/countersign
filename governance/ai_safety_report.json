@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-16T00:05:59",
+  "checked_at": "2026-12-16T08:37:45",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 139,
   "failed": 0,
@@ -284,7 +284,7 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 97 ledger entries checked; working file HEAD plus 42 new line(s), not committed yet"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 97 ledger entries checked; working file matches HEAD"
     },
     {
       "group": "settings",

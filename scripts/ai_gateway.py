@@ -35,10 +35,12 @@ from __future__ import annotations
 import datetime as dt
 import difflib
 import hashlib
+import http.client
 import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -78,6 +80,14 @@ class ProviderRefused(GatewayBlocked):
 class RateLimited(GatewayBlocked):
     """The provider answered HTTP 429: its rate limit was reached. Logged as rate_limited; the caller decides whether to
     stop, and keeps what it already has."""
+
+
+class Unavailable(SystemExit):
+    """The provider was busy (HTTP 503) or didn't answer in time. Worth another try, so send() tries again before it gives
+    up. Left uncaught it ends a script with its message, like every other failed call."""
+
+
+RETRY_WAITS = (15, 30, 60)          # seconds before each new try after Unavailable; a rate limit (429) is never retried
 
 
 SETTING = "adapters.ai_providers"
@@ -141,6 +151,7 @@ class Gateway:
         self.policy = load_policy(Project(PROJECT_ROOT), Path(policy_path))
         self.env = env if env is not None else load_env()
         self.responder = responder          # tests only: replaces the network call
+        self.sleep = time.sleep             # replaced in tests
         self._stand_in_providers = None if stand_in_providers is None else list(stand_in_providers)
         self.log_path = PROJECT_ROOT / self.policy["audit_log"]
 
@@ -326,16 +337,23 @@ class Gateway:
         if self.policy["log_full_prompt"]:
             entry["prompt"] = prompt
         try:
-            if self.responder is not None:
-                text = self.responder(system, prompt, model)
-            else:
-                text, model = PROVIDERS[provider](self.env, system, prompt)
-                entry["model"] = model
+            for attempt in range(1, len(RETRY_WAITS) + 2):
+                if attempt > 1:
+                    entry["attempts"] = attempt          # how many times the content was sent, when more than once
+                try:
+                    if self.responder is not None:
+                        text = self.responder(system, prompt, model)
+                    else:
+                        text, model = PROVIDERS[provider](self.env, system, prompt)
+                    break
+                except Unavailable as e:
+                    self._wait_or_stop(e, attempt)
+            entry["model"] = model
         except RateLimited:                        # the request went out, so it is logged like any other
             entry["decision"] = "rate_limited"
             self._log(entry)
             raise
-        except (Exception, SystemExit):            # no key, a refused key, no connection: logged too, then as before
+        except (Exception, SystemExit):            # no key, a refused key, no connection, no answer: logged too
             entry["decision"] = "call_failed"
             self._log(entry)
             raise
@@ -351,6 +369,15 @@ class Gateway:
         entry["decision"] = "sent"
         self._log(entry)
         return text, model
+
+    def _wait_or_stop(self, e: Unavailable, attempt: int) -> None:
+        """After a try that found the provider unavailable: wait before the next one, or stop after the last. Sends nothing;
+        only send() makes a call."""
+        if attempt > len(RETRY_WAITS):
+            raise Unavailable(f"{e} Tried {attempt} times. Try again later.") from None
+        wait = RETRY_WAITS[attempt - 1]
+        print(f"  {e} Trying again in {wait} seconds ({attempt} of {len(RETRY_WAITS)}).", file=sys.stderr, flush=True)
+        self.sleep(wait)
 
     # ---- the other way out: answers to an agent that called Countersign (the MCP server)
     def release(self, audience: str, items: list[Item], purpose: str) -> tuple[list[Item], list[dict]]:
@@ -476,6 +503,28 @@ def load_env() -> dict:
     return values
 
 
+def _provider_message(raw: str, headers: dict) -> str:
+    """What a provider says went wrong, on one line and in full: error.message (Gemini, Claude) or error (Ollama). Any
+    other answer, such as a web page, is cut at 500 characters. A key never shows."""
+    try:
+        found = json.loads(raw)
+        found = found[0] if isinstance(found, list) else found
+        found = found["error"]
+        text = found["message"] if isinstance(found, dict) else found
+    except (ValueError, LookupError, TypeError):
+        text = None
+    if not isinstance(text, str) or not text.strip():
+        text = raw[:500]
+    for name, value in headers.items():
+        if "key" in name.lower() and value:
+            text = text.replace(value, "(key not shown)")
+    return " ".join(text.split()) or "no reason given"
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
 def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -> dict:
     if runtime.offline():          # second lock: refuse even if a future code path skips send()
         raise GatewayBlocked(offline_message(), [])
@@ -486,7 +535,13 @@ def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", errors="replace")[:500]
+        try:
+            raw = e.read().decode("utf-8", errors="replace")
+        except (OSError, http.client.HTTPException):
+            raw = ""
+        detail = _provider_message(raw, headers)
+        if e.code == 503:
+            raise Unavailable(_sentence(f"The provider is busy or down (HTTP 503): {detail}")) from None
         if e.code == 429:
             raise RateLimited("The model's free-tier limit was reached (HTTP 429). Wait a minute, or until tomorrow for "
                               "daily limits.", [])
@@ -495,8 +550,11 @@ def _http_json(url: str, body: dict | None, headers: dict, timeout: int = 180) -
         if e.code == 404:
             sys.exit(f"Model not found (HTTP 404). Run `python scripts/draft_metric.py models` to see valid names.\n{detail}")
         sys.exit(f"Request failed (HTTP {e.code}): {detail}")
-    except urllib.error.URLError as e:
-        sys.exit(f"Could not reach {url.split('/')[2]}: {e.reason}")
+    except (OSError, http.client.HTTPException) as e:      # URLError is an OSError; a read timeout comes on its own
+        reason, host = getattr(e, "reason", None) or e, url.split("/")[2]
+        if isinstance(reason, TimeoutError):
+            raise Unavailable(f"No answer from {host} within {timeout} seconds.") from None
+        sys.exit(f"Could not reach {host}, or it broke off: {reason}")
 
 
 def _call_gemini(env: dict, system: str, prompt: str) -> tuple[str, str]:

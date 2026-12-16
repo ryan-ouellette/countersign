@@ -47,7 +47,7 @@ A label never lowers a level.
 
 | Piece | Kind | Level |
 |---|---|---|
-| Its kind, table, name, data type, display folder, format string, hidden or not | `model_metadata` | the model's level |
+| Its kind, table, name, data type, display folder, format string (a measure's; for a date column only whether it shows dates without a time), hidden or not | `model_metadata` | the model's level |
 | Its current description, if any | `model_metadata` | the model's level |
 | The names (never values) of other columns and measures in its table | `model_metadata` | the model's level |
 | Its table's source kind ("file", "native SQL"), and the dbt model's name only when the table links to one | `model_metadata` | the model's level |
@@ -95,7 +95,8 @@ Without `--dry-run` the same command asks the AI model. It drafts each visible t
 fails the checks (`docs/model_checks.md`). `--table "Independent Expenditures"`, `--kind column` and `--limit 5` narrow it
 (put a name with a space in quotes), and `--include-passing` adds items that already pass. One request covers one table, and
 requests are spaced out. If the provider's rate limit is reached the run stops, keeps every finished draft and says how many
-items are left; the same command carries on from there.
+items are left; the same command carries on from there. If the provider is busy (HTTP 503) or doesn't answer in time, the
+gateway tries again after 15, 30 and 60 seconds, then the run stops the same way with the provider's own message.
 
 **What a draft may rest on.** The description of the dbt model, column or metric the item traces to by name comes first, then
 good descriptions elsewhere in the same model, then passages from `reference/`. Each keeps its own sensitivity level. **For a
@@ -158,7 +159,7 @@ models has no home outside git yet. For the same reason, **a draft that cites ev
 in a public model: its text may repeat the source. Levels are read from the sources themselves, both now and when the item was
 drafted, and a source with no level doesn't count as public. A formula is kept only as a hash.
 
-| Status (`sign.py status --kind pbi`) | What it means |
+| Status (`sign.py status --model fec`) | What it means |
 |---|---|
 | signed | the item is as it was when signed, and the model holds the signed text |
 | signed, not yet in the model | signed, but the model file doesn't hold the text yet. **Doesn't count as signed** |

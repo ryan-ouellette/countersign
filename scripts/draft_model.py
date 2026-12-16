@@ -17,6 +17,9 @@ Usage (from the project root, with the virtual environment active):
         --redraft            draft items again that have a current or hand-edited draft (the old one is kept in replaced/)
         --if-configured      for the pipeline, with --dry-run: exit 0 when drafting is off or no model is configured
 
+When the provider is busy (HTTP 503) or doesn't answer in time, the gateway tries again after 15, 30 and 60 seconds, then
+the run stops. A rate limit (HTTP 429) stops it at once.
+
 Running the same command again skips every item that has a current draft, so a run that stopped (a rate limit, a lost
 connection) carries on where it left off. The provider is --provider, else COUNTERSIGN_PROVIDER, else gemini, and must be
 in adapters.ai_providers. A dry run never reads .env, so there COUNTERSIGN_PROVIDER counts only if it is set in the
@@ -168,8 +171,8 @@ class Drafter:
             found = ", ".join(sorted({f"{f['detector']} in {f.get('found_in', 'the answer')}" for f in blocked.findings}))
             self.refuse(run, [(t.key, f"{blocked} ({found})") for t in asked])
             return
-        except SystemExit as e:                                        # no key, a refused key, no connection
-            self.stop(run, asked, "stopped", f"the provider couldn't be used: {str(e).splitlines()[0]}",
+        except SystemExit as e:                                        # no key, a refused key, no connection, no answer
+            self.stop(run, asked, "stopped", f"the provider couldn't be used: {' '.join(str(e).split())}",
                       logged="the provider couldn't be used")
             return
         if self.gateway.responder is not None:
@@ -260,7 +263,7 @@ def draft(project: Project, gateway: Gateway, provider: str, runs: list[md.Model
     print(f"\n{d.drafted} drafted and passing, {d.failed_check} drafted but failing their check, {d.not_drafted} not "
           f"drafted, {d.skipped} skipped (a draft is already saved), in {n(d.requests, 'request')}.")
     if d.stopped:
-        print(f"Stopped: {d.stopped}. {n(d.left, 'item')} left; every finished draft is saved.\nRun the same command again "
+        print(f"Stopped: {d.stopped.rstrip('.')}. {n(d.left, 'item')} left; every finished draft is saved.\nRun the same command again "
               "later: items with a current draft are skipped.")
     if d.drafted or d.failed_check:
         print("Drafts are in drafts/powerbi/ (git-ignored), unsigned. See them with: python scripts/draft_model.py list")

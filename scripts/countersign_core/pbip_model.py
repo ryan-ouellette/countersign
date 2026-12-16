@@ -22,6 +22,7 @@ No network, no data library, nothing from the AI side, never the ledger (decisio
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,16 @@ class Place:
     description_lines: tuple[int, int] | None   # where the /// block is (None: none yet; it would go above line)
 
 
+def is_date_only(format_string: str | None) -> bool:
+    """True for "Long Date", "Short Date" and custom formats made only of days, months and years (yyyy-mm-dd). "General
+    Date" shows a time too. Anything unclear is False."""
+    text = (format_string or "").strip().lower()
+    if text in ("long date", "medium date", "short date"):
+        return True
+    letters = re.sub(r"[^a-z]", "", re.sub(r'"[^"]*"|\\.', "", text))
+    return bool(letters) and set(letters) <= set("dmy") and bool(set(letters) & set("dy"))
+
+
 @dataclass
 class Column:
     table: str
@@ -71,6 +82,12 @@ class Column:
     fingerprint: str = ""
     synonyms: tuple[str, ...] = ()
     expression: str | None = None               # DAX of a calculated column: confidential, never printed
+    format_string: str | None = None            # only for holds_dates_only; not in the fingerprint, as it never was
+
+    @property
+    def holds_dates_only(self) -> bool:
+        """A dateTime column whose format shows a date and no time of day."""
+        return (self.data_type or "").lower() == "datetime" and is_date_only(self.format_string)
 
     @property
     def numeric(self) -> bool:
@@ -432,6 +449,7 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
                         (_text(c, "summarizeBy") or None), _flag(c, "isHidden"), _text(c, "displayFolder"),
                         c.description, bool(c.value) or (_text(c, "type") or "").lower() == "calculated",
                         _text(c, "lineageTag"), _place(c), expression=c.value)
+        column.format_string = _text(c, "formatString")
         where = f"column {shown}[{model.shown(c.name)}]"
         _check(model, f"{where} description", c.description, patterns)
         _check(model, f"{where} expression", c.value, patterns)

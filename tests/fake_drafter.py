@@ -61,7 +61,9 @@ def gateway_for(folder: Path, responder) -> Gateway:
     policy["audit_log"] = str(folder / "audit.jsonl")
     path = folder / "test_ai_policy.yml"
     path.write_text(yaml.safe_dump(policy), encoding="utf-8")
-    return Gateway(policy_path=path, env={}, responder=responder)
+    gateway = Gateway(policy_path=path, env={}, responder=responder)
+    gateway.sleep = lambda seconds: None               # a test never waits for a retry
+    return gateway
 
 
 def use_contoso(project: Project, sensitivity: str | None = "internal") -> None:

@@ -185,7 +185,7 @@ class InTheProject(TempProject):
         def status_output() -> str:
             out = io.StringIO()
             with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(self.project.root)}), contextlib.redirect_stdout(out):
-                sign.cmd_status(mock.Mock(kind="metric"))
+                sign.cmd_status(mock.Mock(kind="metric", model=None))
             return out.getvalue()
 
         text = status_output()

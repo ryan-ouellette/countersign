@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import http.client
 import io
 import json
 import os
@@ -22,6 +23,7 @@ import ai_gateway
 import draft_metric
 import draft_model as dm
 from countersign_core import model_drafting as md, model_pieces as mp, model_rules, settings_edit, settings as org
+from countersign_core.pbip_model import is_date_only
 from countersign_core.project import Project
 from countersign_core.rubric import load_rubric
 from countersign_core.settings import SettingsError
@@ -393,7 +395,45 @@ class RateLimitAndStops(DraftingProject):
             raise SystemExit("No key in the settings file\nmore")
         self.draft(no_key)
         self.assertEqual((self.code, self.files(), self.audit[-1]["decision"]), (1, [], "call_failed"))
-        self.assertIn("No key in the settings file. 12 items left", self.out)
+        self.assertIn("No key in the settings file more. 12 items left", self.out)
+
+    def test_a_provider_that_never_answers_is_tried_again_then_stops_with_its_whole_message(self):
+        asked = []
+
+        def busy(system, prompt, model):
+            asked.append(prompt)
+            raise ai_gateway.Unavailable('The provider is busy or down (HTTP 503): high demand {"a": 1}.')
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.draft(busy)
+        self.assertEqual((self.code, self.files(), len(asked), len(set(asked))), (1, [], 4, 1))
+        self.assertEqual([(e["decision"], e["attempts"]) for e in self.audit], [("call_failed", 4)])
+        self.assertIn('HTTP 503): high demand {"a": 1}. Tried 4 times. Try again later. 12 items left', self.out)
+        self.assertEqual([x.split("again in ")[1] for x in err.getvalue().splitlines()],
+                         ["15 seconds (1 of 3).", "30 seconds (2 of 3).", "60 seconds (3 of 3)."])
+
+    def test_a_busy_provider_that_recovers_is_one_request(self):
+        good, failures = StandIn(), [1, 1]
+
+        def busy_twice(system, prompt, model):
+            if failures:
+                failures.pop()
+                raise ai_gateway.Unavailable("No answer.")
+            return good(system, prompt, model)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.draft(busy_twice)
+        self.assertEqual((len(self.files()), {e["decision"] for e in self.audit}), (12, {"sent"}))
+        self.assertEqual([e.get("attempts") for e in self.audit], [3] + [None] * (len(self.audit) - 1))
+
+    def test_a_rate_limit_is_never_tried_again(self):
+        self.draft(StandIn(limit_at=1))
+        self.assertEqual((len(self.stand_in.prompts), self.audit[0].get("attempts")), (1, None))
+
+    def test_no_double_period(self):
+        def no_key(system, prompt, model):
+            raise SystemExit("No ANTHROPIC_API_KEY in .env.")
+        self.draft(no_key)
+        self.assertIn("No ANTHROPIC_API_KEY in .env. 12 items left", self.out)
+        self.assertNotIn("..", self.out)
 
     def test_offline_stops_at_the_first_request(self):
         gateway = gateway_for(self.project.root, None)
@@ -561,6 +601,25 @@ class Fec(TempProject):
         for e in DraftingProject.lines(self.project.root / "audit.jsonl"):
             self.assertEqual((e["model_levels"], set(e["sent_by_sensitivity"])), ({"fec": "public"}, {"public"}))
 
+    def test_every_drafted_item_is_printed_with_its_description(self):
+        texts = {t.key: {"description": f"{GOOD} Item {'abcdefghijklmnopqrstuvwxyz'[i % 26] * (1 + i // 26)}."}
+                 for i, t in enumerate(self.fec.targets)}
+        gateway = gateway_for(self.project.root, StandIn(texts))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            dm.draft(self.project, gateway, "gemini", [self.fec], sleep=lambda s: None, clock=lambda: 0.0)
+        printed = out.getvalue().splitlines()
+        self.assertIn("pbi:fec:column:Candidates:candidate_name", texts)
+        for key, entry in texts.items():
+            at = [i for i, line in enumerate(printed) if line.startswith("[DRAFTED") and f'] "{key}"  (' in line]
+            self.assertEqual(len(at), 1, key)
+            self.assertEqual(printed[at[0] + 1], f"  {entry['description']}")
+
+    def test_the_three_date_columns_are_sent_as_dates_without_a_time(self):
+        marked = [i.source for p in self.prepared() for i in p.sent if "holds dates only, no time of day" in i.text
+                  and i.kind == md.MODEL_METADATA]
+        self.assertEqual(marked, [f"pbi:fec:column:Independent Expenditures:{c}" for c in
+                                  ("expenditure_date", "dissemination_date", "filing_received_date")])
+
     def test_evidence_keeps_its_own_level(self):
         for node in self.fec.context.manifest["nodes"].values():
             if node["name"] == "dim_candidates" and node["resource_type"] == "model":
@@ -685,6 +744,52 @@ class CommandLine(DraftingProject):
         code, out = self.cmd("list")
         self.assertEqual((code, out.count("[CURRENT]")), (0, 12))
         self.assertIn("None is signed", out)
+
+
+class DateOnly(unittest.TestCase):
+    def test_formats(self):
+        for text in ("Long Date", "Short Date", "yyyy-mm-dd", "dd MMM yyyy", "m/d/yyyy", "mmmm yyyy", 'd "de" mmmm', "dddd"):
+            self.assertTrue(is_date_only(text), text)
+        for text in (None, "", "General Date", "Long Time", "yyyy-mm-dd hh:nn:ss", "m/d/yyyy h:mm AM/PM", "0", "mm:ss", "c", "mm"):
+            self.assertFalse(is_date_only(text), text)
+
+
+class FailedCalls(unittest.TestCase):
+    """_http_json with the network replaced: nothing leaves the machine."""
+
+    def call(self, error, headers=None):
+        with mock.patch.object(ai_gateway.runtime, "offline", return_value=False), \
+                mock.patch("urllib.request.urlopen", side_effect=error), self.assertRaises(SystemExit) as e:
+            ai_gateway._http_json("https://contoso.example/v1", {}, headers or {}, timeout=7)
+        return e.exception
+
+    def http(self, code, body, headers=None):
+        data = (body if isinstance(body, str) else json.dumps(body, indent=2)).encode("utf-8")
+        return self.call(urllib.error.HTTPError("https://contoso.example", code, "", {}, io.BytesIO(data)), headers)
+
+    def test_timeouts_and_503_can_be_tried_again(self):
+        for error in (TimeoutError("The read operation timed out"), urllib.error.URLError(TimeoutError("timed out"))):
+            found = self.call(error)
+            self.assertIsInstance(found, ai_gateway.Unavailable)
+            self.assertEqual(str(found), "No answer from contoso.example within 7 seconds.")
+        self.assertIsInstance(self.http(503, {"error": {"message": "busy"}}), ai_gateway.Unavailable)
+
+    def test_a_broken_connection_stops_without_a_traceback_or_another_try(self):
+        for error in (ConnectionResetError("reset"), http.client.RemoteDisconnected("closed"), urllib.error.URLError("no host")):
+            self.assertNotIsInstance(self.call(error), ai_gateway.Unavailable)
+
+    def test_the_providers_message_is_shown_in_full(self):
+        long = "This model is overloaded. " * 40 + "Use {another} one"
+        for body in ({"error": {"code": 503, "message": long}}, [{"error": {"message": long}}], {"error": long}):
+            self.assertEqual(str(self.http(503, body)), f"The provider is busy or down (HTTP 503): {long}.")
+        self.assertEqual(str(self.http(400, {"error": {"message": "Bad\nrequest"}})), "Request failed (HTTP 400): Bad request")
+
+    def test_other_answers_are_cut_and_a_key_never_shows(self):
+        self.assertEqual(len(str(self.http(500, "x" * 2000))), len("Request failed (HTTP 500): ") + 500)
+        self.assertIn("no reason given", str(self.http(500, "")))
+        shown = str(self.http(400, {"error": {"message": "bad key planted-key"}}, {"x-goog-api-key": "planted-key"}))
+        self.assertIn("(key not shown)", shown)
+        self.assertNotIn("planted-key", shown)
 
 
 class RateLimitMessage(unittest.TestCase):

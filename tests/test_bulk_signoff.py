@@ -325,6 +325,24 @@ class CommandLine(BulkProject):
                 self.assertIn("othing written", out)
         self.nothing_written()
 
+    def test_the_summary_says_when_nothing_was_refused(self):
+        self.assertIn("can't be signed: ", self.run_sign(*self.BATCH, "--dry-run")[1])
+        batch = self.batch()
+        batch.left_out = [o for o in batch.left_out if o.can_add]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            sign.show_batch(batch)
+        self.assertIn("Left out: 9 can be added back; nothing was refused", out.getvalue())
+
+    def test_status_for_one_model(self):
+        code, out = self.run_sign("status", "--model", "contoso-sales")
+        self.assertEqual((code, self.run_sign("status", "--kind", "pbi", "--model", "contoso-sales")[1]), (0, out))
+        self.assertIn(ORDERS, out)
+        self.assertNotIn("metric:", out)
+        for argv in (("--model", "nowhere"), ("--model", "nowhere", "--kind", "pbi"), ("--model", "contoso-sales", "--kind", "metric")):
+            code, out = self.run_sign("status", *argv)
+            self.assertEqual(code, 1)
+            self.assertIn("known: ", out)
+
     def test_a_dry_run_asks_nothing(self):
         code, out = self.run_sign(*self.BATCH, "--dry-run")
         self.assertEqual(code, 0)

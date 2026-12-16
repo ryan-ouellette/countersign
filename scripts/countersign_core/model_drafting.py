@@ -512,6 +512,8 @@ at most {d['max_chars']}. Keep the first sentence under {d['first_sentence_max_c
 - Cite at least one evidence ID for each item, copied exactly, with used_for saying what it supports, and set
   best_guess: false. {guess}
 - State no figure (digits, percentages, "million") unless the evidence cited for that item states it the same way.
+- A column marked "holds dates only, no time of day" holds dates, although its data type is dateTime: call it a date, and
+  never write "date and time" or "timestamp" for it.
 - In conflicts, list in plain sentences any place where the evidence, or an item's current description, disagree. Use an
   empty list if there are none. Do not resolve a conflict yourself; the owner decides.
 - Do not add an owner, a signature, a role or any other field.

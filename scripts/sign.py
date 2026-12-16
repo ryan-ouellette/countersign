@@ -164,7 +164,8 @@ def show_batch(batch: BatchPlan) -> None:
         guesses = sum(c.item.definition["basis"] == "best_guess" for c in drafts)
         print(f"  Evidence: {len(drafts) - guesses} cited, {_counted(guesses, 'best guess')}")
     print(f"  Added back by you: {sum(c.exception for c in plan.checks)}")
-    print(f"  Left out: {len(can)} can be added back; can't be signed: {_counted(len(cannot), 'line')} above")
+    print(f"  Left out: {len(can)} can be added back; "
+          + (f"can't be signed: {_counted(len(cannot), 'line')} above" if cannot else "nothing was refused"))
     print(f"  Already signed: {len(batch.already)}")
     for n in plan.notes:
         print(f"  Note: {n}")
@@ -225,18 +226,24 @@ def _readiness_note(ready) -> str:
 def cmd_status(args) -> int:
     project = Project()
     if args.kind == "pbi":
-        return _pbi_status(project)
+        return _pbi_status(project, args.model)
     statuses = item_statuses(project)
+    dbt_models = sorted({s.item.name for s in statuses.values() if s.item.kind == "model"})
+    if args.model and args.model not in dbt_models:
+        if not args.kind:
+            return _pbi_status(project, args.model, dbt_models)
+        print(f"No dbt model is called {args.model} (known: {', '.join(dbt_models) or 'none'}).")
+        return 1
     ctx, ready = readiness(project, {i: s.item for i, s in statuses.items()})
     print(f"Checks this machine can run: {ctx.dbt.access.describe()}")
     for item_id, s in statuses.items():
-        if args.kind and s.item.kind != args.kind:
+        if (args.kind and s.item.kind != args.kind) or (args.model and s.item.model != args.model):
             continue
         role = (s.entry.get("signer_role") or "role not recorded") if s.entry else ""
         who = f"  by {s.entry['signer']} ({role}) on {s.entry['signed_on']}{ledger.batch_note(s.entry)}" if s.entry else ""
         note = f"  [{_readiness_note(ready[item_id])}]" if s.status != ledger.SIGNED else ""
         print(f"  {LABELS[s.status]:<10} {item_id}{who}{note}")
-    if not args.kind:
+    if not args.kind and not args.model:
         _print_pbi(_pbi_report(project))
     return 0
 
@@ -258,7 +265,8 @@ def _print_pbi(found) -> None:
             print(f"    {m.evidence_line()}")
 
 
-def _pbi_status(project: Project) -> int:
+def _pbi_status(project: Project, model: str | None = None, also_known: list[str] = ()) -> int:
+    """Every Power BI item, or one model's. also_known: the dbt model names --model could have meant too."""
     try:
         models = pbi_items.load(project)
         found = {k: s for k, s in pbi_items.statuses(project, models).items() if pbi_items.listed(models, s)}
@@ -267,8 +275,15 @@ def _pbi_status(project: Project) -> int:
         return 1
     if models.problem:
         print(f"Power BI items: not checked: {models.problem}")
+    if model:
+        known = [r.key for r in models.runs]
+        found = {k: s for k, s in found.items() if k.split(":")[1] == model}
+        if model not in known and not found:
+            kind = "model" if also_known else "Power BI model"
+            print(f"No {kind} is called {model} (known: {', '.join(sorted([*known, *also_known])) or 'none'}).")
+            return 1
     for run in models.runs:
-        if run.refused:
+        if run.refused and model in (None, run.key):
             print(f"  {run.name}: not checked: {run.refused}")
     for key, s in found.items():
         run, target, _ = models.find(key)
@@ -449,6 +464,7 @@ def main() -> None:
 
     p = sub.add_parser("status", help="Every governed item and its sign-off status")
     p.add_argument("--kind", choices=["model", "dimension", "entity", "metric", "review", "pbi"])
+    p.add_argument("--model", help="Only one model's items: a Power BI model key (fec) or a dbt model name")
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("verify", help="Check the ledger chain and report items edited since signing")

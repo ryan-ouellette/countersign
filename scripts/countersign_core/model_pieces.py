@@ -3,7 +3,8 @@
 The drafter (commit 2) wraps each Piece in the gateway's Item and the gateway decides what leaves: the allow-list, the
 audience's ceiling, the detectors. This module decides what is *built* at all, and at what level:
 
-    model_metadata   the item's kind, table, name, data type, display folder, format string, hidden or not; its current
+    model_metadata   the item's kind, table, name, data type, display folder, format string (a measure's; for a dateTime
+                     column only whether its format shows dates without a time), hidden or not; its current
                      description (if any); the names, never values, of other columns and measures in the same table; the
                      table's traced source kind, and the dbt model's name only when it links to one. The model's level
     expression       the DAX of a measure or calculated column after strip_expression (policy expression_text): the
@@ -149,7 +150,8 @@ def item_pieces(model: Model, table: Table, item: Table | Column | Measure, leve
     elif isinstance(item, Column):
         kind_line = (f"column {table.name}[{item.name}]; data type: {item.data_type or 'not set'}; "
                      f"display folder: {item.display_folder or 'none'}; hidden: {_yes(item.hidden)}"
-                     + ("; calculated column" if item.calculated else ""))
+                     + ("; calculated column" if item.calculated else "")
+                     + ("; holds dates only, no time of day" if item.holds_dates_only else ""))
     else:
         kind_line = (f"measure {table.name}[{item.name}]; format string: {item.format_string or 'none'}; "
                      f"display folder: {item.display_folder or 'none'}; hidden: {_yes(item.hidden)}")
