@@ -9,7 +9,7 @@ import unittest
 
 from tests.support import ROOT
 
-from countersign_core import ledger
+from countersign_core import ledger, pbi_items
 from countersign_core.fingerprint import fingerprint
 from countersign_core.project import Project
 from countersign_core.rubric import load_rubric, rubric_version
@@ -55,6 +55,11 @@ class SignedItemsStaySigned(unittest.TestCase):
         latest = ledger.latest_by_item(ledger.entries(self._store()))
         signed = {i for i, e in latest.items() if e.get("action") != "revoke"}
         self.assertTrue(signed)
+        power_bi = {i for i in signed if pbi_items.is_pbi(i)}          # their statuses come from the model files
+        found = pbi_items.statuses(self.project, pbi_items.load(self.project))
+        self.assertEqual({i: found[i].status for i in power_bi if found[i].status not in (ledger.SIGNED, pbi_items.NOT_IN_MODEL)},
+                         {})
+        signed -= power_bi
         statuses = {i: self.result.statuses[i].status for i in signed if i in self.result.statuses}
         self.assertEqual(set(statuses), signed, "a signed item is no longer found in the project")
         self.assertEqual({i: s for i, s in statuses.items() if s != ledger.SIGNED}, {})

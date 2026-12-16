@@ -15,7 +15,12 @@ from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore
 from countersign_core.signing import commit, item_statuses, plan_sign, revoke
 
 REAL_LEDGER = ROOT / LEDGER_FILE
-REAL_LEDGER_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"   # 55 entries, at the end of step 4
+FIRST_55_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"   # as at the end of step 4
+
+
+def first_55_sha256() -> str:
+    """The first 55 entries never change, however many are signed after them."""
+    return hashlib.sha256(b"".join(REAL_LEDGER.read_bytes().splitlines(keepends=True)[:55])).hexdigest()
 METRIC = "metric:total_independent_expenditures"
 
 
@@ -70,14 +75,15 @@ class Formats(unittest.TestCase):
 
     # 21
     def test_the_real_entries_verify_unchanged_and_read_as_metadata(self):
-        self.assertEqual(hashlib.sha256(REAL_LEDGER.read_bytes()).hexdigest(), REAL_LEDGER_SHA256)
+        self.assertEqual(first_55_sha256(), FIRST_55_SHA256)
         store = JsonlLedgerStore(REAL_LEDGER)
         self.assertEqual((ledger.verify_chain(store), ledger.verify_entries(store)), ([], []))
         entries = ledger.entries(store)
-        self.assertEqual(len(entries), 55)
+        first, later = entries[:55], entries[55:]
         self.assertEqual({ledger.section_of(e) for e in entries}, {"metadata"})
-        self.assertEqual({e.get("schema", 1) for e in entries}, {1})
-        self.assertEqual(len(ledger.latest_by_item(entries)), 46)
+        self.assertEqual({e.get("schema", 1) for e in first}, {1})
+        self.assertEqual({e.get("schema", 1) for e in later} - {3}, set())
+        self.assertEqual(len(ledger.latest_by_item(first)), 46)
 
     # 22
     def test_schema_1_then_2_then_3_verifies(self):

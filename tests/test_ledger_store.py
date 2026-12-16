@@ -29,7 +29,12 @@ from countersign_core.signing import commit, item_statuses, plan_sign, verify
 from countersign_core.status import build_status
 
 REAL_LEDGER = ROOT / LEDGER_FILE
-REAL_LEDGER_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"   # 55 entries, at the end of step 4
+FIRST_55_SHA256 = "c8dcc9b5548ceb55d8693d9fafe03a03011a171095f2fb3b82c67503f082ab7e"   # as at the end of step 4
+
+
+def first_55_sha256() -> str:
+    """The first 55 entries never change, however many are signed after them."""
+    return hashlib.sha256(b"".join(REAL_LEDGER.read_bytes().splitlines(keepends=True)[:55])).hexdigest()
 METRIC = "metric:total_independent_expenditures"
 
 
@@ -95,9 +100,9 @@ class Store(unittest.TestCase):
     # 1
     def test_reads_the_real_ledger_exactly(self):
         data = REAL_LEDGER.read_bytes()
-        self.assertEqual(hashlib.sha256(data).hexdigest(), REAL_LEDGER_SHA256)
+        self.assertEqual(first_55_sha256(), FIRST_55_SHA256)
         lines = JsonlLedgerStore(REAL_LEDGER).read_lines()
-        self.assertEqual(len(lines), 55)
+        self.assertGreaterEqual(len(lines), 55)
         self.assertEqual([line.raw for line in lines], data.decode("utf-8").splitlines())
         self.assertEqual(JsonlLedgerStore(REAL_LEDGER).head(), ledger.line_hash(lines[-1].raw))
         self.assertEqual(REAL_LEDGER.read_bytes(), data)
@@ -293,11 +298,11 @@ class RealLedgerVerify(unittest.TestCase):
     @needs_dbt_state
     def test_verify_on_the_real_ledger_is_unchanged(self):
         result = verify(Project(ROOT))
-        self.assertEqual(result.entry_count, 55)
+        self.assertGreaterEqual(result.entry_count, 55)
         self.assertEqual((result.chain_problems, result.entry_problems), ([], []))
         self.assertEqual(len(result.by_status(ledger.SIGNED)), 46)
         self.assertEqual(len(result.by_status(ledger.EDITED)), 0)
-        self.assertEqual(hashlib.sha256(REAL_LEDGER.read_bytes()).hexdigest(), REAL_LEDGER_SHA256)
+        self.assertEqual(first_55_sha256(), FIRST_55_SHA256)
 
 
 class AppendOnly(unittest.TestCase):
