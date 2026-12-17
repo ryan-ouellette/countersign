@@ -22,7 +22,8 @@ server, or an RLS filter. A name with a person inside it (an email, a `C:\Users\
 shows as "(name not shown)".
 
 Descriptions that fail can be drafted by an AI, for a person to review: a separate command with its own rules about what may
-leave the machine (`docs/model_drafting.md`). Running the checks never sends anything.
+leave the machine (`docs/model_drafting.md`). Once signed, they can be written into the model files with `scripts/apply_model.py` (the same page).
+Running the checks never sends or writes anything.
 
 ## The checks
 

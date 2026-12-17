@@ -5,8 +5,8 @@ model when it drafts descriptions for the model's tables, columns and measures, 
 gets its sensitivity level. The plan is `docs/plans/model_drafting.md` (Connectors step C6).
 
 **Built (C6):** the levels, the suggestion, what may be sent, the formula stripping, the drafting command, review, and signing
-one item at a time or many at once (C6b). A description the model already holds can be signed as it is (C7). **Not built yet:**
-writing a signed description to the model.
+one item at a time or many at once (C6b). A description the model already holds can be signed as it is, and signed
+descriptions can be written into the model's files (C7, below).
 
 ## The rule in one sentence
 
@@ -199,6 +199,43 @@ the number of items. It works for dbt models, dimensions, entities and metrics t
   with the same batch ID. Signatures are revoked one at a time.
 - `signing.bulk` in `organization.yml` says whether it is on, which roles may use it and the largest batch. A larger set is refused,
   never cut short.
+
+## Writing signed descriptions into the model (C7)
+
+`scripts/apply_model.py` puts signed descriptions into the model's TMDL files. It uses no AI and no network, and only the model's
+owner can run a real write.
+
+1. **Look first.** This is a dry run: it shows the exact lines, what is left out and why, and writes nothing.
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\apply_model.py --model fec
+   ```
+
+2. **Close Power BI Desktop.** It reads a project only when it opens it, so it could save old text over the new. Nothing is written
+   while any Desktop window is open, or when Countersign can't tell.
+3. **Write.** It shows the same lines, asks you to type the number of descriptions, saves a backup, then writes.
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\apply_model.py --model fec --write
+   ```
+
+Only description lines (`///`) change. `--table`, `--kind`, `--item` and `--limit` narrow the set.
+
+**What is written:** only an item whose signature stands under the current rubric and whose text isn't in the file yet. Everything else
+is left out with its reason. In particular:
+
+- **A description someone changed in the model is never overwritten.** Sign the new text (`sign.py sign --from-model`), or clear it in
+  Desktop and run the write again.
+- **A description that was written once and taken out since** is left out until you name it with `--include "<item>"`.
+- **A file that changed since the diff was shown** is refused as a whole; the other files go on.
+
+**To undo:** `--backups` lists what can be undone. `--undo <backup ID>` shows what would go back; add `--write` to do it. It puts back
+only the descriptions that write changed, so anything else saved since stays. It takes no signature away: the items are then signed,
+not yet in the model. An undo makes its own backup, so it can be undone too.
+
+**What is kept:** backups in the git-ignored `backups/model/` (`model_writeback.keep_backups` per model), and one line per file in
+`governance/model_writes.jsonl`, which is committed. The log holds item IDs, hashes and the signer ID, never a description.
+`model_writeback.enabled: false` turns writing off; the starter template has it off.
 
 ## Settings
 

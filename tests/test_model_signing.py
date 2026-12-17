@@ -14,7 +14,7 @@ from unittest import mock
 import yaml
 
 from tests.fake_drafter import GOOD, StandIn, evidence_ids, gateway_for, use_contoso
-from tests.support import HAS_MANIFEST, ROOT, ScanProject, TempProject
+from tests.support import HAS_MANIFEST, ROOT, ScanProject, TempProject, copy_fec_model
 
 import draft_model as dm
 import review_model
@@ -671,8 +671,7 @@ class Fec(TempProject):
 
     def setUp(self):
         super().setUp()
-        shutil.copytree(ROOT / "powerbi" / "FEC.SemanticModel", self.project.root / "powerbi" / "FEC.SemanticModel",
-                        ignore=shutil.ignore_patterns(".pbi"))
+        copy_fec_model(self.project.root)
         shutil.copytree(ROOT / "reference", self.project.root / "reference")
         self.project.signers.write_text(yaml.safe_dump(PEOPLE), encoding="utf-8")
         settings_edit.set_value(self.project.settings, "model_source.folders",

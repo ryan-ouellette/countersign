@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
+import functools
 import json
 import os
 import shutil
@@ -26,8 +28,13 @@ from countersign_core.identity import GitIdentity  # noqa: E402
 from countersign_core.items import load_items  # noqa: E402
 from countersign_core.ledger_store import LEDGER_FILE, JsonlLedgerStore  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
-from countersign_core import settings_edit  # noqa: E402
+from countersign_core import settings, settings_edit  # noqa: E402
 from countersign_core.signing import commit, plan_sign  # noqa: E402
+
+# Parsing organization.yml takes about 0.15 seconds, and one test may read it 50 times. In a test run the same text is parsed
+# once. The file is still opened on every read, so a change to it is always seen.
+_parse_settings = functools.lru_cache(maxsize=64)(settings._parse)
+settings._parse = lambda text: copy.deepcopy(_parse_settings(text))
 
 # The made-up Power BI model (Connectors C5), as organization.yml names it, and where it is in this repository.
 MODEL_FIXTURE_REL = "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel"
@@ -187,16 +194,24 @@ class TempProject(unittest.TestCase):
         self.project.run_results.write_text(json.dumps(results), encoding="utf-8")
 
 
+_STARTED: dict[str, str] = {}
+
+
 def start_from_known_adapters(project: Project) -> None:
     """Every temporary copy starts on the fixture scanner and the made-up Power BI model, whatever the owner's local
     organization.yml says (it may be switched to powerbi_admin_api for a live run, list other model folders, or be laid
     out differently). Changed by meaning: layout and comments kept. Nobody signs in bulk, so a test can change
-    signing.allowed_roles on its own (a bulk role must be an allowed one)."""
+    signing.allowed_roles on its own (a bulk role must be an allowed one). The same text is worked out once per run."""
+    text = settings_edit._read(project.settings)
+    if text in _STARTED:
+        settings_edit._write(settings_edit._guard(project.settings), _STARTED[text])
+        return
     settings_edit.set_value(project.settings, "signing.bulk.enabled", False)
     settings_edit.set_value(project.settings, "signing.bulk.roles", [])
     settings_edit.set_value(project.settings, "adapters.service_scanner", "fixture")
     settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")
     settings_edit.set_value(project.settings, "model_source.folders", [MODEL_FIXTURE_REL])
+    _STARTED[text] = settings_edit._read(project.settings)
 
 
 class ScanProject(unittest.TestCase):
@@ -229,6 +244,29 @@ class ScanProject(unittest.TestCase):
 
     def set_adapter(self, adapter: str) -> None:
         settings_edit.set_value(self.project.settings, "adapters.service_scanner", adapter)
+
+
+FEC_DESCRIBED_IN_C5 = ("Total Independent Expenditures", "Candidates Targeted", "_Rows")
+
+
+def copy_fec_model(root: Path) -> Path:
+    """The FEC demo model copied into a temporary project with its 42 gaps: only the three measures described in C5 keep their
+    description, whatever signed texts C7 has written into the real files since."""
+    folder = root / "powerbi" / "FEC.SemanticModel"
+    shutil.copytree(ROOT / "powerbi" / "FEC.SemanticModel", folder, ignore=shutil.ignore_patterns(".pbi"))
+    for path in folder.glob("definition/tables/*.tmdl"):
+        kept, block = [], []
+        for line in path.read_bytes().splitlines(keepends=True):
+            if line.lstrip(b"\t").startswith(b"///"):
+                block.append(line)
+                continue
+            if any(line.lstrip(b"\t").startswith((f"measure {n} ".encode(), f"measure '{n}' ".encode()))
+                   for n in FEC_DESCRIBED_IN_C5):
+                kept += block
+            block = []
+            kept.append(line)
+        path.write_bytes(b"".join(kept))
+    return folder
 
 
 def make_directory_link(link: Path, target: Path) -> None:

@@ -107,6 +107,11 @@ def model_text(text: str | None) -> str:
     return "\n".join(line.rstrip() for line in (text or "").replace("\r\n", "\n").split("\n")).strip()
 
 
+def has_control_character(text: str) -> bool:
+    """A tab or an invisible character that would break a /// line. A line break is fine."""
+    return any(c != "\n" and unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in text)
+
+
 def signed_definition(model: Model, target: md.Target, saved: dict | None) -> dict[str, Any]:
     """saved: the draft being signed; None to sign the description the model holds."""
     if saved is None:
@@ -518,7 +523,7 @@ def _sign_from_model(run: md.ModelRun, target: md.Target, status: PbiStatus, res
     if not text:
         result.problems.append("the model holds no description for it, so there is nothing to sign")
         return result
-    if any(c != "\n" and unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in text):
+    if has_control_character(text):
         result.problems.append("its description has a control character (a tab or an invisible one): retype it in Desktop")
         return result
     problems, warnings = md.check_text(ctx, target, text, [text])

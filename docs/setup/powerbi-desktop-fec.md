@@ -107,3 +107,18 @@ committed FEC model has one.
     `.gitignore`. If a `.pbi` path is listed, stop and tell Claude Code: it holds a copy of the data. The pre-commit
     hook would refuse it anyway. Then tell Claude Code the model is saved, and it carries on with commit 3. It reads
     only the allow-listed files.
+
+## After writing signed descriptions (C7)
+
+`scripts/apply_model.py` writes the signed descriptions into these files (`docs/model_drafting.md`). After a write, check that Desktop
+shows them and changes nothing else:
+
+- [ ] Open `powerbi\FEC.pbip`. In Model view, click a table, a column and the measure "Independent Expenditures Opposing". Each shows its
+      description under Properties.
+- [ ] Look at that measure's description, the longest one: nothing is cut off.
+- [ ] Save, then close Desktop.
+- [ ] `sign.py status --model fec` still shows every item as in the model.
+- [ ] `scan_model.py --checks --where FEC` gives the same counts as before you opened Desktop.
+- [ ] `git diff --stat powerbi` lists the three table files only.
+
+If a status says "changed in model" or "edited", or git lists another file, stop and look before committing.

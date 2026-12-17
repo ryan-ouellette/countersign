@@ -103,6 +103,16 @@ class Project:
     def draft_log(self) -> Path:
         return self.governance_dir / "draft_log.jsonl"
 
+    @property
+    def model_writes_log(self) -> Path:
+        """What was written into Power BI model files (C7): committed, hashes only."""
+        return self.governance_dir / "model_writes.jsonl"
+
+    @property
+    def model_backups_dir(self) -> Path:
+        """Copies of model files from before each write (C7): git-ignored."""
+        return self.root / "backups" / "model"
+
     def rel(self, path: Path) -> str:
         try:
             return path.resolve().relative_to(self.root.resolve()).as_posix()

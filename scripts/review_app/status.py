@@ -68,6 +68,7 @@ def _ledger(status) -> None:
         (st.warning if "ot checked: " in line else st.write)(line)
     for line in status.pbi_evidence:
         st.write(line)
+    (st.warning if "not checked: " in status.last_model_write else st.write)(status.last_model_write)
     st.caption("\"Signed, not yet in the model\" doesn't count as signed: the model file doesn't hold the signed text yet. "
                "\"Description changed in the model since signing\" doesn't either: someone wrote another text there.")
 

@@ -41,6 +41,10 @@ Requirements/
 # Fixture runs land here too; the fixture tenant itself is committed under fixtures/powerbi_service/.
 scans/
 
+# Copies of Power BI model files from before each write (C7, scripts/apply_model.py). They stay on this machine; the write
+# log (governance/model_writes.jsonl, hashes only) is committed.
+backups/
+
 # Power BI (Connectors C5). A PBIP project's .pbi/ folder holds a copy of the model's DATA (cache.abf) and per-user
 # settings (localSettings.json): never committed, never read by Countersign. The marts exported for Power BI Desktop
 # (scripts/export_marts.py) are data too. .githooks/pre-commit refuses a staged .pbi/, *.abf or localSettings.json.

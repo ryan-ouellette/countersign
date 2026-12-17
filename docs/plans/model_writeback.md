@@ -1,7 +1,11 @@
 # Plan: write signed descriptions into the Power BI model files (Connectors C7, R-048)
 
-Status: **approved by the owner on 2026-12-16, with all 12 recommendations.** Written against `0e494bc`. Commit 1 is built; nothing
-writes to a model yet.
+Status: **approved by the owner on 2026-12-16, with all 12 recommendations.** Written against `0e494bc`. Commits 1 and 2 are
+built. The real FEC files are not written yet: the owner does that (section 11), then commit 3.
+
+Built differently from the text below: the write log is read by a small module of its own (`countersign_core/model_write_log.py`), so
+the Status screen and the exposure report never load the writer; and a backup's manifest names the signed fingerprint and signer, not
+the batch, which the ledger already holds.
 
 After C7, the owner can run one command that puts each signed description into the model's TMDL files. It shows the exact lines
 first, makes a backup, changes nothing but description lines, and can be undone. C7 also lets the owner sign a description that is

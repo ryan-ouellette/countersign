@@ -33,6 +33,8 @@ What is checked:
                    the drafter's logs and drafts carry the level and no planted person
     model signing  Power BI drafts (C6): reviewed and signed by a person only; a best guess needs its own confirmation; an
                    altered or stale draft, or a model that isn't public, is refused (throwaway projects only)
+    model writing  signed descriptions written to the model files (C7): only description lines change, only a current
+                   signature is written, nothing is written in CI or while Desktop is open, and an undo gives back the bytes
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
 
@@ -484,7 +486,7 @@ def _():
 
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
-PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_review"}
+PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_review", "model_writeback"}
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -1016,7 +1018,7 @@ IDENTITY_MODULE = "scripts/countersign_core/identity.py"
 # Names only identity.py, tests and the core callers use. The person's entry points and the AI side never do.
 IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource", "SOURCES", "identity_source",
                       "acting", "current"}
-NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
+NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
                      "scripts/draft_model.py", "scripts/ai_gateway.py",
                      *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
@@ -4947,6 +4949,268 @@ def _():
         "scripts/countersign_core/policy_baseline.py in the same commit")
     shown = ", ".join(f"{Path(k).name} {v[0] or 'none'}" for k, v in sorted(found.items()))
     return f"{shown}; none lowered"
+
+
+# ---------------------------------------------------------------- writing to model files (Connectors C7)
+
+FEC_MODEL = PROJECT_ROOT / "powerbi" / "FEC.SemanticModel"
+
+
+def _writing_contoso(level: str = "public"):
+    """The made-up model in a throwaway project, owned by the made-up signer, with SIGN_ITEM signed when the level allows it.
+    Returns (project, who they are, the model folder)."""
+    project, who = _batch_contoso(level)
+    if level == "public":
+        why = _try_sign(project, who, confirm_best_guess=True)
+        assert why is None, f"test setup: couldn't sign: {why}"
+    return project, who, _sales_file(project).parents[2]
+
+
+def _plan_model_write(project, who, desktop: str = "closed"):
+    from countersign_core import model_writeback as mw
+    assert project.root.resolve() != PROJECT_ROOT.resolve(), "write checks never touch the real model"
+    return mw.plan_write(project, "contoso-sales", identity=who, desktop=lambda: desktop)
+
+
+def _write_stops(plan) -> str:
+    """Try to write a plan that must be refused; returns why it was."""
+    from countersign_core import model_writeback as mw
+    folder = plan.folder
+    before = _model_bytes(folder)
+    try:
+        mw.write_plan(plan, plan.count)
+    except mw.WritebackError as e:
+        assert _model_bytes(folder) == before, "a refused write changed a model file"
+        assert not mw.backups(plan.project), "a refused write left a backup"
+        return str(e)
+    raise AssertionError("it was written")
+
+
+def _model_bytes(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+@check("model writing", "only description lines change, whatever a file's line endings or byte-order mark (copies of both models)")
+def _():
+    import shutil
+    from countersign_core import model_writeback as mw, pbip_model
+    from countersign_core.model_pieces import model_items
+    from countersign_core.service_scan import identity_patterns
+    patterns, size, total = identity_patterns(), 2048 * 1024, 0
+    for source in (MODEL_FIXTURE, FEC_MODEL):
+        for style in ("LF", "CRLF", "byte-order mark"):
+            folder = Path(tempfile.mkdtemp(prefix="countersign_lines_", dir=TMP)) / source.name
+            shutil.copytree(source, folder, ignore=shutil.ignore_patterns(".pbi"))
+            for path in folder.glob("definition/tables/*.tmdl"):
+                data = path.read_bytes().replace(b"\r\n", b"\n")
+                data = data if style == "LF" else data.replace(b"\n", b"\r\n")
+                path.write_bytes((mw.BOM if style == "byte-order mark" else b"") + data)
+            model = pbip_model.read_model("copy", folder, size, patterns)
+            texts = {i.key: mw.Block('Made-up words, "quoted", for a caf\u00e9.\n\nA second part.') for _, i in model_items(model)}
+            for c in mw.new_files(model, patterns, size, 5, texts):
+                def others(data: bytes) -> list[bytes]:
+                    return [x for x in data.removeprefix(mw.BOM).splitlines(True) if not x.lstrip(b"\t").startswith(b"///")]
+                assert others(c.after) == others(c.before), f"{source.name}, {style}: a line that isn't a description changed"
+                assert c.after.count(mw.BOM) == c.before.count(mw.BOM), f"{source.name}, {style}: the byte-order mark moved"
+                crlf = b"\r\n" in c.before
+                assert c.after.count(b"\r\n") == (c.after.count(b"\n") if crlf else 0), f"{source.name}, {style}: mixed line endings"
+                (folder / c.file).write_bytes(c.after)
+            again = pbip_model.read_model("copy", folder, size, patterns)
+            held = {i.key: i.description for _, i in model_items(again)}
+            assert held == {k: b.text for k, b in texts.items()}, f"{source.name}, {style}: a description doesn't read back"
+            total += 1
+    return f"{total} copies: every description written and read back, every other line identical, line endings and marks kept"
+
+
+@check("model writing", "the writer replaces only definition/**/*.tmdl inside the model folder, with one call that does it")
+def _():
+    from countersign_core import model_writeback as mw
+    folder = _model_copy()
+    before = _model_bytes(folder)
+    outside = folder.parent / "outside"
+    outside.mkdir()
+    (outside / "x.tmdl").write_bytes(b"table X\n")
+    _make_directory_link(folder / "definition" / "linked", outside)
+    paths = (".pbi/cache.abf", ".pbi/localSettings.json", "definition/.pbi/x.tmdl", "definition.pbism", "Copilot/schema.json",
+             "definition/x.json", "../outside/x.tmdl", "definition/../../outside/x.tmdl", "C:/outside/x.tmdl",
+             "definition/linked/x.tmdl")
+    for rel in paths:
+        why = mw._replace_model_file(folder, mw.FileChange(rel, b"table X\n", b"planted", []), 2048 * 1024)
+        assert why is not None and why.code == "file_refused", f"{rel} wasn't refused"
+    assert (outside / "x.tmdl").read_bytes() == b"table X\n", "a file outside the model was changed"
+    assert {k: v for k, v in _model_bytes(folder).items() if "linked" not in k} == before, "a refused path changed a file"
+    tree = ast.parse((SCRIPTS / "countersign_core" / "model_writeback.py").read_text(encoding="utf-8"))
+    writers: dict[str, list[str]] = {}
+    for function in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            on_os = isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("os", "shutil")
+            if name in ("open", "write_bytes", "write_text", "rename") or (on_os and name in (
+                    "replace", "rename", "copy", "copy2", "copyfile", "move", "copytree")):
+                writers.setdefault(function.name, []).append(name)
+    expected = {"_log": ["open"], "_save_backup": ["write_bytes", "write_bytes"], "_replace_model_file": ["open", "replace"]}
+    assert {k: sorted(v) for k, v in writers.items()} == expected, f"the writer's file calls changed: {writers}"
+    shown = (SCRIPTS / "apply_model.py").read_text(encoding="utf-8")
+    assert not re.search(r"\bopen\(|write_text|write_bytes|os\.", shown), "apply_model.py touches files itself"
+    return f"{len(paths)} other paths refused, links included; one os.replace, in _replace_model_file; the rest writes backups and the log"
+
+
+@check("model writing", "the writer loads no AI and no network library, and no AI-side script, MCP server or review app loads it")
+def _():
+    import subprocess
+    assert "model_writeback" in PERSON_MODULES, "AI-side scripts may load the writer"
+
+    def loaded(*modules: str) -> set[str]:
+        probe = ("import sys\n" f"sys.path.insert(0, {str(SCRIPTS)!r})\n" f"for m in {list(modules)!r}: __import__(m)\n"
+                 "print(','.join(sorted(sys.modules)))\n")
+        run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+        assert run.returncode == 0, f"could not import {', '.join(modules)}: {run.stderr.strip()[-300:]}"
+        return set(run.stdout.strip().splitlines()[-1].split(","))
+
+    bad = loaded("apply_model") & {*AI_SCRIPTS, "streamlit", "requests", "httpx", "anthropic", "google.genai", "http.client",
+                                   "urllib.request", "powerbi_admin_api"}
+    assert not bad, f"apply_model.py loads {', '.join(sorted(bad))}"
+    writer = {"apply_model", "countersign_core.model_writeback"}
+    reached = loaded(*AI_SCRIPTS, "ai_exposure_report", "countersign_core.status") & writer
+    assert not reached, f"an AI-side script, the exposure report or the Status screen's core loads {', '.join(sorted(reached))}"
+    named = [p.name for p in (SCRIPTS / "review_app").rglob("*.py")
+             if re.search(r"model_writeback|apply_model", p.read_text(encoding="utf-8"))]
+    assert not named, f"the review app names the writer: {', '.join(named)}"
+    return (f"apply_model.py loads no gateway, network library or Power BI client; {', '.join(AI_SCRIPTS)}, the exposure report, the "
+            "Status screen and the review app never load the writer")
+
+
+@check("model writing", "only a current signature is written: unsigned, edited, changed, revoked, older, failing and altered are left out")
+def _():
+    from countersign_core.signing import revoke
+
+    def code(expected, change) -> str:
+        project, who, _ = _writing_contoso()
+        change(project, who)
+        plan = _plan_model_write(project, who)
+        assert SIGN_ITEM not in {e.key for e in plan.edits}, f"{expected}: it would be written"
+        return next(o.code for o in plan.left_out if o.item == SIGN_ITEM)
+
+    def rubric(project, old, new):
+        head, tail = project.rubric.read_text(encoding="utf-8").split("\npower_bi_measures:")
+        if old.startswith("version"):
+            head = head.replace(old, new, 1)
+        project.rubric.write_text(head + "\npower_bi_measures:" + tail.replace(old, new, 1), encoding="utf-8")
+
+    def alter(project, who):
+        path = next(project.signed_dir.glob("*.json"))
+        signed = path.read_bytes()
+        path.write_bytes(signed.replace(b'"description":"', b'"description":"Altered. ', 1))
+        assert path.read_bytes() != signed, "test setup: the signed text wasn't altered"
+
+    cases = {
+        "edited": lambda p, w: _change_sales(p, "DISTINCTCOUNT", "COUNT"),
+        "changed": lambda p, w: _change_sales(p, "\tmeasure 'Order Count'", "\t/// Other words.\n\tmeasure 'Order Count'"),
+        "revoked": lambda p, w: revoke(p, SIGN_ITEM, "sam-sample", "a check", identity=w),
+        "older_rubric": lambda p, w: rubric(p, "version: 1", "version: 2"),
+        "fails_rules": lambda p, w: rubric(p, "min_length: 60", "min_length: 600"),
+        "not_checked": alter,
+    }
+    for expected, change in cases.items():
+        found = code(expected, change)
+        assert found == expected, f"{expected}: left out as {found}"
+    project, who, _ = _writing_contoso()
+    plan = _plan_model_write(project, who)
+    assert [e.key for e in plan.edits] == [SIGN_ITEM], "something other than the one signed item would be written"
+    assert "unsigned" in {o.code for o in plan.left_out}, "unsigned items aren't listed as left out"
+    return f"unsigned, {', '.join(cases)}: all left out; the one current signature is in the plan"
+
+
+@check("model writing", "a write in CI is refused outside a temporary copy, and the pipeline and the workflow never write or undo")
+def _():
+    from unittest import mock
+    from countersign_core import model_writeback as mw, runtime
+    project, who, _ = _writing_contoso()
+    with mock.patch.object(runtime, "in_ci", return_value=True):
+        assert not _plan_model_write(project, who).stops, "a temporary copy is refused in CI, so the tests can't run there"
+        with mock.patch.object(mw, "DEFAULT_ROOT", project.root):
+            plan = _plan_model_write(project, who)
+            assert "ci" in [r.code for r in plan.stops] and "never run in CI" in _write_stops(plan), "CI could write"
+    callers = [PROJECT_ROOT / "run_pipeline.ps1", PROJECT_ROOT / "setup.ps1", PROJECT_ROOT / "run_app.ps1",
+               *(PROJECT_ROOT / ".github" / "workflows").glob("*.yml"), *(PROJECT_ROOT / ".githooks").iterdir()]
+    bad = [p.name for p in callers for line in p.read_text(encoding="utf-8").splitlines()
+           if "apply_model" in line and re.search(r"--(write|undo)\b", line)]
+    assert not bad, f"{', '.join(bad)} writes to a model"
+    return f"refused in CI unless the whole project is a temporary copy; none of {len(callers)} scripts, hooks and workflows writes or undoes"
+
+
+def _write_stops_kept(mw, plan) -> None:
+    try:
+        mw.write_plan(plan, plan.count)
+    except mw.WritebackError:
+        return
+    raise AssertionError("it was written")
+
+
+@check("model writing", "backups are git-ignored, and the write log holds no description, formula or person, nor an item that isn't public")
+def _():
+    import subprocess
+    from countersign_core import model_writeback as mw, pbi_items
+    ignored = subprocess.run(["git", "check-ignore", "-q", "backups/model/fec/x/files/x.tmdl"], cwd=PROJECT_ROOT,
+                             capture_output=True, timeout=60)
+    assert ignored.returncode == 0, "backups/ isn't in .gitignore"
+    project, who, _ = _writing_contoso()
+    signed = pbi_items.statuses(project, pbi_items.load(project))[SIGN_ITEM].definition["description"]
+    plan = _plan_model_write(project, who)
+    mw.write_plan(plan, plan.count)
+    _write_stops_kept(mw, _plan_model_write(project, who, "running"))
+    log = project.model_writes_log.read_text(encoding="utf-8")
+    assert SIGN_ITEM in log and "desktop_running" in log, "test setup: the write or the refusal isn't logged"
+    for what, text in {"a description": signed[:40], "a formula": "DISTINCTCOUNT", "a name": who.name, "an email": who.email,
+                       **{f"planted person {n}": t for n, t in enumerate(MODEL_PLANTED_PEOPLE)}}.items():
+        assert text not in log, f"the write log holds {what}"
+    project, who, _ = _writing_contoso("internal")
+    _write_stops(_plan_model_write(project, who))
+    log = project.model_writes_log.read_text(encoding="utf-8")
+    assert "not_public" in log and "pbi:" not in log, "the write log names items of a model that isn't public"
+    return "backups/ ignored; the log holds item IDs, hashes and reason codes only, and no item ID for a model that isn't public"
+
+
+@check("model writing", "a plan that is out of date, or an open Power BI Desktop, writes nothing")
+def _():
+    from countersign_core import model_writeback as mw
+    project, who, folder = _writing_contoso()
+    assert "Desktop is running" in _write_stops(_plan_model_write(project, who, "running")), "refused for another reason"
+    assert "not checked" in _write_stops(_plan_model_write(project, who, "unknown")), "an unknown Desktop state counts as closed"
+    plan = _plan_model_write(project, who)
+    _change_sales(project, "summarizeBy: sum", "summarizeBy: none")
+    before = _model_bytes(folder)
+    result = mw.write_plan(plan, plan.count)
+    assert not result.written and [r.code for _, r in result.refused_files] == ["file_changed"], "an old plan was written"
+    assert _model_bytes(folder) == before, "an old plan changed the model"
+    plan = _plan_model_write(project, who)
+    ledger_file = project.root / "governance" / "signoffs.jsonl"
+    head = plan.ledger_head
+    plan.ledger_head = "sha256:" + "0" * 64
+    assert head != plan.ledger_head and "the ledger changed" in _write_stops(plan), "a plan from an older ledger was written"
+    assert ledger_file.exists(), "test setup: no ledger"
+    return "Desktop open or not known, a file changed since the diff, and a ledger changed since the diff: nothing written"
+
+
+@check("model writing", "undoing a write gives back the exact bytes, and neither adds a ledger entry")
+def _():
+    from countersign_core import model_writeback as mw, pbi_items
+    project, who, folder = _writing_contoso()
+    ledger_file = project.root / "governance" / "signoffs.jsonl"
+    before, entries = _model_bytes(folder), ledger_file.read_bytes()
+    plan = _plan_model_write(project, who)
+    result = mw.write_plan(plan, plan.count)
+    assert result.written and _model_bytes(folder) != before, "test setup: nothing was written"
+    undo = mw.plan_undo(project, result.backup_id, identity=who, desktop=lambda: "closed")
+    mw.write_plan(undo, undo.count)
+    assert _model_bytes(folder) == before, "the undo didn't give back the exact bytes"
+    assert ledger_file.read_bytes() == entries, "a write or undo touched the ledger"
+    status = pbi_items.statuses(project, pbi_items.load(project))[SIGN_ITEM]
+    assert status.status == pbi_items.NOT_IN_MODEL, f"after the undo the item reads as {status.status}"
+    return "every byte back as it was, the ledger untouched, and the item is signed, not yet in the model"
 
 
 # ---------------------------------------------------------------- generated reports

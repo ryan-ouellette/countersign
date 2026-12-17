@@ -84,9 +84,11 @@ A working reference implementation on public FEC data: the sign-off ledger, the 
 server, the review app (Status screen), a read-only Power BI Service scan against a made-up tenant, and the first
 rules on that scan: row-level security, data sources, workspaces and reports, plus a read-only capture of tenant
 settings, connections, gateways, capacities, deployment pipelines and apps with rules on it
-([docs/service_rules.md](docs/service_rules.md)).
+([docs/service_rules.md](docs/service_rules.md)). For Power BI model files (PBIP/TMDL) it checks descriptions and lineage, drafts what
+is missing with AI, records a person's signature, and writes signed descriptions back into the files
+([docs/model_drafting.md](docs/model_drafting.md)).
 
-Next: the review app's Inbox and Review screens, more rules on the Power BI scan, a Power BI model (PBIP/TMDL) checker,
+Next: the review app's Inbox and Review screens, more rules on the Power BI scan,
 and connectors to source systems and a data catalog, all read-only toward source data.
 
 ## License

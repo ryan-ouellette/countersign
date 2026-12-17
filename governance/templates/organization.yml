@@ -154,6 +154,11 @@ model_drafting:                            # AI drafts of Power BI descriptions 
     first_sentence_max_chars: 200          # 50 to 2000: a longer first sentence is a warning (Copilot reads the first
                                            # 200 characters)
 
+model_writeback:                           # writing signed descriptions into the model files (C7, scripts/apply_model.py).
+                                           # Only /// description lines change; only a person runs it, never CI
+  enabled: false                            # false: apply_model.py only does dry runs
+  keep_backups: 20                         # backups kept per model in backups/model/ (git-ignored): 1 to 1000
+
 tenant_capture:                            # the tenant capture (scan_service.py --tenant, Connectors C4b), read only.
                                            # Same adapter as service_scanner. Saved in scans/tenant/ (git-ignored),
                                            # never in the ledger, never sent to AI

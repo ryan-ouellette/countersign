@@ -51,6 +51,7 @@ repository's owner. Merges and edits happen locally only, so GitHub never become
 | `load_fec.py` | Downloads from www.fec.gov; CI must not need the data |
 | `dbt build`, `profile_data.py`, the database checks of `mf validate-configs` | Need the loaded data |
 | `ai_exposure_report.py` | Reads the audit log, which is gitignored and stays on this machine |
+| Writing descriptions into a Power BI model (`apply_model.py --write`, `--undo`) | Only the model's owner does it, by hand. In CI it is refused unless the whole project is a temporary copy, which is how the tests run it |
 | Drafting with a real model, the MCP server in Claude Desktop | Need API keys or a person; CI never calls a model |
 | Signing, revoking, backfill | A person runs them, on their own machine, with their identity |
 | Review app walk-through | Manual; the Streamlit screen tests do run in CI |

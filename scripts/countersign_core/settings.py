@@ -153,7 +153,11 @@ class _Loader(yaml.SafeLoader):
 
 
 def _read(path: Path) -> tuple[Any, list[str]]:
-    loader = _Loader(path.read_text(encoding="utf-8"))
+    return _parse(path.read_text(encoding="utf-8"))
+
+
+def _parse(text: str) -> tuple[Any, list[str]]:
+    loader = _Loader(text)
     try:
         return loader.get_single_data(), loader.duplicates
     finally:
@@ -1104,6 +1108,10 @@ SHAPE: dict = {
             "first_sentence_max_chars": Leaf(_whole_number(50, 2000), "built; a longer first sentence is a warning "
                                                                       "(Copilot reads the first 200 characters)"),
         },
+    },
+    "model_writeback": {
+        "enabled": Leaf(_flag, "built; writing signed descriptions into model files (C7, apply_model.py); false: dry runs only"),
+        "keep_backups": Leaf(_whole_number(1, 1000), "built; backups kept per model in backups/model/ (git-ignored)"),
     },
     "tenant_capture": {
         "tenant_settings": Leaf(_flag, "built; asked of the tenant capture (C4b): tenant settings (groups restricted)"),

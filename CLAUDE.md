@@ -48,8 +48,10 @@ only signed metadata counts. This repo is the reference implementation on public
   (`COUNTERSIGN_OFFLINE=1`; `CI` or `TF_BUILD` also turn it on) and never reads `.env`. Stand-in dbt build
   results exist only in CI tests, in temporary projects; `sign.py`, the rubric and the review app refuse them
   everywhere else. Safety checks enforce all of this (`docs/ci.md`).
-- **Never commit** `.env`, `data/*.duckdb`, `drafts/`, `governance/ai_gateway_log.jsonl` or `scans/` (Power BI
-  Service scans: a tenant's metadata, people's names and emails included).
+- **Never commit** `.env`, `data/*.duckdb`, `drafts/`, `governance/ai_gateway_log.jsonl`, `backups/` (model files from
+  before each write) or `scans/` (Power BI Service scans: a tenant's metadata, people's names and emails included).
+- **Only the owner writes to a model.** Claude never runs `apply_model.py --write` or `--undo ... --write` on this project; dry runs
+  are fine, and writes are tested only in throwaway projects.
 - **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
   status` lists what is signed). Do not edit a signed item (models, dimensions, entities and metrics in
   `fec_semantic/models/marts/*.yml`, their SQL and upstream SQL, the seeds they depend on, and reviews in
@@ -177,12 +179,13 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/model_levels.py`, `model_pieces.py` + `docs/model_drafting.md` | AI drafting for Power BI items (C6, commit 1): each model's level from its `model_source.folders` entry (`sensitivity`, `lowered_because`, `owner`), Countersign's suggestion from lineage (the highest level of the dbt models its visible tables trace to; untraced counts as `unclassified_as`), a level below the suggestion refused without `lowered_because`, who may receive it (the gateway's ceiling rule), the Status screen's "AI drafting" lines; and what one item may send (`model_metadata`: kind, names, type, folder, format string, current description, neighbour names, source kind and linked dbt model; `expression`: DAX after `expression_text`, comments always removed) and what is never built (M, connections, parameters, RLS, members, entered data, people) |
 | `scripts/draft_model.py` + `scripts/countersign_core/model_drafting.py` | The Power BI drafter (C6, commit 2): `draft` (`--where`, `--table`, `--kind`, `--limit`, `--redraft`, `--include-passing`, `--provider`, `--dry-run`) and `list`. The script talks to the gateway; the core module picks the failing items, gathers evidence (dbt by lineage, same-model descriptions, `reference/`), checks each answer item (citation or best guess, figures, rubric, length, identity patterns), and saves unsigned drafts in the git-ignored `drafts/powerbi/`. Every audit line, draft and draft log line has the model's level; `governance/draft_log.jsonl` (committed) keeps text only for a public model and public evidence, otherwise a hash. Settings: `model_drafting:` in `organization.yml` and `power_bi_drafts` in `rubric.yml`. The pipeline and CI only dry-run it; tests use `tests/fake_drafter.py` |
 | `scripts/review_model.py` + `scripts/countersign_core/pbi_items.py`, `pbi_review.py` | Review and single sign-off of Power BI items (C6, commit 3), with no AI: `review`, `check` (after editing `description:`) and `reject`. `pbi_items.py` holds the signed definition (no description from the file, formulas only as hashes, the measures a formula refers to included), the fresh checks on a draft, and the statuses ("signed, not yet in the model" and "description changed in the model since signing" never count as signed). `sign.py` signs and revokes `pbi:` items through the same plan and commit; a best guess needs `--confirm-best-guess`; only a public model's items, drafted from public evidence only, can be signed, because snapshots are in git (the draft log keeps only hashes of the rest). `load_items()` stays dbt only. AI-side scripts may not load either module |
+| `scripts/apply_model.py` + `scripts/countersign_core/model_writeback.py`, `model_write_log.py` | Writes signed descriptions into PBIP/TMDL files, and undoes it (C7, commit 2), with no AI: dry run, `--write` (the owner types the count), `--backups`, `--undo`. The new bytes are checked in memory first; stops for an open Desktop, CI, a changed ledger, a signer who isn't the owner; a changed file is refused alone. Backups in the git-ignored `backups/model/`; `governance/model_writes.jsonl` (committed) holds hashes, never a description. `model_write_log.py` only reads that log, for the Status screen and the exposure report, which never load the writer |
 | `fixtures/powerbi_model/contoso/` | The made-up Power BI model (`Contoso Sales.SemanticModel`, TMDL, no data); its README says what each part proves |
 | `powerbi/` + `docs/setup/powerbi-desktop-fec.md` | The FEC demo PBIP model (C5, commit 3) and how it was made, what Desktop changed on save and what the checks find |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C7 (writing to the model), commit 1 built
+## Current work: Connectors phase, step C7 (writing to the model), commits 1 and 2 built
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -337,8 +340,11 @@ C7 is `docs/plans/model_writeback.md` (write signed descriptions into the model 
 **Commit 1 is built:** statuses `IN MODEL` and `CHANGED IN MODEL` (the file holds some other text: never counts as signed, will never
 be overwritten; words must match, spacing and line breaks may differ), `EDITED` says what changed, `sign.py sign --from-model` (single
 and `--batch`: signs the description the model holds, `basis: from_model`, no evidence, a figure is a warning), and `--model` in any
-case. No fingerprint, schema or ledger entry changed, and nothing writes to a model yet. Commit 2 is the writer
-(`scripts/apply_model.py`); commit 3 is the owner's real FEC write, which Claude never runs.
+case. No fingerprint, schema or ledger entry changed, and it writes to no model.
+**Commit 2 is built:** the writer (`scripts/apply_model.py`, `countersign_core/model_writeback.py`): a dry run by default, `--write` with
+the typed count, backups, the write log, `--undo`; only `///` lines change, and only a current signature is written. Settings:
+`model_writeback` (`enabled`, `keep_backups`). In a test run the same settings text is parsed once (`tests/support.py`); the file is
+still read every time. Commit 3 is the owner's real FEC write and Desktop round trip, which Claude never runs.
 
 ## Earlier: step 2, the review app
 

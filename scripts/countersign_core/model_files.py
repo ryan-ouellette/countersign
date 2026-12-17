@@ -2,7 +2,7 @@
 
 A PBIP semantic model folder (*.SemanticModel) holds the model's definition as text, and also a .pbi/ folder with a copy
 of the model's DATA (cache.abf) and per-user settings (localSettings.json). Countersign reads metadata only, so it opens
-only an allow-list of files, through read_model_file(), the only open call in the C5 code (a safety check proves it):
+only an allow-list of files, through read_model_bytes(), the only open call in the C5 code (a safety check proves it):
 
     definition.pbism                                   the model's format and version (JSON)
     .platform                                          the model's logicalId and display name (JSON)
@@ -16,7 +16,9 @@ diagramLayout.json, any data file, anything outside the configured folder. Links
 never followed, and a file bigger than model_source.max_file_kb isn't read.
 
     walk(folder)                       the allow-listed files, what was left alone, and any links found
-    read_model_file(folder, rel, max)  one allow-listed file as text; ModelFileRefused with the reason otherwise
+    checked_path(folder, rel)          where an allow-listed file is, links and paths leaving the folder refused
+    read_model_bytes(folder, rel, max) one allow-listed file's bytes; ModelFileRefused with the reason otherwise
+    read_model_file(folder, rel, max)  the same, as text
     data_file_reason(path)             why a path must never be committed (.pbi/, *.abf, localSettings.json), or None
     staged_or_tracked_data_files(root) such paths git tracks or has staged
 
@@ -134,9 +136,9 @@ def walk(folder: Path) -> Listing:
     return listing
 
 
-def read_model_file(folder: Path, rel: str, max_bytes: int) -> str:
-    """One allow-listed file of the model, as text. Refuses (ModelFileRefused) anything off the allow-list, anything in
-    .pbi/, a path leaving the folder, a link anywhere on the way, a file over max_bytes and a file that isn't UTF-8."""
+def checked_path(folder: Path, rel: str) -> Path:
+    """Where one allow-listed file of the model is. Refuses (ModelFileRefused) anything off the allow-list, anything in
+    .pbi/, a path leaving the folder, a link anywhere on the way, and anything that isn't a file."""
     rel = rel.replace("\\", "/")
     pure = PurePosixPath(rel)
     if not rel or pure.is_absolute() or ":" in rel or rel.startswith("//"):
@@ -165,6 +167,14 @@ def read_model_file(folder: Path, rel: str, max_bytes: int) -> str:
         raise ModelFileRefused(f"{rel}: not found") from None
     if not stat.S_ISREG(info.st_mode):
         raise ModelFileRefused(f"{rel}: not a file")
+    return here
+
+
+def read_model_bytes(folder: Path, rel: str, max_bytes: int) -> bytes:
+    """One allow-listed file of the model, exactly as it is on disk. Refuses what checked_path refuses, and a file over
+    max_bytes."""
+    here = checked_path(folder, rel)
+    info = os.lstat(here)
     if info.st_size > max_bytes:
         raise ModelFileRefused(f"{rel}: too big to be a model file ({info.st_size // 1024:,} KB > "
                                f"{max_bytes // 1024:,} KB)")
@@ -172,6 +182,12 @@ def read_model_file(folder: Path, rel: str, max_bytes: int) -> str:
         data = f.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ModelFileRefused(f"{rel}: too big to be a model file (over {max_bytes // 1024:,} KB)")
+    return data
+
+
+def read_model_file(folder: Path, rel: str, max_bytes: int) -> str:
+    """The same file as text. Refuses a file that isn't UTF-8 too."""
+    data = read_model_bytes(folder, rel, max_bytes)
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:

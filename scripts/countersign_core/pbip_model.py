@@ -256,8 +256,10 @@ def _column_ref(value: str, file: str, line: int) -> tuple[str, str] | None:
         return None
 
 
-def read_model(configured: str, folder: Path, max_bytes: int, patterns, max_depth: int = 5) -> Model:
-    """One PBIP semantic model folder. Problems are recorded on the Model (not checked), never raised."""
+def read_model(configured: str, folder: Path, max_bytes: int, patterns, max_depth: int = 5,
+               instead: dict[str, str] | None = None) -> Model:
+    """One PBIP semantic model folder. Problems are recorded on the Model (not checked), never raised. instead: the text to
+    read in place of some files (C7 checks what it is about to write this way, before anything is written)."""
     model = Model(configured, folder, model_key(folder.name), folder.name)
     from .model_files import is_link
     if is_link(folder):
@@ -282,7 +284,7 @@ def read_model(configured: str, folder: Path, max_bytes: int, patterns, max_dept
 
     def read(rel: str) -> str | None:
         try:
-            text = read_model_file(folder, rel, max_bytes)
+            text = instead[rel] if instead and rel in instead else read_model_file(folder, rel, max_bytes)
         except ModelFileRefused as e:
             model.not_checked.append((rel, str(e)))
             return None

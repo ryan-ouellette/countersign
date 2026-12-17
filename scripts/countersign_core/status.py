@@ -74,7 +74,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
-from . import model_levels, model_rules, pbi_items, service_rules
+from . import model_levels, model_rules, model_write_log, pbi_items, service_rules
 from . import service_scan as scan
 from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
@@ -270,6 +270,7 @@ class Status:
     model_checks: ModelChecksSection = field(default_factory=ModelChecksSection)
     pbi_signing: list[str] = field(default_factory=list)      # Power BI items: sign-off counts per model (C6)
     pbi_evidence: list[str] = field(default_factory=list)     # per model with signed items: evidence changed since signing
+    last_model_write: str = ""                                # the newest write to a model file, or undo (C7)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -514,7 +515,7 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
                   project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
-                  _tenant_capture(project), _model_checks(project), *_pbi_signing(project))
+                  _tenant_capture(project), _model_checks(project), *_pbi_signing(project), model_write_log.last_write(project))
 
 
 def generated_at() -> str:
