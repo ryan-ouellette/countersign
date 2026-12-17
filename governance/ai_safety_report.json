@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-16T16:32:50",
+  "checked_at": "2026-12-16T22:29:48",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 141,
+  "passed": 149,
   "failed": 0,
   "not_checked": 0,
-  "total": 141,
+  "total": 149,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "48 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "50 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, pbi_items, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, model_writeback, pbi_items, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -235,7 +235,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 8 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 9 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -284,14 +284,14 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 97 ledger entries checked; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 100 ledger entries checked; working file HEAD plus 3 new line(s), not committed yet"
     },
     {
       "group": "settings",
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "157 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "159 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "374 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "381 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -978,6 +978,62 @@
       "status": "passed",
       "passed": true,
       "detail": "Contoso Sales.SemanticModel none, FEC.SemanticModel public; none lowered"
+    },
+    {
+      "group": "model writing",
+      "check": "only description lines change, whatever a file's line endings or byte-order mark (copies of both models)",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 copies: every description written and read back, every other line identical, line endings and marks kept"
+    },
+    {
+      "group": "model writing",
+      "check": "the writer replaces only definition/**/*.tmdl inside the model folder, with one call that does it",
+      "status": "passed",
+      "passed": true,
+      "detail": "10 other paths refused, links included; one os.replace, in _replace_model_file; the rest writes backups and the log"
+    },
+    {
+      "group": "model writing",
+      "check": "the writer loads no AI and no network library, and no AI-side script, MCP server or review app loads it",
+      "status": "passed",
+      "passed": true,
+      "detail": "apply_model.py loads no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server, the exposure report, the Status screen and the review app never load the writer"
+    },
+    {
+      "group": "model writing",
+      "check": "only a current signature is written: unsigned, edited, changed, revoked, older, failing and altered are left out",
+      "status": "passed",
+      "passed": true,
+      "detail": "unsigned, edited, changed, revoked, older_rubric, fails_rules, not_checked: all left out; the one current signature is in the plan"
+    },
+    {
+      "group": "model writing",
+      "check": "a write in CI is refused outside a temporary copy, and the pipeline and the workflow never write or undo",
+      "status": "passed",
+      "passed": true,
+      "detail": "refused in CI unless the whole project is a temporary copy; none of 6 scripts, hooks and workflows writes or undoes"
+    },
+    {
+      "group": "model writing",
+      "check": "backups are git-ignored, and the write log holds no description, formula or person, nor an item that isn't public",
+      "status": "passed",
+      "passed": true,
+      "detail": "backups/ ignored; the log holds item IDs, hashes and reason codes only, and no item ID for a model that isn't public"
+    },
+    {
+      "group": "model writing",
+      "check": "a plan that is out of date, or an open Power BI Desktop, writes nothing",
+      "status": "passed",
+      "passed": true,
+      "detail": "Desktop open or not known, a file changed since the diff, and a ledger changed since the diff: nothing written"
+    },
+    {
+      "group": "model writing",
+      "check": "undoing a write gives back the exact bytes, and neither adds a ledger entry",
+      "status": "passed",
+      "passed": true,
+      "detail": "every byte back as it was, the ledger untouched, and the item is signed, not yet in the model"
     },
     {
       "group": "reports",

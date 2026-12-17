@@ -1,8 +1,8 @@
 # AI exposure report
 
-Generated 2026-12-16T16:32:51 from `governance/ai_gateway_log.jsonl`.
+Generated 2026-12-16T22:42:56 from `governance/ai_gateway_log.jsonl`.
 Period covered: 2026-11-25T23:33:40 to 2026-12-15T22:53:22 (20 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 141 of 141 passed at 2026-12-16T16:32:50.
+Latest leak tests (`scripts/check_ai_safety.py`): 149 of 149 passed at 2026-12-16T22:29:48.
 
 ## Who received content
 
@@ -76,6 +76,10 @@ Real tenant client (`scripts/powerbi_admin_api.py`): built; not in use. It never
 Latest saved scan: content fingerprint 89f04229460e (complete, full scan, a stand-in (the made-up fixture tenant)): 4 workspaces, 6 people and 2 values with a person inside text classified restricted, never sent to AI. Run IDs: `python scripts/scan_service.py --list`.
 Pieces from a Service scan delivered to AI: **0** (counted from the audit log). Nothing in Countersign sends scan content to AI yet.
 Service rule findings delivered to AI: **0** (counted from the audit log). Nothing in Countersign sends findings to AI.
+
+## Writes to Power BI models
+
+Writes: **0** (0 descriptions). Undos: **0** (0 descriptions). Refusals: 0. Counted from `governance/model_writes.jsonl`. Only descriptions a person signed are written, by a person, and no AI takes part.
 
 ## Policy versions in effect
 
