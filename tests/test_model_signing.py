@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import shutil
 import unittest
 from unittest import mock
@@ -114,6 +115,15 @@ class SigningProject(ScanProject):
         self.assertIn(old, text)
         path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
 
+    def describe(self, *lines, name="measure 'Order Count'", table="Sales"):
+        """What a person does in Desktop: replace an item's description. No lines: take it out."""
+        path = next((self.project.root / "fixtures/powerbi_model/contoso").glob(f"*/definition/tables/{table}.tmdl"))
+        text = path.read_bytes().decode("utf-8")
+        new, count = re.subn(rf"(?m)^(?:\t///[^\n]*\n)*\t{re.escape(name)}(?=[ \n])",
+                             lambda m: "".join(f"\t/// {line}\n" for line in lines) + f"\t{name}", text)
+        self.assertEqual(count, 1)
+        path.write_bytes(new.encode("utf-8"))
+
     def snapshots(self):
         return sorted(self.project.signed_dir.glob("*.json")) if self.project.signed_dir.exists() else []
 
@@ -169,7 +179,8 @@ class BestGuess(SigningProject):
     def test_yes_is_not_that_confirmation(self):
         self.draft()
         out = io.StringIO()
-        args = mock.Mock(items=[ORDERS], signer="sam-sample", role=None, dry_run=False, yes=True, confirm_best_guess=False)
+        args = mock.Mock(items=[ORDERS], signer="sam-sample", role=None, dry_run=False, yes=True, confirm_best_guess=False,
+                         from_model=False)
         with mock.patch.object(sign, "Project", lambda: self.project), contextlib.redirect_stdout(out), \
                 mock.patch("countersign_core.identity.GitSigners.current", return_value=SAM):
             code = sign.cmd_sign(args)
@@ -410,15 +421,46 @@ class Statuses(SigningProject):
         self.assertEqual((status.status, status.counts_as_signed), (ledger.SIGNED, True))
         self.assertIn("already signed", self.plan(ORDERS).skipped[0])
 
-    def test_another_text_in_the_file_is_an_edit(self):
+    def test_another_text_in_the_file_is_changed_in_the_model(self):
         self.sign(ORDERS)
-        self.change_model("\tmeasure 'Order Count'", "\t/// Something else entirely.\n\tmeasure 'Order Count'")
-        self.assertEqual(self.status().status, ledger.EDITED)
+        self.describe("Something else entirely.")
+        status = self.status()
+        self.assertEqual((status.status, status.counts_as_signed), (pi.CHANGED_IN_MODEL, False))
+        report = pi.report(self.project)
+        self.assertEqual([s.key for s in report.edited], [ORDERS])
+        self.assertIn("1 description changed in the model since signing", report.lines[0])
 
-    def test_a_changed_item_voids_the_signature(self):
+    def test_one_changed_letter_or_mark_is_another_text(self):
+        self.sign(ORDERS)
+        for text in (GOOD.lower(), GOOD.rstrip(".")):
+            self.describe(text)
+            self.assertEqual(self.status().status, pi.CHANGED_IN_MODEL)
+
+    def test_a_rewrapped_text_is_still_signed_and_says_so(self):
+        self.sign(ORDERS)
+        first, rest = GOOD.split(" ", 1)
+        self.describe(first, rest)
+        status = self.status()
+        self.assertEqual((status.status, status.counts_as_signed), (ledger.SIGNED, True))
+        self.assertIn("same words, different line breaks", status.reason)
+        self.describe(GOOD)
+        self.assertEqual(self.status().reason, "")
+
+    def test_a_description_taken_out_again_is_not_in_the_model(self):
+        self.sign(ORDERS)
+        self.describe(GOOD)
+        self.describe()
+        self.assertEqual(self.status().status, pi.NOT_IN_MODEL)
+
+    def test_a_changed_item_voids_the_signature_and_the_reason_says_what(self):
         self.sign(ORDERS)
         self.change_model("measure 'Order Count' = ", "measure 'Order Count' = 0 + ")
-        self.assertEqual(self.status().status, ledger.EDITED)
+        status = self.status()
+        self.assertEqual((status.status, status.reason), (ledger.EDITED, "the item changed since it was signed (formula)"))
+        self.describe("Something else entirely.")
+        status = self.status()
+        self.assertEqual(status.status, ledger.EDITED)
+        self.assertIn("(formula); its description in the model changed too", status.reason)
 
     def test_status_needs_no_draft(self):
         self.sign(ORDERS)

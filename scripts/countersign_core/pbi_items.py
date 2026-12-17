@@ -8,12 +8,15 @@ is approved for this item, as the item is now". Its signed definition (the snaps
                                text only as hashes; a measure or calculated column also holds the hash of every measure its
                                formula refers to, followed all the way, so changing a base measure voids what rests on it
     description                the approved text
-    basis, evidence            cited or best_guess; each cited ID with the hash of the text it cited
+    basis, evidence            cited, best_guess, or from_model (C7: a person signed the description the model already holds,
+                               with no draft and no evidence); each cited ID with the hash of the text it cited
     edited_by_person           whether a person changed the AI's text before signing
     model_description_sha256   the description the model file held when it was signed (null: none)
 
-Statuses: the ledger's, plus "signed, not yet in the model" (the item matches, but the model file doesn't hold the approved
-text yet: C7 writes it), which never counts as signed, and "not checked" (the model or the snapshot can't be read).
+Statuses: the ledger's, plus three. "Signed, not yet in the model": the item matches, but the model file holds no description,
+or still the one it held at signing. "Description changed in the model since signing": it holds some other text, which nothing
+ever overwrites. Neither counts as signed. "Not checked": the model or the snapshot can't be read. Two texts are the same when
+every word matches; any run of spaces or line breaks counts as one space, so a rewrapped line voids nothing.
 
 Snapshots are committed to git, so for now an item can be signed only when its model's level is public and so is every
 source its draft cites: a description drafted from an internal document may repeat it.
@@ -23,6 +26,7 @@ A cited source that changes later doesn't void a signature; report() counts thos
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,11 +45,17 @@ PREFIX = "pbi:"
 KINDS = {"table": "pbi_table", "column": "pbi_column", "measure": "pbi_measure"}
 SIGNABLE_LEVEL = "public"
 NOT_IN_MODEL = "signed, not yet in the model"
+CHANGED_IN_MODEL = "description changed in the model since signing"
 NOT_CHECKED = "not checked"
-STATUSES = (ledger.SIGNED, NOT_IN_MODEL, ledger.OLDER_RUBRIC, ledger.EDITED, ledger.REVOKED, ledger.UNSIGNED, NOT_CHECKED)
+STATUSES = (ledger.SIGNED, NOT_IN_MODEL, ledger.OLDER_RUBRIC, CHANGED_IN_MODEL, ledger.EDITED, ledger.REVOKED,
+            ledger.UNSIGNED, NOT_CHECKED)
 STANDING = (ledger.SIGNED, ledger.OLDER_RUBRIC, NOT_IN_MODEL)    # a signature that still holds for the item
+WORDS = {ledger.SIGNED: "signed and in the model"}                # how a status reads for a Power BI item, when not as it is
 PERSON_INSIDE = "a person is inside its name or text, so it can't be signed"
 BEST_GUESS_NOTE = "best guess, confirmed by the signer"
+FROM_MODEL = "from_model"
+FROM_MODEL_NOTE = "signed from the model, no draft"
+NOTES = {"best_guess": BEST_GUESS_NOTE, FROM_MODEL: FROM_MODEL_NOTE}      # basis -> the ledger entry's note
 
 
 def is_pbi(ref: str) -> bool:
@@ -92,16 +102,37 @@ def text_sha(text: str | None) -> str | None:
     return md._sha(tidy) if tidy else None
 
 
-def signed_definition(model: Model, target: md.Target, saved: dict) -> dict[str, Any]:
-    text = md._one_line(saved["description"])
+def model_text(text: str | None) -> str:
+    """A description as the model holds it: its own line breaks, without spaces at the line ends."""
+    return "\n".join(line.rstrip() for line in (text or "").replace("\r\n", "\n").split("\n")).strip()
+
+
+def signed_definition(model: Model, target: md.Target, saved: dict | None) -> dict[str, Any]:
+    """saved: the draft being signed; None to sign the description the model holds."""
+    if saved is None:
+        text, basis, evidence, edited = model_text(target.item.description), FROM_MODEL, [], False
+    else:
+        text, basis, evidence = md._one_line(saved["description"]), saved["basis"], saved.get("evidence") or []
+        edited = saved.get("drafted_text_sha256") != md._sha(text)
     return {
         "kind": KINDS[target.kind], "item": target.key, "model": model.key,
         "definition": item_definition(model, target.table, target.item),
-        "description": text, "basis": saved["basis"],
-        "evidence": [{"id": e["id"], "excerpt_sha256": md._sha(e["excerpt"])} for e in saved.get("evidence") or []],
-        "edited_by_person": saved.get("drafted_text_sha256") != md._sha(text),
+        "description": text, "basis": basis,
+        "evidence": [{"id": e["id"], "excerpt_sha256": md._sha(e["excerpt"])} for e in evidence],
+        "edited_by_person": edited,
         "model_description_sha256": text_sha(target.item.description),
     }
+
+
+FIELD_WORDS = {"hidden": "hidden or not", "tableKind": "table kind", "sources": "query", "displayFolder": "display folder",
+               "expression_sha256": "formula", "referenced_measures": "a measure its formula uses", "formatString": "format",
+               "dataType": "data type", "summarizeBy": "summarize setting"}
+
+
+def what_changed(signed: dict, now: dict) -> str:
+    """Which parts of an item changed since it was signed, in words. Never their values."""
+    fields = [f for f in dict.fromkeys([*signed, *now]) if canonical([signed.get(f)]) != canonical([now.get(f)])]
+    return ", ".join(FIELD_WORDS.get(f, f) for f in fields)
 
 
 # ---------------------------------------------------------------- the models, by item
@@ -271,7 +302,7 @@ class PbiStatus:
     status: str
     entry: dict | None = None
     definition: dict | None = None                    # the signed definition, when there is a readable one
-    reason: str = ""                                  # why not checked, or why it isn't in the model
+    reason: str = ""                                  # why not checked or no longer signed, or a note on the text
 
     @property
     def counts_as_signed(self) -> bool:
@@ -296,15 +327,21 @@ def status_of(project: Project, models: Models, key: str, entry: dict | None, ve
         return PbiStatus(key, NOT_CHECKED, entry, reason="its signed definition isn't in governance/signed/")
     if target is None:
         return PbiStatus(key, NOT_CHECKED, entry, signed, why)
-    if canonical(item_definition(run.context.model, target.table, target.item)) != canonical(signed["definition"]):
-        return PbiStatus(key, ledger.EDITED, entry, signed, "the item changed since it was signed")
-    held = text_sha(target.item.description)
-    if held == text_sha(signed["description"]):
+    held, approved = text_sha(target.item.description), text_sha(signed["description"])
+    other_text = held not in (None, approved, signed["model_description_sha256"])
+    now = item_definition(run.context.model, target.table, target.item)
+    if canonical(now) != canonical(signed["definition"]):
+        return PbiStatus(key, ledger.EDITED, entry, signed,
+                         f"the item changed since it was signed ({what_changed(signed['definition'], now)})"
+                         + ("; its description in the model changed too" if other_text else ""))
+    if held == approved:
         older = int(entry.get("rubric_version") or 0) < version
-        return PbiStatus(key, ledger.OLDER_RUBRIC if older else ledger.SIGNED, entry, signed)
-    if held is None or held == signed["model_description_sha256"]:
-        return PbiStatus(key, NOT_IN_MODEL, entry, signed)
-    return PbiStatus(key, ledger.EDITED, entry, signed, "its description in the model was changed after signing")
+        same = model_text(target.item.description) == signed["description"]
+        return PbiStatus(key, ledger.OLDER_RUBRIC if older else ledger.SIGNED, entry, signed,
+                         "" if same else "same words, different line breaks or spacing")
+    if other_text:
+        return PbiStatus(key, CHANGED_IN_MODEL, entry, signed, "its description in the model isn't the signed text")
+    return PbiStatus(key, NOT_IN_MODEL, entry, signed)
 
 
 def statuses(project: Project, models: Models) -> dict[str, PbiStatus]:
@@ -348,7 +385,7 @@ class ModelReport:
         if self.problem:
             return f"{self.name}: not checked: {self.problem}"
         always = (ledger.SIGNED, NOT_IN_MODEL, ledger.UNSIGNED)
-        return f"{self.name}: " + "; ".join(f"{self.counts.get(s, 0)} {s}" for s in STATUSES
+        return f"{self.name}: " + "; ".join(f"{self.counts.get(s, 0)} {WORDS.get(s, s)}" for s in STATUSES
                                             if s in always or self.counts.get(s))
 
     def evidence_line(self) -> str | None:
@@ -366,7 +403,7 @@ class Report:
     """The sign-off counts of every Power BI model, for sign.py and the Status screen."""
     problem: str | None
     models: list[ModelReport]
-    edited: list[PbiStatus]
+    edited: list[PbiStatus]                           # the item or its description in the model changed since signing
     missing: list[PbiStatus]                          # signed, but not checked: gone from the model, or unreadable
 
     @property
@@ -396,7 +433,7 @@ def report(project: Project, models: Models | None = None) -> Report:
                 elif unknown:
                     r.evidence_unknown.append(key)
     signed = [s for s in found.values() if s.entry is not None]
-    return Report(models.problem, reports, [s for s in signed if s.status == ledger.EDITED],
+    return Report(models.problem, reports, [s for s in signed if s.status in (ledger.EDITED, CHANGED_IN_MODEL)],
                   [s for s in signed if s.status == NOT_CHECKED])
 
 
@@ -414,12 +451,15 @@ class ToSign:
     already: bool = False
     current_description: str | None = None
     attention: list[str] = field(default_factory=list)       # it passes, but bulk sign-off leaves it out (R-093)
+    from_model: bool = False                                 # the text is the model's own; there is no draft
+    notes: list[str] = field(default_factory=list)           # for the person to read; they block nothing
 
 
 def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: bool = False,
-            status: PbiStatus | None = None) -> ToSign:
+            status: PbiStatus | None = None, from_model: bool = False) -> ToSign:
     """Everything that must be true of the item and its draft. Who signs is signing.py's job. status: the item's status when
-    the caller already has it from statuses(), so a batch reads the ledger once."""
+    the caller already has it from statuses(), so a batch reads the ledger once. from_model: sign the description the model
+    holds, not a draft."""
     run, target, why = models.find(key)
     if target is None:
         shown = key if run is not None or not models.runs else key.split(":")[0] + ":..."
@@ -439,6 +479,8 @@ def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: b
         return result
     if ctx.level.problem:
         result.not_checked.append(ctx.level.problem)
+    if from_model:
+        return _sign_from_model(run, target, status, result)
     checked = check_draft(ctx, target)
     result.saved = checked.saved
     if status.status in (ledger.SIGNED, NOT_IN_MODEL) and (checked.saved is None or checked.stale):
@@ -462,4 +504,37 @@ def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: b
         result.already = True
     elif definition["basis"] == "best_guess" and not confirm_best_guess:
         result.problems.append("it is a best guess with no evidence: review it, then sign it with --confirm-best-guess")
+    return result
+
+
+def _sign_from_model(run: md.ModelRun, target: md.Target, status: PbiStatus, result: ToSign) -> ToSign:
+    """The description a person already wrote in the model. The description rules apply as they do to a draft, but a figure is a
+    warning: the rule against figures is for text an AI wrote."""
+    ctx, result.from_model = run.context, True
+    if status.status == ledger.SIGNED:
+        result.already = True
+        return result
+    text = model_text(target.item.description)
+    if not text:
+        result.problems.append("the model holds no description for it, so there is nothing to sign")
+        return result
+    if any(c != "\n" and unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in text):
+        result.problems.append("its description has a control character (a tab or an invisible one): retype it in Desktop")
+        return result
+    problems, warnings = md.check_text(ctx, target, text, [text])
+    found = [p.text for p in problems]
+    result.problems += found
+    notes = [w.text for w in warnings]
+    notes += [f"states a figure ({f}) and no evidence is cited: check it yourself"
+              for f in md.unsupported_figures(text, [], [target.item.name, target.table.name])]
+    result.attention = [f"warning: {n}" for n in notes]
+    saved = md.load_saved(md.draft_path(ctx.project, ctx.model.key, target.key))
+    if saved is not None and saved.get("item_fingerprint") == target.item.fingerprint \
+            and text_sha(str(saved.get("description") or "")) not in (
+                text_sha(text), text_sha(status.definition["description"]) if status.definition else None):
+        result.notes.append("it also has an unsigned draft with another text, which this doesn't sign")
+    if not found:
+        definition = signed_definition(ctx.model, target, None)
+        result.item = Item(id=target.key, kind=definition["kind"], name=target.item.name, model=ctx.model.key, owner=run.owner,
+                           definition=definition, source_files=[])
     return result

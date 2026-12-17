@@ -4749,6 +4749,76 @@ def _():
     return f"{len(places)} places clean; one item signed, shown as not yet in the model and not counted"
 
 
+MODEL_TEXT_ITEM = "pbi:contoso-sales:measure:Sales:Net Revenue"       # the made-up model already describes it
+
+
+def _sales_file(project) -> Path:
+    path = next((project.root / "fixtures" / "powerbi_model" / "contoso").glob("*/definition/tables/Sales.tmdl"))
+    assert PROJECT_ROOT.resolve() not in path.resolve().parents, "this check changes only a throwaway copy of the model"
+    return path
+
+
+def _change_sales(project, old: str, new: str) -> None:
+    path = _sales_file(project)
+    text = path.read_bytes().decode("utf-8")
+    assert old in text, f"test setup: {old!r} isn't in the model"
+    path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+
+
+@check("model signing", "signing from the model refuses what any sign-off refuses, and the entry and snapshot say there was no draft")
+def _():
+    from countersign_core import ledger, pbi_items, snapshots
+    from countersign_core.identity import GitIdentity
+    from countersign_core.signing import commit, plan_sign
+    line = "/// Revenue from completed orders, in US dollars, after returns. Excludes tax and shipping."
+
+    def refused(project, who, item=MODEL_TEXT_ITEM, change=None) -> str:
+        plan = plan_sign(project, [item], "sam-sample", identity=who, from_model=True)
+        if change:
+            assert plan.ok, "test setup: the plan has problems already"
+            change()
+        try:
+            commit(plan)
+        except ledger.LedgerError as e:
+            assert not (project.root / "governance" / "signoffs.jsonl").exists(), "a refused sign-off wrote to the ledger"
+            assert not project.signed_dir.exists(), "a refused sign-off stored a snapshot"
+            return "; ".join(plan.problems + [x for c in plan.checks for x in (*c.problems, *c.not_checked)]) or str(e)
+        raise AssertionError(f"{item} was signed")
+
+    project, who = _signing_contoso("internal")
+    assert "level is internal" in refused(project, who), "refused for another reason"
+    project, who = _signing_contoso()
+    assert "a person is inside" in refused(project, who, "pbi:contoso-sales:measure:Sales:Notes Link"), "refused for another reason"
+    refused(project, GitIdentity("Somebody Else", "somebody.else" + "@example.com"))
+    assert "changed since it was shown" in refused(project, who, change=lambda: _change_sales(project, line, line + " Also more.")), \
+        "refused for another reason"
+    _change_sales(project, line + " Also more.", "/// TBD")
+    refused(project, who)
+    _change_sales(project, "/// TBD", line)
+    entry, = commit(plan_sign(project, [MODEL_TEXT_ITEM], "sam-sample", identity=who, from_model=True))
+    signed = snapshots.read_snapshot(project, entry["fingerprint"])
+    assert entry.get("note") == pbi_items.FROM_MODEL_NOTE, "the ledger doesn't say there was no draft"
+    assert (signed["basis"], signed["evidence"]) == ("from_model", []), "the snapshot claims a draft or evidence"
+    return "not public, a person inside, somebody else, changed since shown and failing the rules: refused; then signed and marked"
+
+
+@check("model signing", "a description changed in the model after signing is shown as changed and never counts as signed")
+def _():
+    from countersign_core import ledger, pbi_items
+    from countersign_core.signing import commit, plan_sign
+    project, who = _signing_contoso()
+    commit(plan_sign(project, [MODEL_TEXT_ITEM], "sam-sample", identity=who, from_model=True))
+
+    def now():
+        return pbi_items.statuses(project, pbi_items.load(project))[MODEL_TEXT_ITEM]
+
+    assert now().status == ledger.SIGNED and now().counts_as_signed, "test setup: the signed text in the model doesn't count"
+    _change_sales(project, "after returns. Excludes", "before returns. Excludes")
+    assert now().status == pbi_items.CHANGED_IN_MODEL and not now().counts_as_signed, f"one changed word reads as {now().status}"
+    assert [s.key for s in pbi_items.report(project).edited] == [MODEL_TEXT_ITEM], "verify doesn't report it"
+    return "one changed word: shown as changed in the model, not counted, and reported by verify"
+
+
 def _plan_contoso_batch(project, who, include=()):
     from countersign_core.signing import BatchFilters, plan_batch
     assert project.root.resolve() != PROJECT_ROOT.resolve(), "signing checks never touch the real ledger"

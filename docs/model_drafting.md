@@ -5,7 +5,8 @@ model when it drafts descriptions for the model's tables, columns and measures, 
 gets its sensitivity level. The plan is `docs/plans/model_drafting.md` (Connectors step C6).
 
 **Built (C6):** the levels, the suggestion, what may be sent, the formula stripping, the drafting command, review, and signing
-one item at a time or many at once (C6b). **Not built yet:** writing a signed description to the model (C7).
+one item at a time or many at once (C6b). A description the model already holds can be signed as it is (C7). **Not built yet:**
+writing a signed description to the model.
 
 ## The rule in one sentence
 
@@ -161,13 +162,25 @@ drafted, and a source with no level doesn't count as public. A formula is kept o
 
 | Status (`sign.py status --model fec`) | What it means |
 |---|---|
-| signed | the item is as it was when signed, and the model holds the signed text |
+| signed and in the model (`IN MODEL`) | the item is as it was when signed, and the model holds the signed text. Every word must match; line breaks and spacing may differ |
 | signed, not yet in the model | signed, but the model file doesn't hold the text yet. **Doesn't count as signed** |
-| edited since signing | the item, a measure its formula relies on, or its description in the model changed. The signature no longer counts |
+| description changed in the model since signing (`CHANGED IN MODEL`) | the model holds some other text. **Doesn't count as signed.** Sign the new text with `--from-model` |
+| edited since signing | the item or a measure its formula relies on changed; the reason says what. The signature no longer counts |
 | not checked | the model or the signed text can't be read, or the item was renamed or removed |
 
 Renaming an item makes a new, unsigned item. If a cited source changes after signing, the signature stays valid; the Status
 screen counts those items so someone can look at them again.
+
+### A description the model already holds
+
+```powershell
+.\.venv\Scripts\python.exe scripts\sign.py sign "pbi:fec:measure:Independent Expenditures:Candidates Targeted" --signer <your signer ID> --from-model
+```
+
+For a description a person wrote in Power BI Desktop. `--from-model` signs that text as it is, never a draft, and the ledger entry
+says "signed from the model, no draft". The same rules apply: a public model, the owner, an allowed role, the description rules, and
+no person inside. A figure in the text is a warning, not an error, since no AI wrote it. With `--batch` it picks every such
+description; one with a warning is left out until you add it with `--include`.
 
 ### Many items at once
 

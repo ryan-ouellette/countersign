@@ -14,8 +14,11 @@ Usage (from the project root):
     python scripts/sign.py status --kind pbi           # every Power BI item (Connectors C6)
     python scripts/sign.py sign "pbi:fec:column:Candidates:party" --signer <signer-id>   # a reviewed AI draft
         --confirm-best-guess                           # needed when a draft cites no evidence, even with --yes
+        --from-model                                   # sign the description the model already holds, not a draft; with
+                                                       # --batch too
     python scripts/sign.py sign --batch --model fec --kind column --signer <signer-id>   # many items at once (R-093):
-        --status unsigned                              # unsigned, edited, older-rubric (the default three) or revoked
+        --status unsigned                              # unsigned, edited, older-rubric, changed-in-model (the default
+                                                       # four) or revoked
         --include "<item>"                             # add back one item that needs a closer look; repeat for each
                                                        # shows every item, then asks for "reviewed" and the count
     python scripts/sign.py revoke metric:candidates_targeted --signer <signer-id> --reason "..."
@@ -48,7 +51,7 @@ from countersign_core.project import Project
 from countersign_core.review import diff, signed_definition
 from countersign_core.settings import SettingsError
 from countersign_core.signing import (BULK_DEFAULT, BULK_KINDS, BULK_STATUSES, BatchFilters, BatchPlan, SignPlan, commit,
-                                      commit_batch, item_statuses, plan_batch, plan_sign, readiness, revoke, verify)
+                                      commit_batch, item_statuses, plan_batch, plan_sign, readiness, revoke, same_name, verify)
 
 LABELS = {
     ledger.SIGNED: "SIGNED",
@@ -57,6 +60,8 @@ LABELS = {
     ledger.REVOKED: "REVOKED",
     ledger.UNSIGNED: "unsigned",
 }
+PBI_LABELS = {**LABELS, ledger.SIGNED: "IN MODEL", pbi_items.NOT_IN_MODEL: "NOT IN MODEL YET",
+              pbi_items.CHANGED_IN_MODEL: "CHANGED IN MODEL", pbi_items.NOT_CHECKED: "NOT CHECKED"}
 
 
 def show_plan(plan: SignPlan, verb: str) -> None:
@@ -66,13 +71,17 @@ def show_plan(plan: SignPlan, verb: str) -> None:
         mark = "FAIL" if c.problems else ("NOT CHECKED" if c.not_checked else "ok  ")
         extra = f"  (with {c.added_with})" if c.added_with else ""
         warn = f", {len(c.tests_warned)} warned ({', '.join(c.tests_warned)})" if c.tests_warned else ""
-        print(f"  {mark} {c.item.id}  signed on {c.signed_on}; {len(c.tests_passed)} tests passed{warn}{extra}")
+        tests = "" if c.pbi is not None else f"; {len(c.tests_passed)} tests passed{warn}"
+        print(f"  {mark} {c.item.id}  signed on {c.signed_on}{tests}{extra}")
         for p in c.problems:
             print(f"         - {p}")
         for n in c.not_checked:
             print(f"         - not checked: {n}")
         if c.pbi is not None:
             show_draft(c.pbi)
+            for line in c.pbi.attention:
+                if line.startswith("warning: "):
+                    print(f"         {line}")
     for s in plan.skipped:
         print(f"  skip {s}")
     for n in plan.notes:
@@ -87,19 +96,26 @@ def show_plan(plan: SignPlan, verb: str) -> None:
 
 
 def show_draft(ready) -> None:
-    """A Power BI item's draft, exactly as it would be signed, for the person to read before confirming."""
+    """A Power BI item's draft, or the model's own description, exactly as it would be signed, for the person to read before
+    confirming."""
     definition = ready.item.definition
-    before = ready.status.definition if ready.status.status in pbi_items.STANDING else None
+    before = ready.status.definition if ready.status.status in (
+        *pbi_items.STANDING, pbi_items.CHANGED_IN_MODEL) else None
     if before is not None and before["description"] != definition["description"]:
         print(f"         replaces the signed text: {before['description']}")
-    if ready.current_description:
+    if ready.current_description and not ready.from_model:
         print(f"         in the model now: {' '.join(ready.current_description.split())}")
-    print(f"         description: {definition['description']}"
+    shown = definition["description"].replace("\n", "\n" + " " * 22)
+    print(f"         description: {shown}"
           + ("  (edited by a person)" if definition["edited_by_person"] else ""))
     if definition["basis"] == "best_guess":
         print("         BEST GUESS: no evidence cited")
-    for e in ready.saved.get("evidence") or []:
+    if ready.from_model:
+        print("         SIGNED FROM THE MODEL: no draft, no evidence cited")
+    for e in (ready.saved or {}).get("evidence") or []:
         print(f"         evidence {e['id']}: {e['excerpt']}")
+    for note in ready.notes:
+        print(f"         note: {note}")
 
 
 def ask(prompt: str) -> str | None:
@@ -138,7 +154,7 @@ def show_batch(batch: BatchPlan) -> None:
             show_draft(c.pbi)
             for reason in batch.attention.get(c.item.id, []):
                 print(f"         look closer: {reason}")
-            for conflict in c.pbi.saved.get("conflicts") or []:
+            for conflict in (c.pbi.saved or {}).get("conflicts") or []:
                 print(f"         CONFLICT: {' '.join(str(conflict).split())}")
             continue
         for line in yaml.safe_dump(c.item.definition, sort_keys=False, allow_unicode=True, width=110).splitlines():
@@ -159,10 +175,13 @@ def show_batch(batch: BatchPlan) -> None:
         kinds[kind] = kinds.get(kind, 0) + 1
     for model, kinds in models.items():
         print(f"  {model}: " + ", ".join(_counted(n, kind) for kind, n in kinds.items()))
-    drafts = [c for c in plan.checks if c.pbi is not None]
+    drafts = [c for c in plan.checks if c.pbi is not None and not c.pbi.from_model]
+    from_model = sum(c.pbi is not None and c.pbi.from_model for c in plan.checks)
     if drafts:
         guesses = sum(c.item.definition["basis"] == "best_guess" for c in drafts)
         print(f"  Evidence: {len(drafts) - guesses} cited, {_counted(guesses, 'best guess')}")
+    if from_model:
+        print(f"  Signed from the model, no evidence cited: {from_model}")
     print(f"  Added back by you: {sum(c.exception for c in plan.checks)}")
     print(f"  Left out: {len(can)} can be added back; "
           + (f"can't be signed: {_counted(len(cannot), 'line')} above" if cannot else "nothing was refused"))
@@ -176,8 +195,8 @@ def show_batch(batch: BatchPlan) -> None:
 
 def cmd_batch(args) -> int:
     try:
-        batch = plan_batch(Project(), args.signer, BatchFilters(args.model, args.kind, tuple(args.status or BULK_DEFAULT)),
-                           args.include, role=args.role)
+        batch = plan_batch(Project(), args.signer, BatchFilters(args.model, args.kind, tuple(args.status or BULK_DEFAULT),
+                                                                   args.from_model), args.include, role=args.role)
     except (SettingsError, ledger.LedgerError) as e:
         print(f"{e}\nNothing written.")
         return 1
@@ -229,6 +248,7 @@ def cmd_status(args) -> int:
         return _pbi_status(project, args.model)
     statuses = item_statuses(project)
     dbt_models = sorted({s.item.name for s in statuses.values() if s.item.kind == "model"})
+    args.model = next((m for m in dbt_models if args.model and same_name(args.model, m)), args.model)
     if args.model and args.model not in dbt_models:
         if not args.kind:
             return _pbi_status(project, args.model, dbt_models)
@@ -277,6 +297,7 @@ def _pbi_status(project: Project, model: str | None = None, also_known: list[str
         print(f"Power BI items: not checked: {models.problem}")
     if model:
         known = [r.key for r in models.runs]
+        model = next((k for k in known if same_name(model, k)), model)
         found = {k: s for k, s in found.items() if k.split(":")[1] == model}
         if model not in known and not found:
             kind = "model" if also_known else "Power BI model"
@@ -291,10 +312,9 @@ def _pbi_status(project: Project, model: str | None = None, also_known: list[str
             key = pbi_items.md.HIDDEN_ITEM
         who = (f"  by {s.entry['signer']} ({s.entry['signer_role']}) on {s.entry['signed_on']}"
                f"{ledger.batch_note(s.entry)}") if s.entry else ""
-        label = LABELS.get(s.status, "NOT IN MODEL YET" if s.status == pbi_items.NOT_IN_MODEL else "NOT CHECKED")
-        print(f"  {label:<16} {key}{who}" + (f"  [{s.reason}]" if s.reason else ""))
-    print(f"{len(found)} Power BI items. \"Not in model yet\" means signed, but the model file doesn't hold the text, so it "
-          "doesn't count as signed.")
+        print(f"  {PBI_LABELS[s.status]:<16} {key}{who}" + (f"  [{s.reason}]" if s.reason else ""))
+    print(f"{len(found)} Power BI items. \"In model\" means signed, and the model file holds the signed text. "
+          "\"Not in model yet\" and \"changed in model\" don't count as signed.")
     return 0
 
 
@@ -320,7 +340,7 @@ def cmd_verify(args) -> int:
     found = _pbi_report(project)
     _print_pbi(found)
     for s in found.edited:
-        print(f"    EDITED      {s.key}  ({s.reason}; the signature no longer counts)")
+        print(f"    {PBI_LABELS[s.status]:<11} {s.key}  ({s.reason}; the signature no longer counts)")
     for s in found.missing:
         print(f"    NOT CHECKED {s.key}  (signed, but {s.reason})")
     for s in result.by_status(ledger.EDITED):
@@ -356,7 +376,7 @@ def _strict_ledger_result(result, found) -> int:
     a ::warning:: line, so it shows on the run's summary page."""
     warnings = ([("Edited since signing", s.item.id) for s in result.by_status(ledger.EDITED)]
                 + [("Signed under an older rubric", s.item.id) for s in result.by_status(ledger.OLDER_RUBRIC)]
-                + [("Edited since signing", s.key) for s in found.edited]
+                + [(s.status[:1].upper() + s.status[1:], s.key) for s in found.edited]
                 + [("Signed, but not checked", s.key) for s in found.missing])
     if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
         for title, item_id in warnings:
@@ -373,7 +393,8 @@ def _strict_ledger_result(result, found) -> int:
 
 def cmd_sign(args) -> int:
     try:
-        plan = plan_sign(Project(), args.items, args.signer, role=args.role, confirm_best_guess=args.confirm_best_guess)
+        plan = plan_sign(Project(), args.items, args.signer, role=args.role, confirm_best_guess=args.confirm_best_guess,
+                         from_model=args.from_model)
     except SettingsError as e:
         print(f"{e}\nNothing written.")
         return 1
@@ -481,6 +502,8 @@ def main() -> None:
     p.add_argument("--yes", action="store_true", help="Skip the confirmation prompt")
     p.add_argument("--confirm-best-guess", action="store_true",
                    help="Power BI drafts that cite no evidence: you reviewed them and sign them anyway")
+    p.add_argument("--from-model", action="store_true",
+                   help="Power BI items: sign the description the model already holds, instead of a draft")
     p.add_argument("--role", help="Optional; must match your role in governance/signers.yml")
     p.add_argument("--batch", action="store_true", help="Sign every item the filters pick (R-093); you type the count")
     p.add_argument("--model", help="With --batch: a Power BI model key or a dbt model name")
@@ -512,6 +535,8 @@ def main() -> None:
 
     args = parser.parse_args()
     if args.command == "sign":
+        if args.from_model and args.confirm_best_guess:
+            sign_parser.error("--confirm-best-guess is about drafts: it doesn't go with --from-model")
         if args.batch:
             if args.items:
                 sign_parser.error("--batch takes filters, not item IDs")

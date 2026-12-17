@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from countersign_core import pbi_review
+from countersign_core import pbi_items, pbi_review
 from countersign_core.drafts import DraftError
 from countersign_core.project import Project
 from countersign_core.settings import SettingsError
@@ -47,7 +47,7 @@ def cmd_review(args) -> int:
     project = Project()
     r = pbi_review.review(project, args.item)
     print(f"{r.key}\n  {'; '.join(r.facts)}")
-    print(f"  Status: {r.status.status}" + (f" ({r.status.reason})" if r.status.reason else ""))
+    print(f"  Status: {pbi_items.WORDS.get(r.status.status, r.status.status)}" + (f" ({r.status.reason})" if r.status.reason else ""))
     print(f"\nIn the model now: {r.current or '(no description)'}")
     if r.status.definition and r.status.definition["description"] != r.description:
         print(f"Signed earlier:   {r.status.definition['description']}")

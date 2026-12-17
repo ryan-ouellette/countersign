@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-16T08:37:45",
+  "checked_at": "2026-12-16T16:32:50",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 139,
+  "passed": 141,
   "failed": 0,
   "not_checked": 0,
-  "total": 139,
+  "total": 141,
   "results": [
     {
       "group": "leaks",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "372 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "374 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -936,6 +936,20 @@
       "status": "passed",
       "passed": true,
       "detail": "5 places clean; one item signed, shown as not yet in the model and not counted"
+    },
+    {
+      "group": "model signing",
+      "check": "signing from the model refuses what any sign-off refuses, and the entry and snapshot say there was no draft",
+      "status": "passed",
+      "passed": true,
+      "detail": "not public, a person inside, somebody else, changed since shown and failing the rules: refused; then signed and marked"
+    },
+    {
+      "group": "model signing",
+      "check": "a description changed in the model after signing is shown as changed and never counts as signed",
+      "status": "passed",
+      "passed": true,
+      "detail": "one changed word: shown as changed in the model, not counted, and reported by verify"
     },
     {
       "group": "bulk sign-off",

@@ -21,7 +21,8 @@ Signing a model also signs its dimensions and entities that are not already sign
 entries, so editing one of them later voids only that one.
 
 Power BI items (pbi:...; pbi_items.py) go through the same plan, commit and revoke. What is checked is their draft, not
-the dbt rubric rules and tests: see pbi_items.to_sign. A best guess needs confirm_best_guess.
+the dbt rubric rules and tests: see pbi_items.to_sign. A best guess needs confirm_best_guess. With from_model (C7) the person
+signs the description the model already holds instead of a draft.
 
 Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
 """
@@ -117,6 +118,7 @@ class SignPlan:
     acting: Acting | None = None         # who is signing, worked out once; every entry copies entry_fields()
     ledger_head: str | None = None       # the ledger's head when planned: commit appends only onto that head
     confirmed_best_guess: bool = False   # Power BI items: the person confirmed signing a best guess
+    from_model: bool = False             # Power BI items: the text signed is the model's own, not a draft
 
     @property
     def identity_shown(self) -> str:
@@ -212,12 +214,12 @@ def _context(project: Project, signer: str, identity: Identity | None, role: str
 
 
 def _pbi_checks(project: Project, keys: list[str], signer: str, signed_on: str,
-                confirm_best_guess: bool) -> tuple[list[ItemCheck], list[str], list[str]]:
+                confirm_best_guess: bool, from_model: bool = False) -> tuple[list[ItemCheck], list[str], list[str]]:
     """(checks, problems, skipped) for Power BI items."""
     checks, problems, skipped = [], [], []
     models = pbi_items.load(project)
     for key in dict.fromkeys(keys):
-        ready = pbi_items.to_sign(project, models, key, confirm_best_guess=confirm_best_guess)
+        ready = pbi_items.to_sign(project, models, key, confirm_best_guess=confirm_best_guess, from_model=from_model)
         if ready.already:
             skipped.append(f"{key}: already signed")
             continue
@@ -245,9 +247,11 @@ def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
 
 def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity: Identity | None = None,
               today: dt.date | None = None, role: str | None = None,
-              source: IdentitySource | None = None, confirm_best_guess: bool = False) -> SignPlan:
+              source: IdentitySource | None = None, confirm_best_guess: bool = False,
+              from_model: bool = False) -> SignPlan:
     """role: optional; when given it must match the signer's role. identity and source: tests only.
-    confirm_best_guess: the person says they reviewed the Power BI best guesses among the items."""
+    confirm_best_guess: the person says they reviewed the Power BI best guesses among the items.
+    from_model: sign the descriptions the Power BI model holds, never a draft."""
     project = project or Project()
     head = ledger_store(project).head()       # the ledger this plan is based on; commit refuses if it moved
     pbi_keys = [r for r in refs if pbi_items.is_pbi(r)]
@@ -257,6 +261,8 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
     who, problems, ctx = _context(project, signer, identity, role, items, source)
     rubric = ctx.rubric
     signed_on = (today or dt.date.today()).isoformat()
+    if from_model and refs:
+        problems.append(f"only Power BI items can be signed from the model, not {', '.join(refs)}")
 
     wanted: list[tuple[str, str | None]] = []
     for ref in refs:
@@ -282,7 +288,8 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
         _check_item(check, signer, ctx)
         checks.append(check)
     if pbi_keys:
-        pbi_checks, pbi_problems, pbi_skipped = _pbi_checks(project, pbi_keys, signer, signed_on, confirm_best_guess)
+        pbi_checks, pbi_problems, pbi_skipped = _pbi_checks(project, pbi_keys, signer, signed_on, confirm_best_guess,
+                                                           from_model)
         checks += pbi_checks
         problems += pbi_problems
         skipped += pbi_skipped
@@ -300,7 +307,7 @@ def plan_sign(project: Project | None, refs: list[str], signer: str, *, identity
         problems.append("nothing to sign")
     return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped,
                     rubric_version(rubric), rubric_hash(rubric), notes,
-                    who.signer.role if who.signer is not None else None, who, head, confirm_best_guess)
+                    who.signer.role if who.signer is not None else None, who, head, confirm_best_guess, from_model)
 
 
 # ---------------------------------------------------------------- writing
@@ -325,10 +332,11 @@ def commit(plan: SignPlan) -> list[dict]:
     # A Power BI draft or item edited since the plan was shown is not what the person read.
     pbi_planned = {c.item.id: c.item.fingerprint for c in plan.checks if c.pbi is not None}
     if pbi_planned:
-        again, _, _ = _pbi_checks(plan.project, list(pbi_planned), plan.signer, "", plan.confirmed_best_guess)
+        again, _, _ = _pbi_checks(plan.project, list(pbi_planned), plan.signer, "", plan.confirmed_best_guess,
+                                  plan.from_model)
         if {c.item.id: c.item.fingerprint for c in again if c.ok} != pbi_planned:
-            raise ledger.LedgerConflict("Not signed: a draft, its evidence or its item changed since it was shown. Review it "
-                                        "again. Nothing was written.")
+            raise ledger.LedgerConflict("Not signed: a draft, its evidence, its item or its description changed since it was shown. "
+                                        "Review it again. Nothing was written.")
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
     for check in plan.checks:
         snapshots.write_snapshot(plan.project, check.item)
@@ -353,8 +361,8 @@ def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> 
         "tests_passed": check.tests_passed,
         "tests_warned": check.tests_warned,
     }
-    if check.pbi is not None and check.item.definition["basis"] == "best_guess":
-        entry["note"] = pbi_items.BEST_GUESS_NOTE
+    if check.pbi is not None and check.item.definition["basis"] in pbi_items.NOTES:
+        entry["note"] = pbi_items.NOTES[check.item.definition["basis"]]
     return entry
 
 
@@ -367,8 +375,8 @@ def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> 
 # look (a best guess, a warning, a conflict) are left out, and added back one at a time by name.
 
 BULK_STATUSES = {"unsigned": ledger.UNSIGNED, "edited": ledger.EDITED, "older-rubric": ledger.OLDER_RUBRIC,
-                 "revoked": ledger.REVOKED}
-BULK_DEFAULT = ("unsigned", "edited", "older-rubric")          # a revoked item was withdrawn on purpose: ask for it
+                 "changed-in-model": pbi_items.CHANGED_IN_MODEL, "revoked": ledger.REVOKED}
+BULK_DEFAULT = ("unsigned", "edited", "older-rubric", "changed-in-model")   # a revoked item was withdrawn on purpose: ask for it
 BULK_DBT_KINDS = ("model", "dimension", "entity", "metric")    # never a filing review: each is its own decision
 BULK_KINDS = (*pbi_items.KINDS, *BULK_DBT_KINDS)
 
@@ -378,6 +386,15 @@ class BatchFilters:
     model: str | None = None
     kind: str | None = None
     statuses: tuple[str, ...] = BULK_DEFAULT
+    from_model: bool = False             # sign the descriptions the Power BI models hold, not drafts
+
+    def takes(self, name: str | None) -> bool:
+        """Whether --model means this model. Capitals don't matter."""
+        return self.model is None or same_name(self.model, name)
+
+
+def same_name(wanted: str, name: str | None) -> bool:
+    return name is not None and wanted.casefold() == name.casefold()
 
 
 @dataclass
@@ -440,7 +457,7 @@ def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, 
           role: str | None, source: IdentitySource | None) -> _Picked:
     """Every item the filters pick, checked as single sign-off checks it."""
     head = ledger_store(project).head()
-    items = {} if filters.kind in pbi_items.KINDS else load_items(project)
+    items = {} if filters.from_model or filters.kind in pbi_items.KINDS else load_items(project)
     who, problems, ctx = _context(project, signer, identity, role, items, source)
     picked = _Picked(who, ctx, head, problems + _bulk_problems(project, who)[0])
     picked.known = {i.name for i in items.values() if i.kind == "model"}
@@ -463,7 +480,7 @@ def _pick_dbt(picked: _Picked, items: dict[str, Item], signer: str, filters: Bat
     chosen: dict[str, str | None] = {}                            # item -> the model that brought it along
     for item_id, item in items.items():
         if item.kind not in BULK_DBT_KINDS or filters.kind not in (None, item.kind) \
-                or filters.model not in (None, item.model):
+                or not filters.takes(item.model):
             continue
         status = statuses[item_id].status
         if status == ledger.SIGNED:
@@ -508,7 +525,7 @@ def _pick_pbi(picked: _Picked, signer: str, filters: BatchFilters, signed_on: st
     statuses = pbi_items.statuses(project, models)
     newer = 0
     for run in models.runs:
-        if filters.model not in (None, run.key):
+        if not filters.takes(run.key):
             continue
         if run.context is None:
             picked.left_out.append(LeftOut(run.name, f"not checked: {run.refused}"))
@@ -524,7 +541,8 @@ def _pick_pbi(picked: _Picked, signer: str, filters: BatchFilters, signed_on: st
             if not signed and status.status != pbi_items.NOT_CHECKED and status.status not in wanted:
                 picked.other_status[status.status] = picked.other_status.get(status.status, 0) + 1
                 continue
-            ready = pbi_items.to_sign(project, models, key, confirm_best_guess=True, status=status)
+            ready = pbi_items.to_sign(project, models, key, confirm_best_guess=True, status=status,
+                                      from_model=filters.from_model)
             if signed or ready.already:
                 picked.already.append(key)
                 newer += signed and not ready.already and ready.item is not None
@@ -535,7 +553,8 @@ def _pick_pbi(picked: _Picked, signer: str, filters: BatchFilters, signed_on: st
                 if ready.attention:
                     picked.attention[key] = ready.attention
     if newer:
-        picked.notes.append(f"{newer} signed item(s) have a newer draft: sign those on their own")
+        picked.notes.append(f"{newer} signed item(s) have " + ("another description in the model" if filters.from_model else
+                                                               "a newer draft") + ": sign those on their own")
 
 
 def _why(problems: list[str], not_checked: list[str]) -> str:
@@ -553,11 +572,13 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
         + [s for s in filters.statuses if s not in BULK_STATUSES]
     if unknown:
         raise ledger.LedgerError(f"Not signed: unknown filter value {', '.join(map(repr, unknown))}")
+    if filters.from_model and filters.kind in BULK_DBT_KINDS:
+        raise ledger.LedgerError(f"Not signed: only Power BI items can be signed from the model, not a {filters.kind}")
     if filters.model is None and filters.kind is None:
         raise ledger.LedgerError("Not signed: pick the set with --model or --kind")
     picked = _pick(project, signer, filters, signed_on, identity, role, source)
     problems = list(picked.blocking)
-    if filters.model is not None and filters.model not in picked.known:
+    if filters.model is not None and not any(filters.takes(name) for name in picked.known):
         problems.append(f"no model is called {filters.model} (known: {', '.join(sorted(picked.known)) or 'none'})")
     reasons = {o.item: o.reason for o in picked.left_out}
     for name in dict.fromkeys(include):
