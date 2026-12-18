@@ -1,7 +1,9 @@
 # Plan: write signed descriptions into the Power BI model files (Connectors C7, R-048)
 
-Status: **approved by the owner on 2026-12-16, with all 12 recommendations.** Written against `0e494bc`. Commits 1 and 2 are
-built. The real FEC files are not written yet: the owner does that (section 11), then commit 3.
+Status: **approved by the owner on 2026-12-16, with all 12 recommendations.** Written against `0e494bc`. All three commits are
+built. The owner wrote the 42 FEC descriptions on 2026-12-17 and checked them in Desktop: 45 of 45 signed and in the model, the
+checks 59 passed, 0 failed, 0 not checked, and only the three table files changed. From that run, the dry run's diff now shows
+indents as spaces, and every item has at least one line under its `@@`, so the output doesn't depend on how a terminal draws tabs.
 
 Built differently from the text below: the write log is read by a small module of its own (`countersign_core/model_write_log.py`), so
 the Status screen and the exposure report never load the writer; and a backup's manifest names the signed fingerprint and signer, not

@@ -1,6 +1,8 @@
+/// FEC committees and filers in the loaded cycle, sourced from the FEC committee master file. Includes non-committee filers such as individuals and groups reporting independent expenditures.
 table Committees
 	lineageTag: 0b9778c4-0e1b-4e76-9b73-b1e5dcd324ed
 
+	/// FEC identification code assigned to the committee or filer.
 	column committee_id
 		dataType: string
 		lineageTag: 6e9498b5-5021-4c74-bb1b-ee9ca791c51a
@@ -9,6 +11,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Name of the committee as registered with the FEC.
 	column committee_name
 		dataType: string
 		lineageTag: 13a431f0-3b62-406c-b99e-1d59f12b4400
@@ -17,6 +20,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// One-letter FEC committee type code, such as O for super PAC.
 	column committee_type_code
 		dataType: string
 		lineageTag: 90ceefa7-f243-4402-81c5-e2e094c0f356
@@ -25,6 +29,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// FEC committee type decoded into plain language, such as Super PAC (independent expenditure-only).
 	column committee_type
 		dataType: string
 		lineageTag: 7521102e-0b93-48f4-9914-d7808c082baa
@@ -33,6 +38,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Broad category matching the filer types in FEC's Independent Expenditure Table 1, such as super_pac, hybrid_pac, pac, party, non_committee_filer, candidate_committee or other.
 	column committee_category
 		dataType: string
 		lineageTag: 3467525a-96fa-47e8-8da4-0c5a07a57829
@@ -41,6 +47,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// FEC designation for the committee, such as leadership PAC or principal campaign committee.
 	column designation
 		dataType: string
 		lineageTag: b44cb312-e491-4aa7-acd8-d71daa899fdc
@@ -49,6 +56,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Code representing the political party affiliation of the committee.
 	column party_code
 		dataType: string
 		lineageTag: 272f3a80-bdb4-48b2-aaed-c0148757f635
@@ -57,6 +65,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Political party affiliation of the committee, such as Democratic, Republican, or Other or none.
 	column party
 		dataType: string
 		lineageTag: 8ddbce2a-7c42-4bc8-836a-1627c6a89446
@@ -65,6 +74,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Type of sponsoring organization for PACs with a sponsor, such as corporation or labor organization.
 	column organization_type
 		dataType: string
 		lineageTag: 9385c270-dda0-4520-b33b-ccfa6a4e1249
@@ -73,6 +83,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Name of the organization that sponsors the committee, when there is one, recorded as text. Blank when the committee has no connected or sponsoring organization.
 	column connected_organization
 		dataType: string
 		lineageTag: cc1ad315-e2ea-4ec0-811f-d5a993f9ba5f
@@ -81,6 +92,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// FEC candidate ID for the candidate associated with the committee, when applicable. Blank for committees not linked to a specific candidate.
 	column candidate_id
 		dataType: string
 		lineageTag: 2f6efa49-abc0-4d8e-9b6b-cfd85ab57c4b
@@ -89,6 +101,7 @@ table Committees
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Interest group category associated with the committee, recorded as text. Blank when the committee is not on the interest group list, which ships empty.
 	column interest_group
 		dataType: string
 		lineageTag: 279b3570-19b0-413c-a659-622a9926efa0

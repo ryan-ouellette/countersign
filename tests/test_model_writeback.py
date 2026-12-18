@@ -536,7 +536,7 @@ class CommandLine(WriteProject):
         before = self.files()
         code, out = self.run_apply("--model", "Contoso-Sales")
         self.assertEqual(code, 0, out)
-        for words in ("(dry run: nothing is written)", f"@@ line 62 @@ {AMOUNT}", "-\t/// Amount", "+\t/// What this item records",
+        for words in ("(dry run: nothing is written)", f"@@ line 62 @@ {AMOUNT}", "-    /// Amount", "+    /// What this item records",
                       "Summary: 4 descriptions in 2 files: 3 to add, 1 to replace.", f"  {ORDER_DATE}: not signed",
                       "To write: add --write"):
             self.assertIn(words, out)
@@ -555,6 +555,22 @@ class CommandLine(WriteProject):
         code, out = self.run_apply("--undo", backup_id, "--write", answers=["4"])
         self.assertEqual((code, self.files()), (0, before), out)
         self.assertIn("Undone: 4 descriptions in 2 files put back", out)
+
+    def test_every_item_in_the_diff_has_a_line_under_it(self):
+        self.sign_all()
+        _, out = self.run_apply("--model", "contoso-sales")
+        lines = out.splitlines()
+        heads = [n for n, line in enumerate(lines) if line.startswith("@@")]
+        self.assertEqual(len(heads), 4)
+        for n in heads:
+            self.assertRegex(lines[n + 1], r"^[-+](    )?///", lines[n])
+        self.assertNotIn("\t", out)
+        plan = mw.Plan(self.project, mw.UNDONE, "contoso-sales", "public")
+        plan.files = [mw.FileChange(SALES_FILE, b"", b"", [mw.Edit(ORDERS, 3, None, None, None)])]
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            apply_model.show_diff(plan)
+        self.assertIn(f"{ORDERS}\n (no description before or after)", printed.getvalue())
 
     def test_nothing_is_written_without_the_count_at_a_terminal(self):
         self.sign_all()

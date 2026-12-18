@@ -185,7 +185,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C7 (writing to the model), commits 1 and 2 built
+## Current work: Connectors phase, step C7 (writing to the model) done; C8 next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -310,7 +310,7 @@ and opened, refreshed and saved in Desktop by the owner (2026-12-13); `.pbi/` st
 `model_source.folders`. Its tables read `data/powerbi/*.parquet` through the `DataFolder` parameter and each traces to
 its dbt mart; Desktop added auto date/time tables and set `election_cycle` to Sum (failed), and left `election_year`
 with no setting (not checked). Before C6 both were set to Don't summarize in the TMDL (C6 commit 0): the FEC checks are
-now 17 passed, 42 failed (the missing descriptions), 0 not checked. `tests/test_fec_model.py` pins its fingerprint and results; a safety check proves no
+17 passed, 42 failed (the missing descriptions), 0 not checked, until C7 wrote them. `tests/test_fec_model.py` pins its fingerprint and results; a safety check proves no
 file under `powerbi/` names a person. What Desktop changed is in `docs/setup/powerbi-desktop-fec.md`. C5 is done.
 
 C6 is `docs/plans/model_drafting.md` (approved 2026-12-13 with the owner's four changes; commit 0, then three commits;
@@ -344,7 +344,9 @@ case. No fingerprint, schema or ledger entry changed, and it writes to no model.
 **Commit 2 is built:** the writer (`scripts/apply_model.py`, `countersign_core/model_writeback.py`): a dry run by default, `--write` with
 the typed count, backups, the write log, `--undo`; only `///` lines change, and only a current signature is written. Settings:
 `model_writeback` (`enabled`, `keep_backups`). In a test run the same settings text is parsed once (`tests/support.py`); the file is
-still read every time. Commit 3 is the owner's real FEC write and Desktop round trip, which Claude never runs.
+still read every time. **Commit 3 is built:** the owner wrote the 42 FEC descriptions (2026-12-17) and checked them in Desktop: 45 of 45 signed and in
+the model, FEC checks 59 passed, 0 failed, 0 not checked (`tests/test_fec_model.py` pins it, fingerprint `4b4e013c76103986`); the
+first line of `governance/model_writes.jsonl` records it. C7 is done.
 
 ## Earlier: step 2, the review app
 

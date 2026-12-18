@@ -1,3 +1,4 @@
+/// Independent expenditures reported to the FEC by outside groups to support or oppose federal candidates, one row per expenditure, after removing filings that were later amended or set aside for review.
 table 'Independent Expenditures'
 	lineageTag: 4e7937fe-1a17-4b51-b647-cfa3889761fc
 
@@ -7,6 +8,7 @@ table 'Independent Expenditures'
 		displayFolder: Spending
 		lineageTag: 09112ee9-d2a0-490b-a282-3fc22d99fe65
 
+	/// Total dollars of independent expenditures reported to defeat a candidate for the 2024 cycle, in US dollars. Excludes spending supporting candidates and rows lacking a support or oppose code. Counts money spent to defeat a candidate once after amendments, showing $0 rather than blank when there is no opposing spending.
 	measure 'Independent Expenditures Opposing' = CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose")
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
 		displayFolder: Spending
@@ -52,6 +54,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Name of the spender exactly as entered by the filer on the report, without standardized naming. Used when the spender ID is not found in the committee file.
 	column spender_name_reported
 		dataType: string
 		lineageTag: 89c540c4-d102-4a64-957c-966049a1a0c0
@@ -60,6 +63,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Candidate name exactly as reported by the filer, with unstandardized spelling and capitalization. Intended for rows with a blank or unknown candidate ID.
 	column candidate_name_reported
 		dataType: string
 		lineageTag: 53c8274e-4a2c-48f5-ac26-37f41f345376
@@ -68,6 +72,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Two-year FEC election cycle for the independent expenditure, expressed as an election year, such as 2024.
 	column election_cycle
 		dataType: int64
 		formatString: 0
@@ -77,6 +82,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = User
 
+	/// Election type the spending was for, such as primary, general, special, runoff, convention, or other.
 	column election_type
 		dataType: string
 		lineageTag: 7c465ecd-9a97-4b7d-83f2-8969c2db51e9
@@ -85,6 +91,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Indicator of whether the expenditure supports or opposes the candidate, as reported by the spender.
 	column support_oppose
 		dataType: string
 		lineageTag: b3c62f8e-58f4-4935-ae10-5b97f12de808
@@ -93,6 +100,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Dollar amount of the independent expenditure, in US dollars.
 	column amount
 		dataType: double
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
@@ -102,6 +110,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Date the money was spent, as reported by the spender to the FEC. Default date for metrics.
 	column expenditure_date
 		dataType: dateTime
 		formatString: Long Date
@@ -118,6 +127,7 @@ table 'Independent Expenditures'
 
 		annotation UnderlyingDateTimeDataType = Date
 
+	/// Date the ad or communication was first publicly distributed, as reported by the spender.
 	column dissemination_date
 		dataType: dateTime
 		formatString: Long Date
@@ -134,6 +144,7 @@ table 'Independent Expenditures'
 
 		annotation UnderlyingDateTimeDataType = Date
 
+	/// Date the FEC received the independent expenditure report or filing.
 	column filing_received_date
 		dataType: dateTime
 		formatString: Long Date
@@ -150,6 +161,7 @@ table 'Independent Expenditures'
 
 		annotation UnderlyingDateTimeDataType = Date
 
+	/// Description of the purpose or reason for the independent expenditure, such as media production or advertising.
 	column purpose
 		dataType: string
 		lineageTag: 08548fd9-befb-4f25-a32f-f291de37ed75
@@ -158,6 +170,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Name of the person, vendor, or entity paid to provide goods or services for the independent expenditure.
 	column payee_name
 		dataType: string
 		lineageTag: eb755a89-7e13-4083-85f8-3d646506bad4
@@ -166,6 +179,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// FEC filing number of the report this expenditure was filed on.
 	column file_num
 		dataType: int64
 		formatString: 0
@@ -175,6 +189,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Identifier the spender gave this expenditure within its filing.
 	column transaction_id
 		dataType: string
 		lineageTag: dd83a711-8335-4774-9371-427f50389372
@@ -183,6 +198,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Indicator marking whether a filing is new or an amendment, recorded as a text code such as N or numbered amendments A1, A2, and A3. Excludes transaction-level amendment tracking.
 	column amendment_indicator
 		dataType: string
 		lineageTag: 3d866df6-9fc0-4a8b-ab4e-fc73b31aa2ad
@@ -191,6 +207,7 @@ table 'Independent Expenditures'
 
 		annotation SummarizationSetBy = Automatic
 
+	/// FEC image number of the page where this expenditure appears in the filing.
 	column image_number
 		dataType: string
 		lineageTag: 8f48461b-6272-45d3-8661-5a45df315c81

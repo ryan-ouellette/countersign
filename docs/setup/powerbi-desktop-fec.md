@@ -31,6 +31,10 @@ would void that signature. The checks now find **17 passed, 42 failed, 0 not che
 the missing descriptions. The owner opens and saves the model in Desktop afterwards to confirm Desktop changes nothing;
 if it rewrites either column, the pin in `tests/test_fec_model.py` shows it.
 
+**Descriptions written (2026-12-17, C7).** The owner wrote the 42 signed descriptions into the three table files with
+`scripts/apply_model.py`, then opened, checked and saved the model in Desktop: all 45 items are signed and in the model, the checks
+find **59 passed, 0 failed, 0 not checked, 49 nothing to check**, and Desktop changed no other file.
+
 ## Why Parquet
 
 Desktop can't read the DuckDB file (`data/fec.duckdb`) without an ODBC driver. An ODBC driver needs administrator

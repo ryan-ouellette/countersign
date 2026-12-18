@@ -34,18 +34,22 @@ def counted(n: int, word: str) -> str:
 
 
 def show_diff(plan: mw.Plan) -> None:
-    """Only the description lines: the lines around them may hold a formula."""
+    """Only the description lines: the lines around them may hold a formula. Every item gets at least one line under its @@,
+    and indents are shown as spaces, so nothing depends on how a terminal draws tabs."""
     for f in plan.files:
         print(f"--- {plan.shown(f.file)}\n+++ {plan.shown(f.file)}")
         for e in f.edits:
             first, last = e.old_lines or (None, None)
             where = f"above line {e.line}" if first is None else f"line {first}" if first == last else f"lines {first}-{last}"
             print(f"@@ {where} @@ {plan.shown(e.key, mw.HIDDEN_ITEM)}")
-            indent = "" if e.key.split(":")[2] == "table" else "\t"
-            for sign, text in (("-", e.old_text), ("+", e.new_text)):
-                for line in text.split("\n") if text else ():
-                    shown = plan.shown(line, "(not shown: a person is inside it)")
-                    print(f"{sign}{indent}///{' ' + shown if shown else ''}")
+            indent = "" if e.key.split(":")[2] == "table" else "    "
+            lines = [(sign, line) for sign, text in (("-", e.old_text), ("+", e.new_text))
+                     for line in (text.split("\n") if text else ())]
+            for sign, line in lines:
+                shown = plan.shown(line, "(not shown: a person is inside it)")
+                print(f"{sign}{indent}///{' ' + shown if shown else ''}")
+            if not lines:
+                print(" (no description before or after)")
 
 
 def summary(plan: mw.Plan) -> str:

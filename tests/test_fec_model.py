@@ -14,7 +14,7 @@ from countersign_core.project import Project
 from countersign_core.service_scan import identity_patterns_for
 
 FEC = ROOT / "powerbi" / "FEC.SemanticModel"
-FEC_FINGERPRINT = "f959800161869121"      # the same with CRLF (Desktop) or LF (a Linux checkout) line endings
+FEC_FINGERPRINT = "4b4e013c76103986"      # with the 42 signed descriptions written (C7); the same with CRLF (Desktop) or LF (a Linux checkout) line endings
 MARTS = {"Independent Expenditures": "fct_independent_expenditures", "Candidates": "dim_candidates",
          "Committees": "dim_committees"}
 
@@ -75,7 +75,7 @@ class FecModel(unittest.TestCase):
         for f in self.findings.values():
             counts[f.status] = counts.get(f.status, 0) + 1
         self.assertEqual(counts.get(rules.NOT_CHECKED, 0), 0)
-        self.assertEqual(counts.get(rules.FAILED, 0), 42)        # the 42 missing descriptions C6 drafts
+        self.assertEqual((counts.get(rules.FAILED, 0), counts.get(rules.PASSED, 0)), (0, 59))   # C7 wrote the 42 descriptions
 
     def test_id_columns_are_text_and_hidden_on_the_fact_table(self):
         for column in ("ie_id", "spender_id", "candidate_id"):
@@ -87,8 +87,8 @@ class FecModel(unittest.TestCase):
                          .status, rules.PASSED)
         self.assertEqual(self.findings[(mr.MEASURE_DESC, "Independent Expenditures[Candidates Targeted]")].status,
                          rules.PASSED)
-        blank = self.findings[(mr.MEASURE_DESC, "Independent Expenditures[Independent Expenditures Opposing]")]
-        self.assertEqual((blank.status, blank.reasons), (rules.FAILED, ["description is missing"]))
+        written = self.findings[(mr.MEASURE_DESC, "Independent Expenditures[Independent Expenditures Opposing]")]
+        self.assertEqual((written.status, written.reasons), (rules.PASSED, []))
         helper = self.findings[(mr.MEASURE_DESC, "Independent Expenditures[_Rows]")]
         self.assertEqual((helper.status, helper.notes), (rules.PASSED, ["supporting measure"]))
 

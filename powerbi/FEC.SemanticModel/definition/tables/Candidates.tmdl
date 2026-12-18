@@ -1,6 +1,8 @@
+/// Candidates registered with the FEC in the loaded cycle, sourced from the candidate master file with decoded codes. Serves as the governed source for candidate names, party, office, state and incumbency.
 table Candidates
 	lineageTag: ce59d660-c24a-4817-897d-a7e5393e9645
 
+	/// FEC candidate identifier, assigned separately for each office a person seeks.
 	column candidate_id
 		dataType: string
 		lineageTag: f6e27d80-34a4-4c99-9cbb-7572c49848b5
@@ -9,6 +11,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Candidate name as registered with the FEC, typically formatted in capital letters as last name followed by first name.
 	column candidate_name
 		dataType: string
 		lineageTag: 2c745c2f-fdf6-4dc9-ac21-215407a9b40c
@@ -17,6 +20,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Political party code exactly as reported by the candidate, such as DEM, REP, LIB, or IND.
 	column party_code
 		dataType: string
 		lineageTag: 3cce4e3b-5f59-4cfb-a64a-38b40ce011fa
@@ -25,6 +29,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Standardized political party affiliation, categorized as Democratic, Republican, or Other or none. Minnesota DFL candidates are included under Democratic.
 	column party
 		dataType: string
 		lineageTag: 9d6155b6-ac33-4066-9f35-3516b232ca60
@@ -33,6 +38,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Office sought by the candidate, such as House, Senate, or President.
 	column office
 		dataType: string
 		lineageTag: 2cde76cf-b30c-4deb-99a2-9f813de796a9
@@ -41,6 +47,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// State of the race, showing US for presidential candidates.
 	column state
 		dataType: string
 		lineageTag: e647c8d3-08ee-421c-8778-0fef8933bf33
@@ -49,6 +56,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Congressional district number for the race, showing 00 for at-large seats, Senate, and President.
 	column district
 		dataType: string
 		lineageTag: 51da981f-479a-4979-a940-c1218f88c33c
@@ -57,6 +65,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Candidate incumbency status, indicating whether the candidate is the incumbent, a challenger, or running for an open seat.
 	column incumbent_challenger
 		dataType: string
 		lineageTag: f8f008ea-5351-435f-ae6f-1eefc60eb5aa
@@ -65,6 +74,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// FEC candidate status designation, for example statutory candidate.
 	column candidate_status
 		dataType: string
 		lineageTag: fbea188e-4950-46b5-b39f-9519122db6f9
@@ -73,6 +83,7 @@ table Candidates
 
 		annotation SummarizationSetBy = Automatic
 
+	/// Election year from the candidate's Statement of Candidacy or the state ballot list.
 	column election_year
 		dataType: int64
 		formatString: 0
@@ -82,6 +93,7 @@ table Candidates
 
 		annotation SummarizationSetBy = User
 
+	/// FEC committee identification number of the candidate's principal campaign committee.
 	column principal_campaign_committee_id
 		dataType: string
 		lineageTag: 3d678a4b-5efc-420e-b89f-8caa9f6e418e
