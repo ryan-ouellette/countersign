@@ -25,6 +25,8 @@ Sections, each of which carries a `problem` instead of failing when its source i
     model_checks  the checks on Power BI model files (C5): each configured model, one line of counts per check, then
                 failed and not checked findings. Worked out from the model files each time the screen is read (nothing
                 saved from here); findings name tables, columns and measures, never a description, expression or path
+    catalog     the governance catalog (C8a): adapter, the newest saved read of it (when, complete or not, too old
+                or not), counts, people counted (never named), and what changed since the read before it
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -218,6 +220,28 @@ class TenantCaptureSection:
 
 
 @dataclass
+class CatalogSection:
+    adapter: str | None = None
+    problem: str | None = None            # why the settings or the newest read can't be read
+    run_id: str | None = None
+    taken: str | None = None
+    complete: bool = False
+    stand_in: bool = False
+    stale: str | None = None              # catalog_store.freshness: why the checks can't use the newest read
+    lines: list[str] = field(default_factory=list)   # counts, people, changes: catalog_store.summary_lines
+
+    @property
+    def headline(self) -> str:
+        if self.adapter == "none":
+            return "Catalog: none (adapters.governance_catalog is none): every catalog check shows not checked"
+        if self.run_id is None:
+            return f"Catalog: no read saved yet for adapter {self.adapter}. Run python scripts/scan_catalog.py --read"
+        kind = ", stand-in: the made-up catalog" if self.stand_in else ""
+        state = "complete" if self.complete else "incomplete (checks needing a missing part show not checked)"
+        return f"Catalog: {self.adapter}, newest read {self.run_id}, {self.taken}, {state}{kind}"
+
+
+@dataclass
 class ServiceRulesSection:
     problem: str | None = None            # why the rules couldn't run at all (the rulebook or the scan can't be read)
     header: str = ""
@@ -271,6 +295,7 @@ class Status:
     pbi_signing: list[str] = field(default_factory=list)      # Power BI items: sign-off counts per model (C6)
     pbi_evidence: list[str] = field(default_factory=list)     # per model with signed items: evidence changed since signing
     last_model_write: str = ""                                # the newest write to a model file, or undo (C7)
+    catalog: CatalogSection = field(default_factory=CatalogSection)    # the governance catalog (C8a)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -490,6 +515,33 @@ def _pbi_signing(project: Project) -> tuple[list[str], list[str]]:
     return found.lines, [line for m in found.models if (line := m.evidence_line())]
 
 
+def _catalog(project: Project, now: dt.datetime | None = None) -> CatalogSection:
+    from . import catalog_store
+    section = CatalogSection()
+    try:
+        section.adapter = load_setting(project, "adapters.governance_catalog")
+        max_age = int(load_setting(project, "catalog.max_age_hours"))
+    except SettingsError as e:
+        section.problem = e.problems[0] if e.problems else str(e)
+        return section
+    if section.adapter == "none":
+        return section
+    try:
+        saved = catalog_store.latest_for(project, section.adapter)
+    except scan_store.ScanStoreError as e:
+        section.problem = str(e)
+        return section
+    if saved is None:
+        return section
+    section.run_id = saved.get("run_id")
+    section.taken = friendly_time(saved.get("finished_at"))
+    section.complete, section.stand_in = saved.get("complete") is True, bool(saved.get("stand_in"))
+    section.stale = catalog_store.freshness(saved, max_age, now)
+    section.lines = [line.strip() for line in catalog_store.summary_lines(saved)[2:]
+                     if not line.strip().startswith("Models:")]
+    return section
+
+
 def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:
     project = project or Project()
     dbt = dbt_access(project)
@@ -515,7 +567,8 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
     return Status(_who(project, identity), models, metrics, governance_problem, _ledger(project), build,
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
                   project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
-                  _tenant_capture(project), _model_checks(project), *_pbi_signing(project), model_write_log.last_write(project))
+                  _tenant_capture(project), _model_checks(project), *_pbi_signing(project), model_write_log.last_write(project),
+                  _catalog(project))
 
 
 def generated_at() -> str:

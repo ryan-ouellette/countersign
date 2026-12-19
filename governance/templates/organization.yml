@@ -320,6 +320,8 @@ catalog:                                   # the governance catalog (adapters.go
   sensitivity: internal                    # the level of the catalog's names and definitions; people are always
                                            # restricted
   fixture_shape: openmetadata              # only for the fixture adapter: openmetadata or collibra
+  keep_runs: 20                            # saved reads kept per adapter and catalog, in scans/catalog/ (git-ignored)
+  max_age_hours: 24                        # an older read is not checked by the catalog checks, never passed
   metric_id:                               # the ID people see for a metric
     from: id                               # id (the catalog's stable ID), name, or attribute
     attribute: null                        # the attribute holding the ID, when from is attribute

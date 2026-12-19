@@ -1,0 +1,78 @@
+{
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension&limit=10: the catalog's record of two Power BI models, each with Countersign's model key in a custom property.",
+ "answers": [
+  {
+   "data": [
+    {
+     "id": "7a1d0000-0000-4000-8000-0000000000b1",
+     "name": "Contoso Sales",
+     "fullyQualifiedName": "contoso_powerbi.model.Contoso Sales",
+     "displayName": "Contoso Sales",
+     "description": "",
+     "dataModelType": "PowerBIDataModel",
+     "service": {
+      "id": "2e1f0000-0000-4000-8000-0000000000a9",
+      "type": "dashboardService",
+      "name": "contoso_powerbi",
+      "fullyQualifiedName": "contoso_powerbi"
+     },
+     "serviceType": "PowerBI",
+     "columns": [],
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e3",
+       "type": "team",
+       "name": "sales-analytics",
+       "fullyQualifiedName": "sales-analytics",
+       "displayName": "Sales Analytics",
+       "deleted": false
+      }
+     ],
+     "extension": {
+      "modelKey": "contoso-sales"
+     },
+     "version": 0.3,
+     "updatedAt": 1766400260000,
+     "updatedBy": "sales-analytics",
+     "deleted": false
+    },
+    {
+     "id": "7a1d0000-0000-4000-8000-0000000000b2",
+     "name": "Contoso Finance",
+     "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance",
+     "displayName": "Contoso Finance",
+     "description": "",
+     "dataModelType": "PowerBIDataModel",
+     "service": {
+      "id": "2e1f0000-0000-4000-8000-0000000000a9",
+      "type": "dashboardService",
+      "name": "contoso_powerbi",
+      "fullyQualifiedName": "contoso_powerbi"
+     },
+     "serviceType": "PowerBI",
+     "columns": [],
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e4",
+       "type": "user",
+       "name": "taylor",
+       "fullyQualifiedName": "taylor",
+       "displayName": "Taylor Placeholder",
+       "deleted": false
+      }
+     ],
+     "extension": {
+      "modelKey": "contoso-finance"
+     },
+     "version": 0.1,
+     "updatedAt": 1766400320000,
+     "updatedBy": "taylor",
+     "deleted": false
+    }
+   ],
+   "paging": {
+    "total": 2
+   }
+  }
+ ]
+}

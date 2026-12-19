@@ -49,7 +49,8 @@ only signed metadata counts. This repo is the reference implementation on public
   results exist only in CI tests, in temporary projects; `sign.py`, the rubric and the review app refuse them
   everywhere else. Safety checks enforce all of this (`docs/ci.md`).
 - **Never commit** `.env`, `data/*.duckdb`, `drafts/`, `governance/ai_gateway_log.jsonl`, `backups/` (model files from
-  before each write) or `scans/` (Power BI Service scans: a tenant's metadata, people's names and emails included).
+  before each write) or `scans/` (Power BI Service scans: a tenant's metadata, people's names and emails included; and
+  catalog reads, C8a).
 - **Only the owner writes to a model.** Claude never runs `apply_model.py --write` or `--undo ... --write` on this project; dry runs
   are fine, and writes are tested only in throwaway projects.
 - **Signed items are the owner's.** Signatures live only in the sign-off ledger (`python scripts/sign.py
@@ -169,6 +170,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/tenant_capture.py` + `fixtures/powerbi_service/contoso/tenant/` | The tenant capture (C4b, `scan_service.py --tenant`): tenant settings, connections and gateways shared with the scanner, capacities, pipelines, apps and app users; each part present, partial or missing with why (a failed call is never an empty list); credential details and public keys never saved; classification (security groups, admins, users, publishers and non-Boolean/Integer setting values restricted, plus the identity patterns); counts; the content fingerprint; `--setting-names` (Microsoft's catalogue, never state or a value); saved in the git-ignored `scans/tenant/`, pruned per adapter and tenant (`tenant_capture.keep_runs`). No rules yet |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
+| `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. No network, nothing to AI or the ledger |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
@@ -357,7 +359,13 @@ fixture shape, metric ID, status map, certification, attribute map, metric table
 replacing the three recorded-only `conventions.*` catalog keys; `countersign_core/catalog.py` (the interface, a
 capabilities record, the OpenMetadata and Collibra parsers, people kept only as hashed refs, the metric ending's
 pattern) and `catalog_fixture.py`; the made-up catalog in `fixtures/catalog/contoso/` in both answer shapes; three
-safety checks in a new group `catalog`. No network, nothing to AI or the ledger. C8b (the owner's local OpenMetadata
+safety checks in a new group `catalog`. No network, nothing to AI or the ledger. **Commit 2 is built:** `scripts/scan_catalog.py
+--read` (counts only; `--dry-run`, `--list`, `--show`, `--if-configured`, and `--fixture-previous`, which reads the made-up
+catalog's copy from one read earlier so the next read shows what changed) and `countersign_core/catalog_store.py`: reads saved in
+the git-ignored `scans/catalog/` (`catalog.keep_runs` per adapter and catalog, one read at a time, a run ID always after the
+previous one), what changed since the last read of the same catalog (R-063: changed with the fields, added, removed; a
+version stamp moving alone is a note; owners compared by count, never by who), `catalog.max_age_hours` (an older read is not
+checked), the Status screen's Catalog section, and the pipeline and CI step `scan_catalog.py --read --if-configured`. C8b (the owner's local OpenMetadata
 2.1.2, localhost only) needs the network allow-list change the owner approved.
 
 ## Earlier: step 2, the review app

@@ -1,0 +1,164 @@
+"""Read the governance catalog, read only (Connectors C8a, commit 2; docs/plans/catalog.md).
+
+Which catalog comes only from governance/organization.yml (adapters.governance_catalog and the catalog: block); no
+option or environment variable changes it. Built: none (nothing read) and fixture (the made-up catalog in
+fixtures/catalog/contoso/, in OpenMetadata's or Collibra's answer shape, catalog.fixture_shape). No network: nothing
+here reaches a catalog, and nothing is sent to AI or written to the ledger. People in the catalog are kept only as
+hashed references, counted and never named; a text with a person inside it is withheld.
+
+Usage (from the project root):
+    python scripts/scan_catalog.py                 the same as --read
+    python scripts/scan_catalog.py --read          read the catalog and save the read in the git-ignored scans/catalog/;
+                                                   prints counts only, and what changed since the last read of the same
+                                                   catalog (R-063)
+        --dry-run                                  say what would be read and where it would be saved; read nothing
+        --fixture-previous                         the fixture only: read its copy from one read earlier
+                                                   (fixtures/catalog/contoso/previous/), so a --read after it shows what
+                                                   changed
+    python scripts/scan_catalog.py --list          saved reads, newest first
+    python scripts/scan_catalog.py --show RUN_ID   one saved read (a run ID or its last six characters)
+    python scripts/scan_catalog.py --if-configured for the pipeline: with adapter none, say so and exit 0
+
+In CI only the none and fixture adapters run. Exit code 1 when the settings are invalid, no catalog is configured
+(without --if-configured), or a read is incomplete (a part partial or missing: saved, and every check needing that part
+shows not checked).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from countersign_core import catalog, catalog_fixture, catalog_store, runtime  # noqa: E402
+from countersign_core.project import Project  # noqa: E402
+from countersign_core.settings import SettingsError, load_setting  # noqa: E402
+
+HEADER = "Governance catalog (adapters.governance_catalog: {adapter}; read only, no network, nothing sent to AI)"
+OFFLINE_ADAPTERS = ("none", "fixture")
+SAVED_SETTINGS = ("fixture_shape", "metric_id", "statuses", "certified_by", "certified_attribute", "coverage")
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def model_keys(project: Project) -> tuple[set[str] | None, str | None]:
+    """The model keys of the folders in model_source.folders (from their names: no model file is opened)."""
+    from countersign_core import pbip_model
+    try:
+        plan = pbip_model.models_from_settings(project)
+    except SettingsError as e:
+        return None, e.problems[0] if e.problems else str(e)
+    if plan.problem:
+        return None, plan.problem
+    return {pbip_model.model_key(folder.name) for _, folder in plan.folders}, None
+
+
+def main(argv: list[str] | None = None, project: Project | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--read", action="store_true", help="read the catalog and save the read (the default)")
+    parser.add_argument("--dry-run", action="store_true", help="say what would be read; read and save nothing")
+    parser.add_argument("--fixture-previous", action="store_true",
+                        help="fixture only: read its copy from one read earlier (fixtures/catalog/contoso/previous/)")
+    parser.add_argument("--list", action="store_true", help="list saved reads, newest first")
+    parser.add_argument("--show", metavar="RUN_ID", help="show one saved read")
+    parser.add_argument("--if-configured", action="store_true", help="for the pipeline: adapter none exits 0")
+    args = parser.parse_args(argv)
+    project = project or Project()
+
+    try:
+        adapter = load_setting(project, "adapters.governance_catalog")
+        block = load_setting(project, "catalog")
+        config = catalog.config_for(project)
+    except SettingsError as e:
+        print(f"Catalog read stopped before anything was read.\n{e}", file=sys.stderr)
+        return 1
+
+    try:
+        if args.show:
+            saved = catalog_store.load(project, catalog_store.resolve(project, args.show))
+            for line in catalog_store.summary_lines(saved, *model_keys(project)):
+                print(line)
+            return 0
+        if args.list:
+            found = catalog_store.runs(project)
+            if not found:
+                print("No saved catalog reads yet.")
+            for run_id in found:
+                saved = catalog_store.load(project, run_id)
+                missing = [p for p, i in (saved.get("parts") or {}).items() if i.get("state") != catalog_store.PRESENT]
+                print(f"{run_id}  {'complete' if saved.get('complete') is True else 'INCOMPLETE'}  "
+                      f"metrics {(saved.get('counts') or {}).get('metrics', 0)}  "
+                      f"not present: {', '.join(missing) if missing else 'none'}")
+            return 0
+    except catalog_store.scan_store.ScanStoreError as e:
+        print(e, file=sys.stderr)
+        return 1
+
+    print(HEADER.format(adapter=adapter))
+    if adapter == "none":
+        print(f"No catalog is configured (adapters.governance_catalog is none in {project.rel(project.settings)}): "
+              "every catalog check shows not checked.")
+        return 0 if args.if_configured else 1
+    if runtime.in_ci() and adapter not in OFFLINE_ADAPTERS:
+        print(f"Adapter {adapter}: a real catalog is never read in CI. Only none and fixture run here.", file=sys.stderr)
+        return 1
+    if args.fixture_previous and adapter != "fixture":
+        print("--fixture-previous reads the made-up catalog's earlier copy, so it works only with the fixture adapter.",
+              file=sys.stderr)
+        return 1
+
+    folder = project.root / catalog_fixture.FIXTURE_DIR
+    copy = None
+    if args.fixture_previous:
+        folder, copy = folder / "previous", "previous"
+        if not (folder / config.fixture_shape).is_dir():
+            print(f"The fixture's earlier copy is in OpenMetadata's shape only; catalog.fixture_shape is "
+                  f"{config.fixture_shape}.", file=sys.stderr)
+            return 1
+    try:
+        source = (catalog_fixture.FixtureCatalog(folder, config) if adapter == "fixture"
+                  else catalog_fixture.source_for(project, config))
+    except catalog.CatalogError as e:
+        print(f"Catalog read stopped before anything was read: {e}", file=sys.stderr)
+        return 1
+
+    if args.dry_run:
+        files = catalog_fixture.FILES.get(config.fixture_shape, {})
+        print(f"Dry run, catalog read, adapter {adapter} ({config.fixture_shape} shape): nothing will be read or saved.")
+        print(f"It would read {', '.join(files)} from {project.rel(source.folder)}/ (the fixture answers these itself; "
+              "no network).")
+        print(f"It would save to {project.rel(project.root / catalog_store.CATALOG_DIR)}/ (git-ignored) and keep the "
+              f"newest {block['keep_runs']} reads of each adapter and catalog. Nothing is sent to AI; nothing goes to "
+              "the ledger.")
+        return 0
+
+    try:
+        with catalog_store.lock(project):
+            started = _now()
+            read = source.read()
+            settings = {k: block[k] for k in SAVED_SETTINGS}
+            record = catalog_store.record_of(read, started, _now(), settings,
+                                             stand_in=bool(getattr(source, "stand_in", False)), fixture_copy=copy)
+            previous = catalog_store.latest_for(project, read.adapter, read.catalog_key)
+            record["changes"] = catalog_store.changes_since(record, previous)
+            path = catalog_store.save(project, record)
+            saved = catalog_store.load(project, record["run_id"])     # every count printed comes from the saved file
+            removed = catalog_store.prune(project, int(block["keep_runs"]))
+    except (catalog.CatalogError, catalog_store.scan_store.ScanStoreError) as e:
+        print(f"Catalog read stopped: {e}\nNothing was saved.", file=sys.stderr)
+        return 1
+    for line in catalog_store.summary_lines(saved, *model_keys(project)):
+        print(line)
+    print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI; nothing went to the ledger."
+          + (f" Removed {len(removed)} older read{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
+             if removed else ""))
+    return 0 if saved.get("complete") is True else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

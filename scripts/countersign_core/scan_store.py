@@ -14,11 +14,13 @@ doesn't ignore. A file is written whole (temporary file, then rename), so a cras
     prune(project, keep)           deletes all but the newest `keep` runs, never the newest complete run or the
                                    newest run of each adapter and tenant, and never a file whose name isn't a run ID
     run_lock(project)              one real scan at a time (scans/service/.lock); a lock older than 2 hours is
-                                   left over from a crash and is taken over (C2). A tenant capture takes it too (C4b)
+                                   left over from a crash and is taken over (C2). A tenant capture takes it too (C4b);
+                                   a catalog read takes its own, in scans/catalog/ (C8a)
 
 From Connectors C4b, tenant captures (countersign_core/tenant_capture.py) are kept in scans/tenant/ the same way:
 runs, load, latest_for and prune take `where=TENANT_DIR`; prune(per_group=True) keeps `keep` runs per adapter and
-tenant, so fixture pipeline runs can never push out a real tenant's captures.
+tenant, so fixture pipeline runs can never push out a real tenant's captures. From C8a, catalog reads
+(countersign_core/catalog_store.py) are kept in scans/catalog/ the same way, grouped by adapter and catalog_key.
 
 Counts shown anywhere come from a saved file's "counts", which service_scan.count() computed. Nothing here
 reaches the network or the AI side.
@@ -128,9 +130,10 @@ LOCK_STALE_SECONDS = 2 * 3600
 
 
 @contextlib.contextmanager
-def run_lock(project: Project):
-    """Only one real scan of this project at a time, so two runs never build on the same base or race prune()."""
-    folder = scans_dir(project)
+def run_lock(project: Project, where: Path = SCANS_DIR, what: str = "scan"):
+    """Only one real scan of this project at a time, so two runs never build on the same base or race prune(). A
+    catalog read (C8a) takes its own lock in scans/catalog/ (`where`), named a "catalog read" (`what`)."""
+    folder = scans_dir(project, where)
     created = not folder.exists()
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / LOCK_FILE
@@ -144,12 +147,12 @@ def run_lock(project: Project):
             except FileNotFoundError:
                 continue
             if age < LOCK_STALE_SECONDS:
-                raise ScanStoreError(f"another scan is running ({project.rel(path)} is {int(age // 60)} minutes old). "
+                raise ScanStoreError(f"another {what} is running ({project.rel(path)} is {int(age // 60)} minutes old). "
                                      "Wait for it to finish; if none is running, delete that file") from None
             path.unlink(missing_ok=True)                  # left over from a crash
     else:
         raise ScanStoreError(f"couldn't take {project.rel(path)}; try again")
-    os.write(handle, b"a Countersign Service scan is running\n")
+    os.write(handle, f"a Countersign {what} is running\n".encode("utf-8"))
     os.close(handle)
     try:
         yield
@@ -193,10 +196,11 @@ def latest_for(project: Project, adapter: str, where: Path = SCANS_DIR) -> dict 
 
 def group_of(run_id: str, saved: dict) -> tuple[str, str | None]:
     """Which tenant a saved scan belongs to, for pruning: its adapter, and its tenant_key once scans carry one
-    (Connectors C2). A scan without a tenant_key is its adapter's "unknown tenant" group."""
+    (Connectors C2). A scan without a tenant_key is its adapter's "unknown tenant" group. A catalog read (C8a) is grouped
+    by its catalog_key the same way."""
     match = RUN_ID.fullmatch(run_id)
     adapter = str(saved.get("adapter") or (match.group("adapter") if match else "?"))
-    key = saved.get("tenant_key")
+    key = saved.get("tenant_key", saved.get("catalog_key"))
     return adapter, key if isinstance(key, str) else None
 
 

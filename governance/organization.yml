@@ -324,6 +324,8 @@ catalog:                                   # the governance catalog (adapters.go
   sensitivity: public                      # the level of the catalog's names and definitions (the demo catalog is made
                                            # up); people (owners, reviewers) are always restricted
   fixture_shape: openmetadata              # the made-up catalog answers in OpenMetadata's shape, or collibra
+  keep_runs: 20                            # saved reads kept per adapter and catalog, in scans/catalog/ (git-ignored)
+  max_age_hours: 24                        # an older read is not checked by the catalog checks, never passed
   metric_id:                               # the ID people see for a metric
     from: attribute                        # id (the catalog's stable ID), name, or attribute
     attribute: extension.metricId          # OpenMetadata: a dotted path (extension.x is a custom property)

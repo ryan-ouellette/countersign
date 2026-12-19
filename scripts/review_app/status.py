@@ -132,6 +132,19 @@ def _tenant_capture(status) -> None:
             st.caption(line)
 
 
+def _catalog(status) -> None:
+    section = status.catalog
+    st.subheader("Catalog")
+    if section.problem:
+        st.error(f"Catalog can't be read: {section.problem}")
+        return
+    (st.write if (section.complete and not section.stale) or section.run_id is None else st.warning)(section.headline)
+    if section.stale:
+        st.warning(f"The catalog checks can't use it: {section.stale}")
+    for line in section.lines:
+        st.caption(line)
+
+
 def _service_rules(status) -> None:
     section = status.service_rules
     st.subheader("Service rules")
@@ -231,5 +244,6 @@ def render() -> None:
     _tenant_capture(status)
     _service_rules(status)
     _model_checks(status)
+    _catalog(status)
     _safety(status)
     st.caption(f"Read at {generated_at()}. This screen only displays information; nothing here changes a file.")

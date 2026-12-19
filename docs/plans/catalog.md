@@ -28,6 +28,18 @@ value; yes to `localhost` and `127.0.0.1` on port 8585 for C8b). Written against
 - The metric ending's pattern (`catalog.ends_like_ending`) is built now, so the 45 signed FEC descriptions are tested
   against it (addition 4).
 
+**C8a commit 2 is built.** Built differently from the text below:
+
+- The store reuses the Service scan's (`scan_store`, `where=scans/catalog`): pruning groups reads by adapter and
+  `catalog_key`, and the catalog has its own lock (`scans/catalog/.lock`). A read's run ID always sorts after every saved
+  read, even two reads in one second, so "the newest read" is never the wrong one.
+- `previous/` holds only the OpenMetadata shape (`previous/openmetadata/`). `scan_catalog.py --read --fixture-previous` reads
+  it, so the next `--read` shows the changes: MET-0101's description changed, Repeat customer rate added, MET-0109's
+  version moved alone (a note).
+- A part not fully read in either read is not compared (never reported as items removed).
+- `--read` prints the status words not in the map (the settings need them); every other line is counts only.
+- The pipeline and CI run `scan_catalog.py --read --if-configured`, the only catalog line in each.
+
 C8 connects Countersign to a governance catalog. Countersign reads what the catalog says about metrics (IDs, names,
 definitions, owners, statuses, required attributes, which models cover them) and, only after the owner signs, writes
 back signed definitions, new Candidate metrics and the measure-to-metric link. Collibra is the first real catalog and

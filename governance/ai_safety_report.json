@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-18T00:16:40",
+  "checked_at": "2026-12-18T20:36:34",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 152,
+  "passed": 155,
   "failed": 0,
   "not_checked": 0,
-  "total": 152,
+  "total": 155,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "52 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "53 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "172 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "174 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "395 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "401 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1037,10 +1037,10 @@
     },
     {
       "group": "catalog",
-      "check": "the catalog reader names no host and loads no network library, and no AI-side script loads it",
+      "check": "the catalog reader, its store and scan_catalog.py name no host and load no network library, and no AI-side script loads them",
       "status": "passed",
       "passed": true,
-      "detail": "the catalog modules name no host and load no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server never load them"
+      "detail": "4 catalog files name no host and load no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server never load them"
     },
     {
       "group": "catalog",
@@ -1051,10 +1051,31 @@
     },
     {
       "group": "catalog",
+      "check": "catalog reads are saved only where git ignores them, and the pipeline and CI read only the made-up catalog",
+      "status": "passed",
+      "passed": true,
+      "detail": "scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only scan_catalog.py --read --if-configured; in CI any adapter but none and fixture is refused"
+    },
+    {
+      "group": "catalog",
+      "check": "a saved catalog read, what scan_catalog.py prints and the Status screen's Catalog lines name no person and keep no withheld text",
+      "status": "passed",
+      "passed": true,
+      "detail": "12 person values in the made-up catalog: none in either shape's saved read, printed summary or Status screen lines, and the withheld address in none of them"
+    },
+    {
+      "group": "catalog",
+      "check": "one catalog read at a time, and a read missing a part is saved as incomplete, never complete",
+      "status": "passed",
+      "passed": true,
+      "detail": "a read while another runs is refused and saves nothing; a read with a part missing is saved as incomplete, exits 1, and its missing part is never compared with the read before"
+    },
+    {
+      "group": "catalog",
       "check": "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged",
       "status": "passed",
       "passed": true,
-      "detail": "the catalog modules load no ledger store, signing, snapshot or writer code; 2 reads left governance/signoffs.jsonl unchanged"
+      "detail": "the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; 4 reads left governance/signoffs.jsonl unchanged"
     },
     {
       "group": "reports",

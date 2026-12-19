@@ -18,6 +18,7 @@ safety check compare them). `catalog.fixture_shape` picks the shape; the demo re
 | `collibra/attributes.json` | `GET /rest/2.0/attributes`: Definition, Metric ID, Calculation Type and the other attributes |
 | `collibra/relations.json` | `GET /rest/2.0/relations`: which metrics each model covers (role `covers`) and which term defines a metric |
 | `collibra/responsibilities.json` | `GET /rest/2.0/responsibilities`: owners by role (three people and one group) |
+| `previous/openmetadata/` | the same catalog one read earlier, for "changed since the last read" (R-063): MET-0101's description was shorter, MET-0109 had an older version stamp and the same content, and Repeat customer rate wasn't there yet. `scan_catalog.py --read --fixture-previous` reads it |
 | `collibra_settings.json` | the catalog settings an organization on Collibra would set for these made-up field names, laid over the demo's block when the fixture answers in Collibra's shape |
 
 The OpenMetadata shapes follow OpenMetadata 2.1's documentation as Countersign reads it, and the Collibra shapes

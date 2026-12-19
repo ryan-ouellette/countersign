@@ -1369,6 +1369,8 @@ SHAPE: dict = {
         "sensitivity": Leaf(_any_level, "built; the level of what the catalog holds (names, definitions); people are "
                                         "always restricted"),
         "fixture_shape": Leaf(_one_of(CATALOG_SHAPES), "built; which recorded shape the fixture catalog answers in"),
+        "keep_runs": Leaf(_keep_runs, "built; saved catalog reads kept in scans/catalog/ per adapter and catalog"),
+        "max_age_hours": Leaf(_whole_number(1, 720), "built; the catalog checks show not checked on an older read"),
         "metric_id": {
             "from": Leaf(_one_of(METRIC_ID_FROM), "built; where a metric's ID comes from: id, name or attribute"),
             "attribute": Leaf(_optional_catalog_word, "built; the attribute holding the ID, when from is attribute"),

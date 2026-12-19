@@ -5215,7 +5215,10 @@ def _():
 
 # ---------------------------------------------------------------- the governance catalog (Connectors C8a)
 
-CATALOG_MODULES = ("countersign_core.catalog", "countersign_core.catalog_fixture")
+CATALOG_MODULES = ("countersign_core.catalog", "countersign_core.catalog_fixture", "countersign_core.catalog_store",
+                   "scan_catalog")
+CATALOG_FILES = ("countersign_core/catalog.py", "countersign_core/catalog_fixture.py", "countersign_core/catalog_store.py",
+                 "scan_catalog.py")
 _CATALOG_PROJECT = None
 
 
@@ -5248,27 +5251,8 @@ def _catalog_reads() -> list:
     return reads
 
 
-@check("catalog", "the catalog reader names no host and loads no network library, and no AI-side script loads it")
-def _():
-    hosts = []
-    for name in ("catalog.py", "catalog_fixture.py"):
-        text = (SCRIPTS / "countersign_core" / name).read_text(encoding="utf-8")
-        hosts += [f"{name}: {h}" for h in re.findall(r"https?://([^/\s\"']+)", text)]
-    assert not hosts, f"a catalog module names a host: {', '.join(hosts)}"
-    bad = _loaded_by(*CATALOG_MODULES) & {*AI_SCRIPTS, "streamlit", "requests", "httpx", "anthropic", "google.genai",
-                                          "http.client", "urllib.request", "socket", "powerbi_admin_api"}
-    assert not bad, f"the catalog reader loads {', '.join(sorted(bad))}"
-    reached = _loaded_by(*AI_SCRIPTS) & set(CATALOG_MODULES)
-    assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
-    return (f"the catalog modules name no host and load no gateway, network library or Power BI client; "
-            f"{', '.join(AI_SCRIPTS)} never load them")
-
-
-@check("catalog", "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it")
-def _():
-    reads = _catalog_reads()
-    people_files = [json.loads(p.read_text(encoding="utf-8"))
-                    for p in (PROJECT_ROOT / "fixtures" / "catalog" / "contoso").rglob("*.json")]
+def _catalog_person_values() -> set[str]:
+    """Every person value in the made-up catalog's files: names, display names, IDs, updatedBy and the like."""
     names: set[str] = set()
 
     def collect(node):
@@ -5287,8 +5271,51 @@ def _():
             for value in node:
                 collect(value)
 
-    for data in people_files:
-        collect(data)
+    for path in (PROJECT_ROOT / "fixtures" / "catalog" / "contoso").rglob("*.json"):
+        collect(json.loads(path.read_text(encoding="utf-8")))
+    return names
+
+
+def _catalog_project(name: str) -> "_Project":
+    """A throwaway project reading the made-up catalog in OpenMetadata's shape."""
+    from countersign_core import settings_edit
+    project = _scan_project(name)
+    settings_edit.set_value(project.settings, "adapters.governance_catalog", "fixture")
+    settings_edit.set_value(project.settings, "catalog.fixture_shape", "openmetadata")
+    return project
+
+
+def _scan_catalog(project: "_Project", *argv: str) -> tuple[int, str, str]:
+    import contextlib
+    import io
+    import scan_catalog
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = scan_catalog.main(list(argv), project=project)
+    return code, out.getvalue(), err.getvalue()
+
+
+@check("catalog", "the catalog reader, its store and scan_catalog.py name no host and load no network library, and no "
+                  "AI-side script loads them")
+def _():
+    hosts = []
+    for name in CATALOG_FILES:
+        text = (SCRIPTS / name).read_text(encoding="utf-8")
+        hosts += [f"{name}: {h}" for h in re.findall(r"https?://([^/\s\"']+)", text)]
+    assert not hosts, f"a catalog module names a host: {', '.join(hosts)}"
+    bad = _loaded_by(*CATALOG_MODULES) & {*AI_SCRIPTS, "streamlit", "requests", "httpx", "anthropic", "google.genai",
+                                          "http.client", "urllib.request", "socket", "powerbi_admin_api"}
+    assert not bad, f"the catalog reader loads {', '.join(sorted(bad))}"
+    reached = _loaded_by(*AI_SCRIPTS) & set(CATALOG_MODULES)
+    assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
+    return (f"{len(CATALOG_FILES)} catalog files name no host and load no gateway, network library or Power BI client; "
+            f"{', '.join(AI_SCRIPTS)} never load them")
+
+
+@check("catalog", "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it")
+def _():
+    reads = _catalog_reads()
+    names = _catalog_person_values()
     assert len(names) >= 8, f"test setup: only {len(names)} person values found in the fixture"
     planted = "contoso.example"                     # the address inside a metric's notes
     for read in reads:
@@ -5304,6 +5331,83 @@ def _():
             f"{len(reads[0].people())} people and teams kept as hashed refs; the address in a note withheld")
 
 
+@check("catalog", "catalog reads are saved only where git ignores them, and the pipeline and CI read only the made-up "
+                  "catalog")
+def _():
+    import os
+    from countersign_core import catalog_store, scan_store
+    import scan_catalog
+    assert scan_store.is_git_ignored(_Project(PROJECT_ROOT), PROJECT_ROOT / catalog_store.CATALOG_DIR / "x.json"), \
+        "scans/catalog/ is not git-ignored in this repository"
+    project = _catalog_project("catalog_ignored")
+    (project.root / ".gitignore").write_text("data/\n", encoding="utf-8")
+    code, _, err = _scan_catalog(project, "--read")
+    assert code == 1 and "is not git-ignored, so the read was not saved" in err, "a read was saved where git doesn't ignore it"
+    assert not (project.root / catalog_store.CATALOG_DIR).exists() or not any(
+        (project.root / catalog_store.CATALOG_DIR).glob("*.json")), "a read file was left behind"
+    for name in ("run_pipeline.ps1", ".github/workflows/checks.yml"):
+        lines = [line for line in (PROJECT_ROOT / name).read_text(encoding="utf-8").splitlines() if "scan_catalog.py" in line]
+        assert len(lines) == 1, f"{name} runs scan_catalog.py {len(lines)} times, not once"
+        flags = set(re.findall(r"--[a-z-]+", lines[0].split("scan_catalog.py", 1)[1]))
+        assert flags == {"--read", "--if-configured"}, f"{name} runs scan_catalog.py with {', '.join(sorted(flags))}"
+    assert tuple(scan_catalog.OFFLINE_ADAPTERS) == ("none", "fixture"), "CI may read a catalog other than none or fixture"
+    project = _catalog_project("catalog_ci")
+    real = scan_catalog.load_setting
+    fake = lambda p, key: "openmetadata" if key == "adapters.governance_catalog" else real(p, key)  # noqa: E731
+    from unittest import mock
+    with mock.patch.dict(os.environ, {"CI": "true"}), mock.patch.object(scan_catalog, "load_setting", fake):
+        code, _, err = _scan_catalog(project, "--read")
+    assert code == 1 and "never read in CI" in err, "a real catalog adapter would be read in CI"
+    return ("scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only "
+            "scan_catalog.py --read --if-configured; in CI any adapter but none and fixture is refused")
+
+
+@check("catalog", "a saved catalog read, what scan_catalog.py prints and the Status screen's Catalog lines name no person "
+                  "and keep no withheld text")
+def _():
+    from countersign_core import catalog_fixture, catalog_store, settings_edit
+    from countersign_core.status import _catalog
+    names = _catalog_person_values()
+    shown_anywhere = []
+    for shape in ("openmetadata", "collibra"):
+        project = _catalog_project(f"catalog_people_{shape}")
+        if shape == "collibra":
+            for key, value in catalog_fixture.collibra_settings(PROJECT_ROOT).items():
+                settings_edit.set_value(project.settings, f"catalog.{key}", value)
+            settings_edit.set_value(project.settings, "catalog.fixture_shape", "collibra")
+        code, printed, _ = _scan_catalog(project, "--read")
+        assert code == 0, f"the {shape} read failed"
+        _, shown, _ = _scan_catalog(project, "--show", catalog_store.runs(project)[0])
+        saved = (project.root / catalog_store.CATALOG_DIR / f"{catalog_store.runs(project)[0]}.json").read_text(encoding="utf-8")
+        status = "\n".join([_catalog(project).headline, *_catalog(project).lines])
+        for where, text in (("printed", printed + shown), ("saved", saved), ("Status screen", status)):
+            hits = [n for n in names if n in text and len(n) > 4]
+            if hits or "contoso.example" in text:
+                shown_anywhere.append(f"{shape} {where}: {len(hits)} person value(s)")
+    assert not shown_anywhere, "; ".join(shown_anywhere)
+    return (f"{len(names)} person values in the made-up catalog: none in either shape's saved read, printed summary or "
+            "Status screen lines, and the withheld address in none of them")
+
+
+@check("catalog", "one catalog read at a time, and a read missing a part is saved as incomplete, never complete")
+def _():
+    from countersign_core import catalog_fixture, catalog_store
+    project = _catalog_project("catalog_lock")
+    with catalog_store.lock(project):
+        code, _, err = _scan_catalog(project, "--read")
+    assert code == 1 and "another catalog read is running" in err, "a second read ran while one was running"
+    assert not catalog_store.runs(project), "a read was saved while another was running"
+    _scan_catalog(project, "--read")
+    (project.root / catalog_fixture.FIXTURE_DIR / "openmetadata" / "glossaryTerms.json").unlink()
+    code, out, _ = _scan_catalog(project, "--read")
+    saved = catalog_store.latest_for(project, "fixture")
+    assert code == 1, "an incomplete read exited 0"
+    assert saved["complete"] is False and saved["parts"]["terms"]["state"] == "missing", "a missing part read as complete"
+    assert "not_compared" in saved["changes"]["terms"], "a missing part was compared as if read (terms removed)"
+    return ("a read while another runs is refused and saves nothing; a read with a part missing is saved as incomplete, "
+            "exits 1, and its missing part is never compared with the read before")
+
+
 @check("catalog", "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged")
 def _():
     # countersign_core.ledger (hashing and the role names settings.py reads) is loaded by everything that reads
@@ -5315,8 +5419,13 @@ def _():
     ledger_file = PROJECT_ROOT / "governance" / "signoffs.jsonl"
     before = ledger_file.read_bytes()
     reads = _catalog_reads()
+    project = _catalog_project("catalog_ledger")
+    _scan_catalog(project, "--read", "--fixture-previous")
+    _scan_catalog(project, "--read")
     assert ledger_file.read_bytes() == before, "reading the catalog changed the ledger"
-    return (f"the catalog modules load no ledger store, signing, snapshot or writer code; {len(reads)} reads left "
+    assert not (project.root / "governance" / "signoffs.jsonl").exists(), "a catalog read wrote a ledger"
+    return (f"the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; "
+            f"{len(reads) + 2} reads left "
             f"governance/signoffs.jsonl unchanged")
 
 
