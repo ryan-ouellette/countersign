@@ -1382,8 +1382,8 @@ SHAPE: dict = {
         "certified_attribute": Leaf(_optional_catalog_word, "built; the attribute holding certification"),
         "attribute_map": Leaf(_attribute_map, "built; the catalog's fields for each metric attribute (R-049)"),
         "metric_table": {
-            "name": Leaf(_optional_text, RECORDED + " until the catalog checks (C8a commit 3)"),
-            "id_column": Leaf(_optional_text, RECORDED + " until the catalog checks (C8a commit 3)"),
+            "name": Leaf(_optional_text, "built; R-061: the metric table's name (null: any table)"),
+            "id_column": Leaf(_optional_text, "built; R-061: the column of metric IDs (null: R-061 not checked)"),
         },
         "coverage": {
             "from": Leaf(_coverage_from, "built; where the catalog says which metrics a model covers"),
@@ -1394,6 +1394,14 @@ SHAPE: dict = {
             "metric": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a metric"),
             "term": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a business term"),
             "model": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a Power BI model"),
+        },
+        "checks": {
+            "metric_table": Leaf(_flag, "built; R-061"),
+            "consistency": Leaf(_flag, "built; R-060 checks 1, 2 and 4"),
+            "definition_fit": Leaf(_toggle_off("R-060 check 3 (definition fit)"), "not built (C8c): must stay false"),
+            "required_attributes": Leaf(_flag, "built; R-059"),
+            "weak_descriptions": Leaf(_flag, "built; R-053"),
+            "changed_since_last_read": Leaf(_flag, "built; R-063"),
         },
     },
     "conventions": {

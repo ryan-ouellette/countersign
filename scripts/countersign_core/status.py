@@ -26,7 +26,9 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 failed and not checked findings. Worked out from the model files each time the screen is read (nothing
                 saved from here); findings name tables, columns and measures, never a description, expression or path
     catalog     the governance catalog (C8a): adapter, the newest saved read of it (when, complete or not, too old
-                or not), counts, people counted (never named), and what changed since the read before it
+                or not), counts, people counted (never named), and what changed since the read before it; then the
+                catalog checks (catalog_rules), worked out on read: one line per check and group, failed and not
+                checked findings, the reserved check and the roll-up. Never a person, a description or an expression
     safety      the latest AI safety report and the AI exposure report, as written by the pipeline, and the
                 AI providers allowed in organization.yml (adapters.ai_providers). That list covers the models
                 Countersign calls itself, never agents that connect over MCP, and the screen says so
@@ -229,6 +231,12 @@ class CatalogSection:
     stand_in: bool = False
     stale: str | None = None              # catalog_store.freshness: why the checks can't use the newest read
     lines: list[str] = field(default_factory=list)   # counts, people, changes: catalog_store.summary_lines
+    check_problem: str | None = None      # why the catalog checks couldn't run at all
+    check_lines: list[str] = field(default_factory=list)     # one per check and group, then the links and the notes
+    check_rollup: str = ""
+    check_overall: str = rules.NOT_CHECKED
+    check_failed: list[str] = field(default_factory=list)
+    check_not_checked: list[str] = field(default_factory=list)
 
     @property
     def headline(self) -> str:
@@ -539,7 +547,28 @@ def _catalog(project: Project, now: dt.datetime | None = None) -> CatalogSection
     section.stale = catalog_store.freshness(saved, max_age, now)
     section.lines = [line.strip() for line in catalog_store.summary_lines(saved)[2:]
                      if not line.strip().startswith("Models:")]
+    _catalog_checks(project, section, now)
     return section
+
+
+def _catalog_checks(project: Project, section: CatalogSection, now: dt.datetime | None) -> None:
+    from . import catalog_rules
+    try:
+        report = catalog_rules.run(project, now)
+    except SettingsError as e:
+        section.check_problem = e.problems[0] if e.problems else str(e)
+        return
+    section.check_overall, section.check_rollup = report.overall, report.rollup_line()
+    if report.problem:
+        section.check_problem = report.problem
+        return
+    for group in report.groups():
+        for rule_id in catalog_rules.RULE_ORDER:
+            if any(f.group == group and f.rule_id == rule_id for f in report.findings):
+                section.check_lines.append(f"{group}: {report.rule_line(rule_id, group)}")
+    section.check_lines += report.not_built + report.link_lines + [line.strip() for line in report.change_lines]
+    section.check_failed = [f"{f.group}: {f.line()}" for f in report.findings if f.status == rules.FAILED]
+    section.check_not_checked = [f"{f.group}: {f.line()}" for f in report.findings if f.status == rules.NOT_CHECKED]
 
 
 def build_status(project: Project | None = None, identity: Identity | None = None) -> Status:

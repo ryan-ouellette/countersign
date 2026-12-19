@@ -5216,9 +5216,10 @@ def _():
 # ---------------------------------------------------------------- the governance catalog (Connectors C8a)
 
 CATALOG_MODULES = ("countersign_core.catalog", "countersign_core.catalog_fixture", "countersign_core.catalog_store",
-                   "scan_catalog")
+                   "countersign_core.catalog_rules", "scan_catalog")
 CATALOG_FILES = ("countersign_core/catalog.py", "countersign_core/catalog_fixture.py", "countersign_core/catalog_store.py",
-                 "scan_catalog.py")
+                 "countersign_core/catalog_rules.py", "scan_catalog.py")
+CATALOG_RUNS = ({"--read", "--if-configured"}, {"--checks", "--if-configured", "--expect-fixture"})
 _CATALOG_PROJECT = None
 
 
@@ -5347,9 +5348,9 @@ def _():
         (project.root / catalog_store.CATALOG_DIR).glob("*.json")), "a read file was left behind"
     for name in ("run_pipeline.ps1", ".github/workflows/checks.yml"):
         lines = [line for line in (PROJECT_ROOT / name).read_text(encoding="utf-8").splitlines() if "scan_catalog.py" in line]
-        assert len(lines) == 1, f"{name} runs scan_catalog.py {len(lines)} times, not once"
-        flags = set(re.findall(r"--[a-z-]+", lines[0].split("scan_catalog.py", 1)[1]))
-        assert flags == {"--read", "--if-configured"}, f"{name} runs scan_catalog.py with {', '.join(sorted(flags))}"
+        runs = [set(re.findall(r"--[a-z-]+", line.split("scan_catalog.py", 1)[1])) for line in lines]
+        assert sorted(map(sorted, runs)) == sorted(map(sorted, CATALOG_RUNS)), \
+            f"{name} runs scan_catalog.py as {runs}, not only the read and the checks on the fixture"
     assert tuple(scan_catalog.OFFLINE_ADAPTERS) == ("none", "fixture"), "CI may read a catalog other than none or fixture"
     project = _catalog_project("catalog_ci")
     real = scan_catalog.load_setting
@@ -5359,7 +5360,8 @@ def _():
         code, _, err = _scan_catalog(project, "--read")
     assert code == 1 and "never read in CI" in err, "a real catalog adapter would be read in CI"
     return ("scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only "
-            "scan_catalog.py --read --if-configured; in CI any adapter but none and fixture is refused")
+            "scan_catalog.py --read --if-configured and --checks --if-configured --expect-fixture; in CI any adapter but "
+            "none and fixture is refused")
 
 
 @check("catalog", "a saved catalog read, what scan_catalog.py prints and the Status screen's Catalog lines name no person "
@@ -5406,6 +5408,88 @@ def _():
     assert "not_compared" in saved["changes"]["terms"], "a missing part was compared as if read (terms removed)"
     return ("a read while another runs is refused and saves nothing; a read with a part missing is saved as incomplete, "
             "exits 1, and its missing part is never compared with the read before")
+
+
+@check("catalog", "the reserved definition-fit check (R-060 check 3) stays reserved: its switch must stay false, and its "
+                  "line is always not built and out of the roll-up")
+def _():
+    from countersign_core import catalog_rules, settings_edit
+    from countersign_core.settings import SettingsError, load_settings
+    project = _catalog_project("catalog_reserved")
+    _scan_catalog(project, "--read")
+    settings_edit.set_value(project.settings, "catalog.checks.definition_fit", True)
+    try:
+        load_settings(project)
+        raise AssertionError("catalog.checks.definition_fit: true was accepted")
+    except SettingsError as e:
+        assert any("definition_fit" in p and "must stay false" in p for p in e.problems), e.problems
+    settings_edit.set_value(project.settings, "catalog.checks.definition_fit", False)
+    report = catalog_rules.run(project)
+    assert not [f for f in report.findings if f.rule_id == catalog_rules.FIT], "the reserved check has a result"
+    assert report.not_built == [f"{catalog_rules.FIT} (R-060 3): reserved, not built (C8c); not in the roll-up"]
+    assert "1 reserved check not built: not counted" in report.rollup_line()
+    _, printed, _ = _scan_catalog(project, "--checks")
+    assert "definition_fit (R-060 3): reserved, not built" in printed, "--checks doesn't show the reserved line"
+    return "definition_fit: true is refused; the line always says not built, has no result and is left out of the roll-up"
+
+
+@check("catalog", "a Countersign_MetricLink annotation moves no signature: every Power BI item's signed definition, "
+                  "fingerprint and the model's content fingerprint are the same with and without links")
+def _():
+    import shutil
+    from countersign_core import pbi_items, pbip_model as pm
+    from countersign_core.service_scan import identity_patterns
+    source = PROJECT_ROOT / "powerbi" / "FEC.SemanticModel"
+    folder = TMP / "catalog_links" / "FEC.SemanticModel"
+    shutil.copytree(source, folder, ignore=shutil.ignore_patterns(".pbi"))      # never a .pbi folder
+    before = pm.read_model(str(folder), folder, 1 << 20, identity_patterns())
+    assert not before.problem and before.measures, f"test setup: the FEC model copy can't be read ({before.problem})"
+
+    def definitions(model):
+        out = {}
+        for table in model.tables:
+            for item in [table, *table.columns, *table.measures]:
+                out[item.key] = (json.dumps(pbi_items.item_definition(model, table, item), sort_keys=True), item.fingerprint)
+        return out
+
+    added = 0
+    for path in (folder / "definition" / "tables").glob("*.tmdl"):
+        text = path.read_text(encoding="utf-8")
+        for m in before.measures:
+            line = f"\t\tlineageTag: {m.lineage_tag}\n"
+            if m.lineage_tag and line in text:
+                text = text.replace(line, line + '\n\t\tannotation Countersign_MetricLink = {"v":1,"catalog":"2d5b5577",'
+                                    f'"metric":"m-{added}","id":"MET-{added:04d}","signed":"sha256:0123abcd"}}\n', 1)
+                added += 1
+        path.write_bytes(text.encode("utf-8"))
+    after = pm.read_model(str(folder), folder, 1 << 20, identity_patterns())
+    assert added == len(before.measures) and all(m.metric_link for m in after.measures), "test setup: links not all read"
+    assert definitions(before) == definitions(after), "a link annotation changed an item's signed definition or fingerprint"
+    assert before.content_fingerprint == after.content_fingerprint, "a link annotation moved the model's content fingerprint"
+    return (f"{added} links added to a copy of the FEC model: {len(definitions(before))} items' signed definitions and "
+            "fingerprints, and the model's content fingerprint, unchanged")
+
+
+@check("catalog", "catalog check findings name no person, description or expression, and the Status screen's catalog "
+                  "check lines neither")
+def _():
+    from countersign_core import catalog_rules, catalog_store
+    from countersign_core.status import _catalog
+    project = _catalog_project("catalog_findings")
+    _scan_catalog(project, "--read", "--fixture-previous")
+    _scan_catalog(project, "--read")
+    report = catalog_rules.run(project)
+    section = _catalog(project)
+    text = "\n".join(report.lines() + section.check_lines + section.check_failed + section.check_not_checked)
+    names = [n for n in _catalog_person_values() if len(n) > 4 and n in text]
+    assert not names and "contoso.example" not in text, f"a catalog finding names {len(names)} person value(s)"
+    saved = catalog_store.latest_for(project, "fixture")
+    descriptions = [m["description"] for m in saved["read"]["metrics"] if m.get("description") and len(m["description"]) > 20]
+    assert descriptions and not [d for d in descriptions if d in text], "a catalog finding shows a metric's description"
+    assert not re.search(r"\b(SUM|DIVIDE|DISTINCTCOUNT|COUNTROWS)\s*\(", text), "a catalog finding shows a DAX expression"
+    assert report.findings and report.counts()["failed"], "test setup: no findings to look at"
+    return (f"{len(report.findings)} findings and the Status screen's catalog check lines: no person, no metric "
+            "description and no DAX expression in any")
 
 
 @check("catalog", "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged")

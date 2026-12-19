@@ -40,6 +40,24 @@ value; yes to `localhost` and `127.0.0.1` on port 8585 for C8b). Written against
 - `--read` prints the status words not in the map (the settings need them); every other line is counts only.
 - The pipeline and CI run `scan_catalog.py --read --if-configured`, the only catalog line in each.
 
+**C8a commit 3 is built, so C8a is done.** Built differently from the text below:
+
+- The checks are worked out each time (`--checks` and the Status screen), never saved; `--expect-fixture` compares every
+  row except the R-063 notes, which depend on the reads saved before. The expected file includes the FEC model's rows.
+- No `catalog.model_shell` line: a catalog record with no model on disk (Contoso Finance) shows R-061 and R-060 check 1
+  not checked with the reason. The fixture's Contoso Finance lists no metrics.
+- R-059 applies from in progress on: a candidate (still being defined) has nothing to check, like a retired metric.
+- `catalog.checks` has no `status` switch: R-052 always runs. A link's `signed` may be null (a hand-written link).
+- The results: 19 passed, 6 failed, 7 not checked, 3 nothing to check (section 11's numbers were made up). Failed:
+  MET-0103 unlinked, `Order Count`'s link, MET-0101 from two measures, the FEC model's metric table, MET-0106's
+  denominator, MET-0103's description. The made-up model's own checks move to 29 / 15 / 3 / 14 and its fingerprint to
+  `cb80b6d644d0f45d`.
+
+**To build in C8b (the owner, 2026-12-18):** bring back the catalog-only "model shell" finding for R-061: a catalog
+model record that lists metrics but has no metric table fails, even when the model isn't on disk (it needs the record to
+say whether it has a metric table; confirm what OpenMetadata 2.1.2 records). Give the fixture's Contoso Finance record
+metrics and no metric table, so it shows.
+
 C8 connects Countersign to a governance catalog. Countersign reads what the catalog says about metrics (IDs, names,
 definitions, owners, statuses, required attributes, which models cover them) and, only after the owner signs, writes
 back signed definitions, new Candidate metrics and the measure-to-metric link. Collibra is the first real catalog and

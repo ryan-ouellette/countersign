@@ -143,6 +143,18 @@ def _catalog(status) -> None:
         st.warning(f"The catalog checks can't use it: {section.stale}")
     for line in section.lines:
         st.caption(line)
+    st.subheader("Catalog checks")
+    if section.check_problem:
+        st.warning(f"Not checked: {section.check_problem}")
+        return
+    (st.error if section.check_overall == "failed" else st.warning if section.check_overall == "not checked"
+     else st.success)(section.check_rollup)
+    for line in section.check_lines:
+        st.caption(line)
+    if section.check_failed or section.check_not_checked:
+        with st.expander(f"Failed ({len(section.check_failed)}) and not checked ({len(section.check_not_checked)})"):
+            for line in section.check_failed + section.check_not_checked:
+                st.text(line)
 
 
 def _service_rules(status) -> None:

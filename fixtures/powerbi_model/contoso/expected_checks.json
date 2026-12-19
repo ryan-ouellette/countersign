@@ -2,10 +2,10 @@
   "about": "What scan_model.py --checks finds on the made-up model (Contoso Sales.SemanticModel) with the demo's organization.yml. The pipeline runs it with --expect-fixture: any difference (a rule, subject, result, reason or note) fails. Update this file in the same commit as a deliberate change to the checks, the rubric or the fixture.",
   "model": "contoso-sales",
   "counts": {
-    "passed": 28,
+    "passed": 29,
     "failed": 15,
     "not checked": 3,
-    "nothing to check": 11
+    "nothing to check": 14
   },
   "rows": [
     {
@@ -14,7 +14,7 @@
       "status": "passed",
       "reasons": [],
       "notes": [
-        "20 files"
+        "21 files"
       ]
     },
     {
@@ -41,6 +41,15 @@
       "status": "passed",
       "reasons": [],
       "notes": []
+    },
+    {
+      "rule": "model.table.description",
+      "subject": "Metrics",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
     },
     {
       "rule": "model.table.description",
@@ -156,6 +165,15 @@
       "status": "passed",
       "reasons": [],
       "notes": []
+    },
+    {
+      "rule": "model.column.description",
+      "subject": "Metrics[METRIC_ID]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "hidden"
+      ]
     },
     {
       "rule": "model.column.description",
@@ -353,6 +371,15 @@
     },
     {
       "rule": "model.id_columns.summarize",
+      "subject": "Metrics[METRIC_ID]",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "an ID column of type string: it can't be summed"
+      ]
+    },
+    {
+      "rule": "model.id_columns.summarize",
       "subject": "Partner Feed[FeedID]",
       "status": "nothing to check",
       "reasons": [],
@@ -441,6 +468,15 @@
         "couldn't check its source: a stored procedure (EXEC) can't be traced"
       ],
       "notes": []
+    },
+    {
+      "rule": "model.table.source",
+      "subject": "Metrics",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "no source (calculated table)"
+      ]
     },
     {
       "rule": "model.table.source",

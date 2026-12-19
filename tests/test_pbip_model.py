@@ -16,7 +16,7 @@ MAX = 2048 * 1024
 PATTERNS = identity_patterns()
 # The fixture's content fingerprint: what the reader keeps from the made-up model. A deliberate change to the fixture
 # (or to what the reader keeps) updates this pin in the same commit.
-FIXTURE_FINGERPRINT = "c23e557a321986a9"
+FIXTURE_FINGERPRINT = "cb80b6d644d0f45d"   # C8a commit 3 added the Metrics table
 PLANTED = ("jordan", "C:\\Users", "personal/")
 
 
@@ -40,15 +40,15 @@ class TheFixture(unittest.TestCase):
     def test_counts(self):
         c = pm.counts(self.model)
         self.assertEqual((c["files_read"], c["tables"], c["columns"], c["columns_visible"], c["columns_hidden"]),
-                         (20, 9, 23, 18, 5))
-        self.assertEqual(c["tables_by_kind"], {"Power Query": 6, "calculated": 1, "entered data": 1,
+                         (21, 10, 24, 18, 6))
+        self.assertEqual(c["tables_by_kind"], {"Power Query": 6, "calculated": 2, "entered data": 1,
                                                "calculation group": 1, "no partition": 0})
         self.assertEqual((c["columns_described"], c["measures"], c["measures_described"], c["measures_in_folders"]),
-                         (12, 5, 3, 4))
+                         (13, 5, 3, 4))
         self.assertEqual((c["relationships"], c["synonyms"], c["synonym_tables"], c["synonym_items"], c["cultures"]),
                          (4, 9, 3, 4, 1))
         self.assertEqual((c["roles"], c["role_permissions"], c["expressions"], c["parameters"]), (1, 1, 2, 2))
-        self.assertEqual(c["sources"], {ms.DATABASE: 1, ms.NATIVE_SQL: 2, ms.FILE: 1, ms.WEB: 0, ms.CALCULATED: 2,
+        self.assertEqual(c["sources"], {ms.DATABASE: 1, ms.NATIVE_SQL: 2, ms.FILE: 1, ms.WEB: 0, ms.CALCULATED: 3,
                                         ms.ENTERED: 1, ms.UNKNOWN: 2})
         self.assertEqual(c["restricted"], 4)
 
@@ -96,7 +96,7 @@ class TheFixture(unittest.TestCase):
         self.assertIsNone(undescribed.place.description_lines)
         self.assertTrue(all(x.fingerprint.startswith("sha256:")
                             for x in [*self.model.tables, *self.model.columns, *self.model.measures]))
-        self.assertEqual(len({x.key for x in [*self.model.tables, *self.model.columns, *self.model.measures]}), 37)
+        self.assertEqual(len({x.key for x in [*self.model.tables, *self.model.columns, *self.model.measures]}), 39)
 
     def test_synonyms_skip_the_name_and_generated_or_suggested_terms(self):
         amount = next(c for c in self.model.columns if (c.table, c.name) == ("Sales", "Amount"))

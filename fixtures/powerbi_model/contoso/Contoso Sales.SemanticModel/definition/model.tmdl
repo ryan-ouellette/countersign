@@ -19,6 +19,7 @@ ref table 'Legacy Orders'
 ref table 'Partner Feed'
 ref table Returns
 ref table 'Time Intelligence'
+ref table Metrics
 
 ref role 'Region Managers'
 

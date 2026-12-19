@@ -19,24 +19,26 @@ safety check compare them). `catalog.fixture_shape` picks the shape; the demo re
 | `collibra/relations.json` | `GET /rest/2.0/relations`: which metrics each model covers (role `covers`) and which term defines a metric |
 | `collibra/responsibilities.json` | `GET /rest/2.0/responsibilities`: owners by role (three people and one group) |
 | `previous/openmetadata/` | the same catalog one read earlier, for "changed since the last read" (R-063): MET-0101's description was shorter, MET-0109 had an older version stamp and the same content, and Repeat customer rate wasn't there yet. `scan_catalog.py --read --fixture-previous` reads it |
+| `expected_checks.json` | every result of `scan_catalog.py --checks` with the demo's settings (the made-up catalog, the made-up model and the FEC model): 19 passed, 6 failed, 7 not checked, 3 nothing to check. The pipeline and CI compare it (`--expect-fixture`); the R-063 notes aren't compared |
 | `collibra_settings.json` | the catalog settings an organization on Collibra would set for these made-up field names, laid over the demo's block when the fixture answers in Collibra's shape |
 
 The OpenMetadata shapes follow OpenMetadata 2.1's documentation as Countersign reads it, and the Collibra shapes
 Collibra's REST 2.0 documentation; neither is a recording. C8b compares the OpenMetadata ones with the owner's local
 OpenMetadata 2.1.2 and corrects them, as C2 did for the Service fixture.
 
-What it carries, each a case a check must catch (the checks come in C8a commit 3):
+What it carries, each a case a check catches (`scan_catalog.py --checks`, `docs/catalog_checks.md`):
 
 | Metric | Case |
 |---|---|
-| MET-0101 Net revenue | accepted and certified; covered by Contoso Sales; linked to the term Net Revenue; its notes hold an address, so they are withheld (R-037) |
-| MET-0109 Distinct orders | accepted; covered by no model (a linked measure whose metric isn't in the model's coverage, R-060 check 2) |
-| MET-0103 Average order value | in progress; covered by Contoso Sales; a weak description, "Average order." (R-053); owned by a team |
+| MET-0101 Net revenue | accepted and certified; covered by Contoso Sales; linked to the term Net Revenue; its notes hold an address, so they are withheld (R-037); linked from two measures, `Net Revenue` and `Margin %` (R-060 check 4); its description changed since `previous/` (R-063) |
+| MET-0109 Distinct orders | accepted; covered by no model, yet `Order Count` links it (R-060 check 2) |
+| MET-0103 Average order value | in progress; covered by Contoso Sales but linked from no measure (R-060 check 1); a weak description, "Average order." (R-053); owned by a team |
 | MET-0104 Gross margin | a status not in the map (Rejected in OpenMetadata, Under Legal Review in Collibra): not checked |
-| (no ID) Repeat customer rate | a Candidate with no metric ID yet |
+| (no ID) Repeat customer rate | a Candidate with no metric ID yet: its attributes have nothing to check yet; added since `previous/` |
 | MET-0106 Return rate | a ratio missing its denominator (R-059) |
 | MET-0107 Orders shipped late | retired |
 
-Contoso Sales (`contoso-sales`) is the made-up Power BI model in `fixtures/powerbi_model/contoso/`; Contoso Finance
-(`contoso-finance`) has a catalog record but no model on disk and no metrics linked (R-061). Owners and reviewers are
+Contoso Sales (`contoso-sales`) is the made-up Power BI model in `fixtures/powerbi_model/contoso/`, with its `Metrics`
+table (R-061 passes) and three link annotations; Contoso Finance (`contoso-finance`) has a catalog record but no model
+on disk, so its checks are not checked. Owners and reviewers are
 three made-up people and one team: a read keeps them only as hashed references, counted and never named.

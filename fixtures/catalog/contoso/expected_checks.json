@@ -1,0 +1,343 @@
+{
+  "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
+  "counts": {
+    "passed": 19,
+    "failed": 6,
+    "not checked": 7,
+    "nothing to check": 3
+  },
+  "rows": [
+    {
+      "rule": "catalog.metric_table",
+      "group": "model contoso-sales",
+      "subject": "contoso-sales",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "table Metrics, column METRIC_ID"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model contoso-sales",
+      "subject": "Sales[Net Revenue]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0101 Net revenue"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model contoso-sales",
+      "subject": "Sales[Order Count]",
+      "status": "failed",
+      "reasons": [
+        "links MET-0109 Distinct orders, which the catalog doesn't list for contoso-sales"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model contoso-sales",
+      "subject": "Sales[Margin %]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0101 Net revenue"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model contoso-sales",
+      "subject": "MET-0101 Net revenue",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model contoso-sales",
+      "subject": "MET-0103 Average order value",
+      "status": "failed",
+      "reasons": [
+        "the catalog says contoso-sales covers it, but no measure links to it"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model contoso-sales",
+      "subject": "MET-0101 Net revenue",
+      "status": "failed",
+      "reasons": [
+        "linked from 2 measures: Sales[Net Revenue], Sales[Margin %]"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model contoso-sales",
+      "subject": "MET-0109 Distinct orders",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "linked from Sales[Order Count]"
+      ]
+    },
+    {
+      "rule": "catalog.metric_table",
+      "group": "model fec",
+      "subject": "fec",
+      "status": "failed",
+      "reasons": [
+        "3 business-metric measures, no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec",
+      "subject": "fec",
+      "status": "not checked",
+      "reasons": [
+        "the catalog has no record for model fec"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model fec",
+      "subject": "fec",
+      "status": "not checked",
+      "reasons": [
+        "the catalog has no record for model fec"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model fec",
+      "subject": "fec",
+      "status": "not checked",
+      "reasons": [
+        "the catalog has no record for model fec"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric_table",
+      "group": "model contoso-finance",
+      "subject": "contoso-finance",
+      "status": "not checked",
+      "reasons": [
+        "Contoso Finance has a catalog record but isn't in model_source.folders"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model contoso-finance",
+      "subject": "contoso-finance",
+      "status": "not checked",
+      "reasons": [
+        "Contoso Finance has a catalog record but isn't in model_source.folders"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0101 Net revenue",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "Approved: accepted"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0101 Net revenue",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0101 Net revenue",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0109 Distinct orders",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "Approved: accepted"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0109 Distinct orders",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0109 Distinct orders",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0103 Average order value",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "In Review: in_progress"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0103 Average order value",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0103 Average order value",
+      "status": "failed",
+      "reasons": [
+        "description is shorter than 60 characters"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0104 Gross margin",
+      "status": "not checked",
+      "reasons": [
+        "status \"Rejected\" isn't in catalog.statuses: add it to the map"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0104 Gross margin",
+      "status": "not checked",
+      "reasons": [
+        "status \"Rejected\" isn't in catalog.statuses: add it to the map"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0104 Gross margin",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "no ID yet Repeat customer rate",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "Draft: candidate"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "no ID yet Repeat customer rate",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "a candidate: its attributes are filled in as it is defined"
+      ]
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "no ID yet Repeat customer rate",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0106 Return rate",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "In Review: in_progress"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0106 Return rate",
+      "status": "failed",
+      "reasons": [
+        "empty: denominator (a ratio)"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0106 Return rate",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0107 Orders shipped late",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "Deprecated: retired"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0107 Orders shipped late",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "retired"
+      ]
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0107 Orders shipped late",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "retired"
+      ]
+    }
+  ]
+}

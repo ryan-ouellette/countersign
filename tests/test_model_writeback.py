@@ -536,7 +536,7 @@ class CommandLine(WriteProject):
         before = self.files()
         code, out = self.run_apply("--model", "Contoso-Sales")
         self.assertEqual(code, 0, out)
-        for words in ("(dry run: nothing is written)", f"@@ line 62 @@ {AMOUNT}", "-    /// Amount", "+    /// What this item records",
+        for words in ("(dry run: nothing is written)", f"@@ line 68 @@ {AMOUNT}", "-    /// Amount", "+    /// What this item records",
                       "Summary: 4 descriptions in 2 files: 3 to add, 1 to replace.", f"  {ORDER_DATE}: not signed",
                       "To write: add --write"):
             self.assertIn(words, out)

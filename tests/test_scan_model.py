@@ -32,14 +32,14 @@ class Command(ScanProject):
     def test_counts_only_and_no_person(self):
         code, text = self.run_command()
         self.assertEqual(code, 0, text)
-        for line in ("Model: Contoso Sales.SemanticModel  (TMDL, 20 files read, 0 not read)",
-                     "  Tables: 9 (6 Power Query, 1 calculated, 1 entered data, 1 calculation group)",
-                     "  Columns: 23 (18 visible, 5 hidden); described 12, not described 11",
+        for line in ("Model: Contoso Sales.SemanticModel  (TMDL, 21 files read, 0 not read)",
+                     "  Tables: 10 (6 Power Query, 2 calculated, 1 entered data, 1 calculation group)",
+                     "  Columns: 24 (18 visible, 6 hidden); described 13, not described 11",
                      "  Measures: 5; described 3, not described 2; in display folders 4",
                      "  Relationships: 4",
                      "  Synonyms: 9 on 3 tables and 4 columns and measures (1 culture)",
                      "  Roles: 1 (1 table permission; filter text restricted)",
-                     "  Tables by source: database table 1, native SQL 2, file 1, calculated table 2, entered data 1, "
+                     "  Tables by source: database table 1, native SQL 2, file 1, calculated table 3, entered data 1, "
                      "couldn't check 2",
                      "  Values with a person inside text: 4, classified restricted (expression DataFolder, measure "
                      "Sales[Notes Link] expression, partition Targets source, role Region Managers)",

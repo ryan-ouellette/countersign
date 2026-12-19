@@ -108,6 +108,8 @@ class Measure:
     place: Place
     fingerprint: str = ""
     synonyms: tuple[str, ...] = ()
+    metric_link: dict | None = None             # its Countersign_MetricLink annotation (C8a): in no fingerprint
+    link_problem: str | None = None             # why that annotation can't be read (the link is then not checked)
 
 
 @dataclass
@@ -468,8 +470,54 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
         _check(model, f"{where} description", m.description, patterns)
         _check(model, f"{where} expression", m.value, patterns)
         _check(model, f"{where} display folder", measure.display_folder, patterns)
+        measure.metric_link, measure.link_problem = metric_link_of(m)
+        if measure.metric_link and _check(model, f"{where} metric link", json.dumps(measure.metric_link), patterns):
+            measure.metric_link, measure.link_problem = None, "a person is inside it"
         table.measures.append(measure)
     return table
+
+
+LINK_ANNOTATION = "Countersign_MetricLink"
+LINK_KEYS = {"v", "catalog", "metric", "id", "signed"}
+_CATALOG_KEY = re.compile(r"[0-9a-f]{8}")
+_SIGNED = re.compile(r"sha256:[0-9a-f]{8}")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def metric_link_of(node: Node) -> tuple[dict | None, str | None]:
+    """A measure's Countersign_MetricLink annotation (Connectors C8a; docs/plans/catalog.md section 5): one line of
+    JSON, {"v":1,"catalog":<catalog key>,"metric":<the catalog's stable ID>,"id":<display ID>,"signed":<8 bytes of the
+    link's signed fingerprint, or null>}. Returns (link, None), (None, why it can't be read), or (None, None) when the
+    measure has none. Read only, and covered by no fingerprint: adding, changing or removing it moves no signature.
+    Every other annotation (Desktop's own) is left alone."""
+    found = [a for a in node.child("annotation") if a.name == LINK_ANNOTATION]
+    if not found:
+        return None, None
+    if len(found) > 1:
+        return None, f"the measure has {len(found)} {LINK_ANNOTATION} annotations"
+    try:
+        value = json.loads((found[0].value or "").strip())
+    except json.JSONDecodeError:
+        return None, "its value isn't JSON"
+    if not isinstance(value, dict):
+        return None, "its value isn't a JSON object"
+    unknown = sorted(set(value) - LINK_KEYS)
+    if unknown:
+        return None, f"unknown key {', '.join(unknown)}"
+    if value.get("v") != 1:
+        return None, "v must be 1"
+    if not isinstance(value.get("catalog"), str) or not _CATALOG_KEY.fullmatch(value["catalog"]):
+        return None, "catalog must be a catalog key (8 hex characters)"
+    metric = value.get("metric")
+    if not isinstance(metric, str) or not metric.strip() or len(metric) > 200 or _CONTROL.search(metric):
+        return None, "metric must be the catalog's ID for the metric"
+    shown = value.get("id")
+    if shown is not None and (not isinstance(shown, str) or len(shown) > 200 or _CONTROL.search(shown)):
+        return None, "id must be text"
+    signed = value.get("signed")
+    if signed is not None and (not isinstance(signed, str) or not _SIGNED.fullmatch(signed)):
+        return None, "signed must be null or sha256: and 8 hex characters"
+    return {"catalog": value["catalog"], "metric": metric, "id": shown, "signed": signed}, None
 
 
 def _synonyms(model: Model, nodes: list[Node], patterns) -> None:

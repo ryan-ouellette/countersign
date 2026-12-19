@@ -15,13 +15,20 @@ Usage (from the project root):
         --fixture-previous                         the fixture only: read its copy from one read earlier
                                                    (fixtures/catalog/contoso/previous/), so a --read after it shows what
                                                    changed
+    python scripts/scan_catalog.py --checks        the catalog checks on the newest saved read and the configured Power BI
+                                                   models (countersign_core/catalog_rules.py): R-061, R-060 checks 1, 2
+                                                   and 4 (check 3 reserved), R-052, R-059, R-053, and R-063 as notes.
+                                                   Worked out each time, never saved; nothing is read from the catalog
+        --where MODEL                              only that model's checks (its key, such as contoso-sales)
+        --expect-fixture                           compare with fixtures/catalog/contoso/expected_checks.json (the
+                                                   pipeline); a difference exits 3
     python scripts/scan_catalog.py --list          saved reads, newest first
     python scripts/scan_catalog.py --show RUN_ID   one saved read (a run ID or its last six characters)
     python scripts/scan_catalog.py --if-configured for the pipeline: with adapter none, say so and exit 0
 
 In CI only the none and fixture adapters run. Exit code 1 when the settings are invalid, no catalog is configured
 (without --if-configured), or a read is incomplete (a part partial or missing: saved, and every check needing that part
-shows not checked).
+shows not checked). With --checks, findings aren't errors (0), and 3 when --expect-fixture finds a difference.
 """
 
 from __future__ import annotations
@@ -33,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from countersign_core import catalog, catalog_fixture, catalog_store, runtime  # noqa: E402
+from countersign_core import catalog, catalog_fixture, catalog_rules, catalog_store, runtime  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 
@@ -64,6 +71,10 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="say what would be read; read and save nothing")
     parser.add_argument("--fixture-previous", action="store_true",
                         help="fixture only: read its copy from one read earlier (fixtures/catalog/contoso/previous/)")
+    parser.add_argument("--checks", action="store_true", help="the catalog checks on the newest saved read")
+    parser.add_argument("--where", metavar="MODEL", help="with --checks: only this model")
+    parser.add_argument("--expect-fixture", action="store_true",
+                        help="with --checks: compare with the made-up catalog's expected_checks.json")
     parser.add_argument("--list", action="store_true", help="list saved reads, newest first")
     parser.add_argument("--show", metavar="RUN_ID", help="show one saved read")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: adapter none exits 0")
@@ -78,6 +89,11 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
         print(f"Catalog read stopped before anything was read.\n{e}", file=sys.stderr)
         return 1
 
+    if args.checks:
+        return checks_command(project, args.where, args.expect_fixture, args.if_configured)
+    if args.where or args.expect_fixture:
+        print("--where and --expect-fixture go with --checks.", file=sys.stderr)
+        return 1
     try:
         if args.show:
             saved = catalog_store.load(project, catalog_store.resolve(project, args.show))
@@ -158,6 +174,33 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
           + (f" Removed {len(removed)} older read{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
              if removed else ""))
     return 0 if saved.get("complete") is True else 1
+
+
+def checks_command(project: Project, where: str | None, expect: bool, if_configured: bool) -> int:
+    try:
+        report = catalog_rules.run(project, where=where)
+    except SettingsError as e:
+        print(f"Catalog checks stopped before anything was checked.\n{e}", file=sys.stderr)
+        return 1
+    if report.problem and report.adapter == "none":
+        print(report.rollup_line())
+        return 0 if if_configured else 1
+    for line in report.lines():
+        print(line)
+    if not expect:
+        return 0
+    expected = catalog_rules.expected_rows(project)
+    groups = {r["group"] for r in expected["rows"]} | set(report.groups())
+    diffs = ([f"no checks ran: {report.problem}"] if report.problem
+             else catalog_rules.compare_expected(report, expected, groups))
+    if diffs:
+        print(f"The catalog checks differ from {catalog_rules.FIXTURE_EXPECTED.as_posix()}:")
+        for d in diffs:
+            print(f"  {d}")
+        return 3
+    print(f"The catalog checks match {catalog_rules.FIXTURE_EXPECTED.as_posix()} ({len(expected['rows'])} rows; the R-063 "
+          "notes aren't compared, as they depend on the reads saved before).")
+    return 0
 
 
 if __name__ == "__main__":

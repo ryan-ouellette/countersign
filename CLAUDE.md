@@ -170,6 +170,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/tenant_capture.py` + `fixtures/powerbi_service/contoso/tenant/` | The tenant capture (C4b, `scan_service.py --tenant`): tenant settings, connections and gateways shared with the scanner, capacities, pipelines, apps and app users; each part present, partial or missing with why (a failed call is never an empty list); credential details and public keys never saved; classification (security groups, admins, users, publishers and non-Boolean/Integer setting values restricted, plus the identity patterns); counts; the content fingerprint; `--setting-names` (Microsoft's catalogue, never state or a value); saved in the git-ignored `scans/tenant/`, pruned per adapter and tenant (`tenant_capture.keep_runs`). No rules yet |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
+| `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1, 2 and 4 (3 reserved), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
 | `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. No network, nothing to AI or the ledger |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
@@ -188,7 +189,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8a in progress
+## Current work: Connectors phase, step C8 (the catalog), C8a done; C8b next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -365,7 +366,16 @@ catalog's copy from one read earlier so the next read shows what changed) and `c
 the git-ignored `scans/catalog/` (`catalog.keep_runs` per adapter and catalog, one read at a time, a run ID always after the
 previous one), what changed since the last read of the same catalog (R-063: changed with the fields, added, removed; a
 version stamp moving alone is a note; owners compared by count, never by who), `catalog.max_age_hours` (an older read is not
-checked), the Status screen's Catalog section, and the pipeline and CI step `scan_catalog.py --read --if-configured`. C8b (the owner's local OpenMetadata
+checked), the Status screen's Catalog section, and the pipeline and CI step `scan_catalog.py --read --if-configured`.
+**Commit 3 is built:** the checks (`countersign_core/catalog_rules.py`, `scan_catalog.py --checks [--where] [--expect-fixture]`,
+`docs/catalog_checks.md`): R-061 metric table, R-060 checks 1, 2 and 4 (check 3, definition fit, reserved: its switch
+`catalog.checks.definition_fit` must stay false), R-052 status, R-059 required attributes (from in progress on), R-053
+descriptions (rubric.yml's metrics rule) and R-063 as notes; switches in `catalog.checks`. The model reader learns
+`Countersign_MetricLink` annotations (`Measure.metric_link`, in no fingerprint; all unsigned until C8c). The made-up model
+gains three hand-written links and a hidden `Metrics` table (fingerprint `cb80b6d644d0f45d`; its checks 29/15/3/14); the
+catalog checks are pinned in `fixtures/catalog/contoso/expected_checks.json` (19 passed, 6 failed, 7 not checked, 3
+nothing to check; the FEC model fails R-061 and has no catalog record) and shown on the Status screen. C8a is done.
+C8b (the owner's local OpenMetadata
 2.1.2, localhost only) needs the network allow-list change the owner approved.
 
 ## Earlier: step 2, the review app

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-18T20:36:34",
+  "checked_at": "2026-12-18T23:30:47",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 155,
+  "passed": 158,
   "failed": 0,
   "not_checked": 0,
-  "total": 155,
+  "total": 158,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "53 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "54 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "174 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "180 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "401 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "406 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -760,14 +760,14 @@
       "check": "the model reader never opens .pbi/cache.abf or .pbi/localSettings.json, and their data never shows",
       "status": "passed",
       "passed": true,
-      "detail": "20 files opened while reading the made-up model; none in .pbi/; the planted marker never printed"
+      "detail": "21 files opened while reading the made-up model; none in .pbi/; the planted marker never printed"
     },
     {
       "group": "model files",
       "check": "only allow-listed model files are opened, all inside the model folder",
       "status": "passed",
       "passed": true,
-      "detail": "20 files opened, each on the allow-list (definition.pbism, .platform, definition/**/*.tmdl, the Copilot files)"
+      "detail": "21 files opened, each on the allow-list (definition.pbism, .platform, definition/**/*.tmdl, the Copilot files)"
     },
     {
       "group": "model files",
@@ -837,7 +837,7 @@
       "check": "M text, connections, parameters, RLS, role members, entered data and people are never built into a piece, and the gateway withholds every restricted one",
       "status": "passed",
       "passed": true,
-      "detail": "268 pieces built for the made-up model in both modes; none carries a planted person or M below restricted; 289 withheld by the gateway across four audiences"
+      "detail": "282 pieces built for the made-up model in both modes; none carries a planted person or M below restricted; 303 withheld by the gateway across four audiences"
     },
     {
       "group": "model drafting",
@@ -858,7 +858,7 @@
       "check": "gemini receives a model's metadata only when the model is public",
       "status": "passed",
       "passed": true,
-      "detail": "gemini gets 134 pieces at public, none at internal or confidential"
+      "detail": "gemini gets 141 pieces at public, none at internal or confidential"
     },
     {
       "group": "model drafting",
@@ -1040,7 +1040,7 @@
       "check": "the catalog reader, its store and scan_catalog.py name no host and load no network library, and no AI-side script loads them",
       "status": "passed",
       "passed": true,
-      "detail": "4 catalog files name no host and load no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server never load them"
+      "detail": "5 catalog files name no host and load no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server never load them"
     },
     {
       "group": "catalog",
@@ -1054,7 +1054,7 @@
       "check": "catalog reads are saved only where git ignores them, and the pipeline and CI read only the made-up catalog",
       "status": "passed",
       "passed": true,
-      "detail": "scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only scan_catalog.py --read --if-configured; in CI any adapter but none and fixture is refused"
+      "detail": "scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only scan_catalog.py --read --if-configured and --checks --if-configured --expect-fixture; in CI any adapter but none and fixture is refused"
     },
     {
       "group": "catalog",
@@ -1069,6 +1069,27 @@
       "status": "passed",
       "passed": true,
       "detail": "a read while another runs is refused and saves nothing; a read with a part missing is saved as incomplete, exits 1, and its missing part is never compared with the read before"
+    },
+    {
+      "group": "catalog",
+      "check": "the reserved definition-fit check (R-060 check 3) stays reserved: its switch must stay false, and its line is always not built and out of the roll-up",
+      "status": "passed",
+      "passed": true,
+      "detail": "definition_fit: true is refused; the line always says not built, has no result and is left out of the roll-up"
+    },
+    {
+      "group": "catalog",
+      "check": "a Countersign_MetricLink annotation moves no signature: every Power BI item's signed definition, fingerprint and the model's content fingerprint are the same with and without links",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 links added to a copy of the FEC model: 80 items' signed definitions and fingerprints, and the model's content fingerprint, unchanged"
+    },
+    {
+      "group": "catalog",
+      "check": "catalog check findings name no person, description or expression, and the Status screen's catalog check lines neither",
+      "status": "passed",
+      "passed": true,
+      "detail": "35 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
     },
     {
       "group": "catalog",

@@ -372,6 +372,13 @@ catalog:                                   # the governance catalog (adapters.go
     name: null                             # the property, or the relation's role
     model_key: null                        # the field on a model record holding Countersign's model key
   asset_types: {metric: null, term: null, model: null}   # Collibra only: the asset type names
+  checks:                                  # the catalog checks (scan_catalog.py --checks; docs/catalog_checks.md): true or false
+    metric_table: true                     # R-061: a model with business metrics has a table with metric_table.id_column
+    consistency: true                      # R-060 checks 1, 2 and 4: catalog coverage against the measures' links
+    definition_fit: false                  # R-060 check 3: reserved until C8c; must stay false
+    required_attributes: true              # R-059: each metric's required attributes are filled in
+    weak_descriptions: true                # R-053: catalog descriptions, by rubric.yml's metrics description rule
+    changed_since_last_read: true          # R-063: what changed in the catalog since the read before
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver

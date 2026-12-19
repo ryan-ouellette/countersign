@@ -1,0 +1,463 @@
+"""The catalog checks (Connectors C8a, commit 3; docs/plans/catalog.md, docs/catalog_checks.md), on the newest saved
+catalog read (catalog_store) and the configured Power BI models (pbip_model), with no catalog call.
+
+    run(project, now=None, where=None)   CatalogReport: every check, for every configured model and catalog metric
+
+Model checks, one line per model, measure or covered metric:
+    catalog.metric_table (R-061)                    a model with business-metric measures has a table holding
+                                                    catalog.metric_table.id_column (and, if set, named metric_table.name)
+    catalog.coverage.unlinked_metric (R-060 1)      each metric the catalog says the model covers is linked from a measure
+    catalog.coverage.unknown_to_catalog (R-060 2)   each measure's link names a metric the catalog lists for the model
+    catalog.coverage.definition_fit (R-060 3)       reserved (C8c): always "not built", left out of the roll-up
+    catalog.coverage.one_metric_two_measures (R-060 4)  a metric is linked from one measure only
+Metric checks, one line per catalog metric:
+    catalog.metric.status (R-052)                   its status is in catalog.statuses (a status not in it: not checked)
+    catalog.metric.required_attributes (R-059)      every required attribute is filled in (required_for_ratios: when its
+                                                    calculation type is a ratio), from in progress on; candidates and
+                                                    retired metrics have nothing to check
+    catalog.metric.description (R-053)              rubric.yml's metrics description rule and the vague phrases
+And what changed since the read before (R-063, catalog.metric.changed): notes, never passed or failed.
+
+A link is a measure's Countersign_MetricLink annotation, read by pbip_model; whether it is signed comes in C8c, so every
+link here is read as it stands, and the count of signed links is 0. Not checked never counts as passed: no read, a read
+older than catalog.max_age_hours, a part that wasn't read, a status not in the map, a model with no catalog record, a
+record with no model on disk, an annotation that can't be read, two measures sharing a lineageTag, a link to another
+catalog or to a metric no longer in it. Findings name models, tables, measures and metrics (their ID and name), never a
+person, a description or an expression. Nothing here goes to AI or the ledger (decision N11).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+from . import catalog, catalog_store, rules
+from .project import Project
+from .rubric import check_rule, load_rubric
+from .settings import load_setting
+
+METRIC_TABLE = "catalog.metric_table"
+UNLINKED = "catalog.coverage.unlinked_metric"
+UNKNOWN = "catalog.coverage.unknown_to_catalog"
+FIT = "catalog.coverage.definition_fit"
+TWO = "catalog.coverage.one_metric_two_measures"
+STATUS = "catalog.metric.status"
+REQUIRED = "catalog.metric.required_attributes"
+DESCRIPTION = "catalog.metric.description"
+CHANGED = "catalog.metric.changed"
+MODEL_RULES = (METRIC_TABLE, UNLINKED, UNKNOWN, TWO)
+METRIC_RULES = (STATUS, REQUIRED, DESCRIPTION)
+RULE_ORDER = (*MODEL_RULES, *METRIC_RULES)
+REQUIREMENT = {METRIC_TABLE: "R-061", UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
+               STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063"}
+SWITCH = {METRIC_TABLE: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", TWO: "consistency",
+          REQUIRED: "required_attributes", DESCRIPTION: "weak_descriptions"}
+NOTHING = "nothing to check"
+STATUSES = (rules.PASSED, rules.FAILED, rules.NOT_CHECKED, NOTHING)
+RATIO = re.compile(r"ratio", re.I)
+FIXTURE_EXPECTED = Path("fixtures") / "catalog" / "contoso" / "expected_checks.json"
+
+
+@dataclass
+class Finding:
+    rule_id: str
+    group: str                                   # "model contoso-sales", or "metrics"
+    subject: str
+    status: str
+    reasons: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def line(self) -> str:
+        label = {rules.PASSED: "PASS", rules.FAILED: "FAIL", rules.NOT_CHECKED: "NOT CHECKED",
+                 NOTHING: "NOTHING TO CHECK"}[self.status]
+        line = f"[{label}] {self.rule_id}  {self.subject}"
+        if self.reasons:
+            line += ": " + "; ".join(self.reasons)
+        if self.notes:
+            line += (" (" if self.reasons else ": ") + "; ".join(self.notes) + (")" if self.reasons else "")
+        return line
+
+    def as_row(self) -> dict[str, Any]:
+        return {"rule": self.rule_id, "group": self.group, "subject": self.subject, "status": self.status,
+                "reasons": list(self.reasons), "notes": list(self.notes)}
+
+
+@dataclass
+class CatalogReport:
+    adapter: str
+    problem: str | None                          # why no check could run (no catalog, no usable read, settings)
+    read_run: str | None
+    findings: list[Finding] = field(default_factory=list)
+    link_lines: list[str] = field(default_factory=list)      # per model: links found, signed
+    change_lines: list[str] = field(default_factory=list)    # R-063 notes
+    checked_at: str = ""
+
+    @property
+    def not_built(self) -> list[str]:
+        return [f"{FIT} ({REQUIREMENT[FIT]}): reserved, not built (C8c); not in the roll-up"]
+
+    def counts(self, rule_id: str | None = None, group: str | None = None) -> dict[str, int]:
+        found = {s: 0 for s in STATUSES}
+        for f in self.findings:
+            if (rule_id is None or f.rule_id == rule_id) and (group is None or f.group == group):
+                found[f.status] += 1
+        return found
+
+    @property
+    def overall(self) -> str:
+        if self.problem:
+            return rules.NOT_CHECKED
+        c = self.counts()
+        if c[rules.FAILED]:
+            return rules.FAILED
+        if c[rules.NOT_CHECKED]:
+            return rules.NOT_CHECKED
+        return rules.PASSED if c[rules.PASSED] else rules.NOT_CHECKED
+
+    def rollup_line(self) -> str:
+        if self.problem:
+            return f"Catalog checks: not checked: {self.problem}"
+        c = self.counts()
+        return (f"Catalog checks: {c[rules.PASSED]} passed, {c[rules.FAILED]} failed, {c[rules.NOT_CHECKED]} not checked, "
+                f"{c[NOTHING]} nothing to check (1 reserved check not built: not counted). Not checked never counts as "
+                "passing.")
+
+    def groups(self) -> list[str]:
+        seen: list[str] = []
+        for f in self.findings:
+            if f.group not in seen:
+                seen.append(f.group)
+        return seen
+
+    def rule_line(self, rule_id: str, group: str | None = None) -> str:
+        c = self.counts(rule_id, group)
+        shown = ", ".join(f"{n} {s}" for s, n in c.items() if n) or "nothing"
+        return f"{rule_id} ({REQUIREMENT[rule_id]}): {shown}"
+
+    def lines(self) -> list[str]:
+        """What scan_catalog.py --checks prints."""
+        out = [f"Catalog checks: {self.adapter}, read {self.read_run or 'none'}"]
+        if self.problem:
+            return out + [self.rollup_line()]
+        for group in self.groups():
+            out.append(group[0].upper() + group[1:])
+            for rule_id in RULE_ORDER:
+                mine = [f for f in self.findings if f.group == group and f.rule_id == rule_id]
+                if not mine:
+                    continue
+                out.append("  " + self.rule_line(rule_id, group))
+                out += ["    " + f.line() for f in mine if f.status in (rules.FAILED, rules.NOT_CHECKED)]
+            if group.startswith("model ") and any(f.rule_id == UNKNOWN and f.group == group for f in self.findings):
+                out.append(f"  {self.not_built[0]}")
+            out += [f"  {line}" for line in self.link_lines if line.startswith(group[len('model '):] + ":")]
+        out += self.change_lines
+        out.append(self.rollup_line())
+        return out
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [f.as_row() for f in self.findings]
+
+
+# ---------------------------------------------------------------- one model
+
+def _link_ok(measure, read_key: str, uids: set[str]) -> bool:
+    link = measure.metric_link
+    return bool(link) and link["catalog"] == read_key and link["metric"] in uids
+
+
+def _metric_label(metric: Mapping[str, Any] | None, uid: str) -> str:
+    if metric is None:
+        return uid
+    name = metric.get("display_name") or metric.get("name") or "(no name)"
+    return f"{metric.get('display_id') or 'no ID yet'} {name}"
+
+
+def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, Any], saved: Mapping[str, Any],
+                    switches: Mapping[str, bool]) -> tuple[list[Finding], str | None]:
+    from .model_rules import is_supporting
+    group = f"model {model.key}"
+    out: list[Finding] = []
+    if model.problem:
+        for rule_id in MODEL_RULES:
+            out.append(Finding(rule_id, group, model.key, rules.NOT_CHECKED, [f"the model couldn't be read: {model.problem}"]))
+        return out, None
+
+    # R-061: the metric table
+    table_spec = block["metric_table"]
+    if not switches["metric_table"]:
+        out.append(Finding(METRIC_TABLE, group, model.key, rules.NOT_CHECKED, ["catalog.checks.metric_table is false"]))
+    elif not table_spec.get("id_column"):
+        out.append(Finding(METRIC_TABLE, group, model.key, rules.NOT_CHECKED, ["catalog.metric_table.id_column isn't set"]))
+    else:
+        business = [m for m in model.measures if not is_supporting(book, m)]
+        column = table_spec["id_column"].lower()
+        tables = [t for t in model.tables
+                  if (table_spec.get("name") is None or t.name.lower() == table_spec["name"].lower())
+                  and any(c.name.lower() == column for c in t.columns)]
+        if not business:
+            out.append(Finding(METRIC_TABLE, group, model.key, NOTHING, [], ["no business-metric measures"]))
+        elif tables:
+            out.append(Finding(METRIC_TABLE, group, model.key, rules.PASSED, [],
+                               [f"table {model.shown(tables[0].name)}, column {table_spec['id_column']}"]))
+        else:
+            named = f" named {table_spec['name']}" if table_spec.get("name") else ""
+            out.append(Finding(METRIC_TABLE, group, model.key, rules.FAILED,
+                               [f"{len(business)} business-metric measures, no table{named} with a "
+                                f"{table_spec['id_column']} column. Countersign never adds one: the model's developer "
+                                "does (docs/catalog_checks.md)"]))
+
+    # R-060: the links against the catalog's coverage
+    linked = [m for m in model.measures if m.metric_link or m.link_problem]
+    signed = sum(1 for m in linked if m.metric_link and m.metric_link.get("signed"))
+    link_line = (f"{model.key}: links: {len(linked)} found in the model, {signed} signed (signing links comes in C8c)"
+                 if linked else None)
+    if not switches["consistency"]:
+        for rule_id in (UNLINKED, UNKNOWN, TWO):
+            out.append(Finding(rule_id, group, model.key, rules.NOT_CHECKED, ["catalog.checks.consistency is false"]))
+        return out, link_line
+    parts = saved.get("parts") or {}
+    bad_parts = [f"part {p} is {(parts.get(p) or {}).get('state', 'missing')}"
+                 + (f" ({parts[p]['why']})" if (parts.get(p) or {}).get("why") else "")
+                 for p in ("metrics", "models") if (parts.get(p) or {}).get("state") != catalog_store.PRESENT]
+    record = next((r for r in read.get("models") or [] if r.get("model_key") == model.key), None)
+    why = ("; ".join(bad_parts) if bad_parts
+           else None if record else f"the catalog has no record for model {model.key}")
+    if why:
+        for rule_id in (UNLINKED, UNKNOWN, TWO):
+            out.append(Finding(rule_id, group, model.key, rules.NOT_CHECKED, [why]))
+        return out, link_line
+
+    metrics = {m["uid"]: m for m in read.get("metrics") or []}
+    read_key = saved.get("catalog_key")
+    tags: dict[str, int] = {}
+    for m in linked:
+        if m.lineage_tag:
+            tags[m.lineage_tag] = tags.get(m.lineage_tag, 0) + 1
+    usable = []
+    shown = lambda m: f"{model.shown(m.table)}[{model.shown(m.name)}]"            # noqa: E731
+    for m in linked:                                                     # check 2, one line per link
+        link = m.metric_link
+        if m.link_problem:
+            out.append(Finding(UNKNOWN, group, shown(m), rules.NOT_CHECKED,
+                               [f"the Countersign_MetricLink annotation isn't valid ({m.link_problem})"]))
+        elif not m.lineage_tag:
+            out.append(Finding(UNKNOWN, group, shown(m), rules.NOT_CHECKED, ["the measure has no lineageTag"]))
+        elif tags[m.lineage_tag] > 1:
+            out.append(Finding(UNKNOWN, group, shown(m), rules.NOT_CHECKED,
+                               [f"two measures share lineageTag {m.lineage_tag}"]))
+        elif link["catalog"] != read_key:
+            out.append(Finding(UNKNOWN, group, shown(m), rules.NOT_CHECKED,
+                               [f"it names another catalog ({link['catalog']}), not the one read ({read_key})"]))
+        elif link["metric"] not in metrics:
+            out.append(Finding(UNKNOWN, group, shown(m), rules.NOT_CHECKED,
+                               [f"metric {link['metric']} is no longer in the catalog (read {saved.get('run_id')})"]))
+        else:
+            usable.append(m)
+            label = _metric_label(metrics[link["metric"]], link["metric"])
+            if link["metric"] in (record.get("metrics") or []):
+                out.append(Finding(UNKNOWN, group, shown(m), rules.PASSED, [], [f"links {label}"]))
+            else:
+                out.append(Finding(UNKNOWN, group, shown(m), rules.FAILED,
+                                   [f"links {label}, which the catalog doesn't list for {model.key}"]))
+    if not linked:
+        out.append(Finding(UNKNOWN, group, model.key, NOTHING, [], ["no measure links to a catalog metric"]))
+
+    covered = list(record.get("metrics") or [])                          # check 1, one line per covered metric
+    for uid in covered:
+        metric = metrics.get(uid)
+        label = _metric_label(metric, uid)
+        if metric is None:
+            out.append(Finding(UNLINKED, group, label, rules.NOT_CHECKED, ["the catalog's coverage names a metric it doesn't hold"]))
+        elif metric.get("meaning") == "retired":
+            out.append(Finding(UNLINKED, group, label, NOTHING, [], ["retired"]))
+        elif any(m.metric_link["metric"] == uid for m in usable):
+            out.append(Finding(UNLINKED, group, label, rules.PASSED))
+        else:
+            out.append(Finding(UNLINKED, group, label, rules.FAILED,
+                               [f"the catalog says {model.key} covers it, but no measure links to it"]))
+    if not covered:
+        out.append(Finding(UNLINKED, group, model.key, NOTHING, [], ["the catalog lists no metrics for this model"]))
+
+    by_metric: dict[str, list] = {}                                      # check 4, one line per linked metric
+    for m in usable:
+        by_metric.setdefault(m.metric_link["metric"], []).append(m)
+    for uid, measures in by_metric.items():
+        label = _metric_label(metrics.get(uid), uid)
+        if len(measures) > 1:
+            out.append(Finding(TWO, group, label, rules.FAILED,
+                               [f"linked from {len(measures)} measures: {', '.join(shown(m) for m in measures)}"]))
+        else:
+            out.append(Finding(TWO, group, label, rules.PASSED, [], [f"linked from {shown(measures[0])}"]))
+    if not by_metric:
+        out.append(Finding(TWO, group, model.key, NOTHING, [], ["no usable link"]))
+    return out, link_line
+
+
+def _record_only(record: Mapping[str, Any]) -> list[Finding]:
+    key = record.get("model_key") or "(no model key)"
+    why = f"{record.get('name') or key} has a catalog record but isn't in model_source.folders"
+    return [Finding(rule_id, f"model {key}", key, rules.NOT_CHECKED, [why]) for rule_id in (METRIC_TABLE, UNLINKED)]
+
+
+# ---------------------------------------------------------------- the metrics
+
+def _present(value: Any) -> bool:
+    return not (value is None or (isinstance(value, (str, list, dict)) and len(value) == 0)
+                or (isinstance(value, str) and not value.strip()))
+
+
+def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: Mapping[str, Any], rubric_rule: dict,
+                     vague: Mapping[str, Any], switches: Mapping[str, bool]) -> list[Finding]:
+    out: list[Finding] = []
+    part = (saved.get("parts") or {}).get("metrics") or {}
+    if part.get("state") != catalog_store.PRESENT:
+        why = f"part metrics is {part.get('state', 'missing')}" + (f" ({part['why']})" if part.get("why") else "")
+        return [Finding(rule_id, "metrics", "every metric", rules.NOT_CHECKED, [why]) for rule_id in METRIC_RULES]
+    attribute_map = block["attribute_map"]
+    phrases = {re.sub(r"[^0-9a-z]+", "", p.lower()) for p in vague["phrases"]}
+    phrases.discard("")
+    for metric in read.get("metrics") or []:
+        subject = _metric_label(metric, metric["uid"])
+        withheld = metric.get("withheld") or {}
+        status, meaning = metric.get("status"), metric.get("meaning")
+        unmapped = None
+        if status is None:
+            unmapped = "it has no status in the catalog"
+        elif meaning is None:
+            unmapped = f"status {json.dumps(status)} isn't in catalog.statuses: add it to the map"
+        out.append(Finding(STATUS, "metrics", subject, rules.NOT_CHECKED if unmapped else rules.PASSED,
+                           [unmapped] if unmapped else [], [] if unmapped else [f"{status}: {meaning}"]))
+
+        if not switches["required_attributes"]:
+            out.append(Finding(REQUIRED, "metrics", subject, rules.NOT_CHECKED, ["catalog.checks.required_attributes is false"]))
+        elif unmapped:
+            out.append(Finding(REQUIRED, "metrics", subject, rules.NOT_CHECKED, [unmapped]))
+        elif meaning in ("retired", "candidate"):
+            why = "retired" if meaning == "retired" else "a candidate: its attributes are filled in as it is defined"
+            out.append(Finding(REQUIRED, "metrics", subject, NOTHING, [], [why]))
+        else:
+            attrs = metric.get("attributes") or {}
+            ratio = bool(RATIO.search(str(attrs.get("calculation_type") or "")))
+            missing = []
+            for name, entry in attribute_map.items():
+                needed = entry["rule"] == "required" or (entry["rule"] == "required_for_ratios" and ratio)
+                if needed and not _present(attrs.get(name)) and name not in withheld:
+                    missing.append(name + (" (a ratio)" if entry["rule"] == "required_for_ratios" else ""))
+            out.append(Finding(REQUIRED, "metrics", subject, rules.FAILED if missing else rules.PASSED,
+                               [f"empty: {', '.join(missing)}"] if missing else []))
+
+        if not switches["weak_descriptions"]:
+            out.append(Finding(DESCRIPTION, "metrics", subject, rules.NOT_CHECKED, ["catalog.checks.weak_descriptions is false"]))
+        elif meaning == "retired":
+            out.append(Finding(DESCRIPTION, "metrics", subject, NOTHING, [], ["retired"]))
+        elif "description" in withheld:
+            out.append(Finding(DESCRIPTION, "metrics", subject, rules.NOT_CHECKED,
+                               ["the description is withheld: a person is inside it"]))
+        else:
+            text = metric.get("description")
+            problems = check_rule("description", rubric_rule, text, {})
+            if text and re.sub(r"[^0-9a-z]+", "", text.lower()) in phrases:
+                problems.append("the description is a placeholder: it says nothing")
+            out.append(Finding(DESCRIPTION, "metrics", subject, rules.FAILED if problems else rules.PASSED, problems))
+    return out
+
+
+def _change_lines(saved: Mapping[str, Any], read: Mapping[str, Any]) -> list[str]:
+    changes = saved.get("changes") or {}
+    head = f"{CHANGED} ({REQUIREMENT[CHANGED]}): "
+    if changes.get("since") is None:
+        return [head + f"not compared ({changes.get('why', 'no earlier read')})"]
+    m = changes.get("metrics") or {}
+    if "not_compared" in m:
+        return [head + f"not compared ({m['not_compared']})"]
+    metrics = {x["uid"]: x for x in read.get("metrics") or []}
+    lines = [head + f"{len(m.get('changed', []))} changed, {len(m.get('added', []))} added, "
+                    f"{len(m.get('removed', []))} removed since read {changes['since']} (notes, not failures)"]
+    for c in m.get("changed", []):
+        lines.append(f"    [CHANGED] {_metric_label(metrics.get(c['uid']), c['uid'])}: {', '.join(c['fields'])} changed "
+                     f"in the catalog since read {changes['since']}")
+    lines += [f"    [ADDED] {_metric_label(metrics.get(uid), uid)}" for uid in m.get("added", [])]
+    lines += [f"    [REMOVED] {uid}" for uid in m.get("removed", [])]
+    return lines
+
+
+# ---------------------------------------------------------------- everything
+
+def run(project: Project, now: dt.datetime | None = None, where: str | None = None) -> CatalogReport:
+    """Every catalog check on the newest saved read. Raises SettingsError on a broken setting."""
+    from . import pbip_model
+    from .model_rules import load_book
+    from .service_scan import identity_patterns_for
+    now = now or dt.datetime.now(dt.timezone.utc)
+    checked_at = now.isoformat(timespec="seconds")
+    adapter = load_setting(project, "adapters.governance_catalog")
+    block = load_setting(project, "catalog")
+    if adapter == "none":
+        return CatalogReport(adapter, "adapters.governance_catalog is none: no catalog is read", None, checked_at=checked_at)
+    saved = catalog_store.latest_for(project, adapter)
+    stale = catalog_store.freshness(saved, int(block["max_age_hours"]), now)
+    if stale:
+        return CatalogReport(adapter, stale.removeprefix("not checked: "), saved and saved.get("run_id"),
+                             checked_at=checked_at)
+    switches = block["checks"]
+    read = saved.get("read") or {}
+    report = CatalogReport(adapter, None, saved.get("run_id"), checked_at=checked_at)
+
+    plan = pbip_model.models_from_settings(project)
+    keys_on_disk: set[str] = set()
+    if plan.problem:
+        report.findings.append(Finding(METRIC_TABLE, "models", "every model", rules.NOT_CHECKED, [plan.problem]))
+    else:
+        book = load_book(project)
+        patterns = identity_patterns_for(project)
+        for configured, folder in plan.folders:
+            key = pbip_model.model_key(folder.name)
+            if where and key != where.lower() and folder.name.lower().removesuffix(".semanticmodel") != where.lower():
+                continue
+            model = pbip_model.read_model(configured, folder, plan.max_bytes, patterns)
+            keys_on_disk.add(model.key)
+            found, link_line = _model_findings(model, book, block, read, saved, switches)
+            report.findings += found
+            if link_line:
+                report.link_lines.append(link_line)
+    if not where:
+        for record in read.get("models") or []:
+            if record.get("model_key") not in keys_on_disk and not plan.problem:
+                report.findings += _record_only(record)
+        rubric_rule = dict(((load_rubric(project).get("metrics") or {}).get("rules") or {}).get("description") or {})
+        vague = load_setting(project, "model_checks.descriptions.vague")
+        report.findings += _metric_findings(read, saved, block, rubric_rule, vague, switches)
+        if switches["changed_since_last_read"]:
+            report.change_lines = _change_lines(saved, read)
+        else:
+            report.change_lines = [f"{CHANGED} ({REQUIREMENT[CHANGED]}): switched off (catalog.checks.changed_since_last_read)"]
+    return report
+
+
+# ---------------------------------------------------------------- the fixture's expected results
+
+def expected_rows(project: Project) -> dict[str, Any]:
+    return json.loads((project.root / FIXTURE_EXPECTED).read_text(encoding="utf-8"))
+
+
+def compare_expected(report: CatalogReport, expected: Mapping[str, Any], groups: Iterable[str]) -> list[str]:
+    """Differences between the report's findings in `groups` and the expected rows (every field). The R-063 notes depend
+    on the reads saved before, so they are never compared."""
+    wanted = {(r["rule"], r["group"], r["subject"]): r for r in expected["rows"]}
+    got = {(f.rule_id, f.group, f.subject): f.as_row() for f in report.findings if f.group in set(groups)}
+    diffs = []
+    for key in sorted(set(wanted) | set(got)):
+        w, g = wanted.get(key), got.get(key)
+        if g is None:
+            diffs.append(f"missing: {' '.join(key)} (expected {w['status']})")
+        elif w is None:
+            diffs.append(f"unexpected: {' '.join(key)} ({g['status']})")
+        else:
+            for part in ("status", "reasons", "notes"):
+                if g[part] != w[part]:
+                    diffs.append(f"{' '.join(key)}: {part} {g[part]}, expected {w[part]}")
+    return diffs

@@ -54,6 +54,7 @@ Invoke-Step "Service rules on the latest scan (findings on the made-up tenant ar
 Invoke-Step "Power BI model files (read only, no network; allow-listed files only, never .pbi/)" { & $venvPython scripts\scan_model.py --read --if-configured }
 Invoke-Step "Power BI model checks (findings on the made-up model are expected; a different result fails)" { & $venvPython scripts\scan_model.py --checks --if-configured --expect-fixture }
 Invoke-Step "Governance catalog read (read only, no network; the adapter in organization.yml)" { & $venvPython scripts\scan_catalog.py --read --if-configured }
+Invoke-Step "Catalog checks (findings on the made-up catalog are expected; a different result fails)" { & $venvPython scripts\scan_catalog.py --checks --if-configured --expect-fixture }
 Invoke-Step "AI drafting for Power BI items (dry run: counts only, nothing is sent)" { & $venvPython scripts\draft_model.py draft --dry-run --if-configured }
 Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_governance.py }
 $verifyArgs = @("scripts\sign.py", "verify")

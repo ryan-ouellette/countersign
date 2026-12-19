@@ -30,22 +30,24 @@ copies to prove the reader never opens them.
 | `tables/Partner Feed.tmdl` | an unknown connector (`Contoso.Feed`): couldn't check; described only as "TBD" |
 | `tables/Returns.tmdl` | another query (`Sales`), followed to its native SQL; `OrderID` (int64) with no summarize setting |
 | `tables/Time Intelligence.tmdl` | a calculation group |
+| `tables/Metrics.tmdl` | a hidden calculated table (`DATATABLE`, no data file) with a hidden `METRIC_ID` column: the metric table the catalog checks look for (R-061, C8a commit 3). Countersign never reads its rows |
+| `Countersign_MetricLink` annotations in `tables/Sales.tmdl` | hand-written, unsigned links from `Net Revenue` and `Margin %` to MET-0101 and from `Order Count` to MET-0109 in the made-up catalog (`fixtures/catalog/contoso/`), for the catalog checks; read by the model reader, in no fingerprint |
 | `roles/Region Managers.tmdl` | an RLS filter naming a made-up person by email: filter text is always restricted |
 | `cultures/en-US.tmdl` | synonyms in the linguistic metadata: 9 chosen terms; the item's own name and generated or suggested terms aren't counted |
 | `Copilot/` | AI instructions, an AI data schema and one verified answer, in the folder layout a community write-up describes (to be confirmed on a real model) |
 
 ## What the reader finds
 
-20 files read, 0 not read. 9 tables (6 Power Query, 1 calculated, 1 entered data, 1 calculation group), 23 columns
-(18 visible, 5 hidden; 12 described), 5 measures (3 described; 4 in display folders), 4 relationships, 2 parameters,
-9 synonyms, 1 role. Tables by source: database table 1, native SQL 2, file 1, calculated table 2 (the calculated table
+21 files read, 0 not read. 10 tables (6 Power Query, 2 calculated, 1 entered data, 1 calculation group), 24 columns
+(18 visible, 6 hidden; 13 described), 5 measures (3 described; 4 in display folders), 4 relationships, 2 parameters,
+9 synonyms, 1 role. Tables by source: database table 1, native SQL 2, file 1, calculated table 3 (the two calculated tables
 and the calculation group), entered data 1, couldn't check 2. Values with a person inside text: 4 (expression
 `DataFolder`, measure `Sales[Notes Link]`, partition `Targets`, role `Region Managers`). The content fingerprint is
 pinned in `tests/test_pbip_model.py`.
 
 ## What the checks find
 
-`scan_model.py --checks` on this model, with the demo's settings: 28 passed, 15 failed, 3 not checked, 11 nothing to
+`scan_model.py --checks` on this model, with the demo's settings: 29 passed, 15 failed, 3 not checked, 14 nothing to
 check. `expected_checks.json` holds every result; the pipeline and CI run the checks with `--expect-fixture`, and any
 difference fails. Among them: three tables and seven columns without a good description (`Partner Feed` is only "TBD",
 `Sales[Amount]` only repeats its name), two business measures without one, `Sales[CustomerID]` (an ID column) and

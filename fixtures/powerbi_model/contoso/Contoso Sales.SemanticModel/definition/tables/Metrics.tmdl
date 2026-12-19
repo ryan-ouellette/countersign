@@ -1,0 +1,21 @@
+/// The governance catalog's metrics this model covers, one row per metric ID; measures link to them by annotation.
+table Metrics
+	isHidden
+	lineageTag: 0c0a0000-0000-4000-8000-000000000900
+
+	/// The metric's ID in the governance catalog, such as MET-0101.
+	column METRIC_ID
+		dataType: string
+		isHidden
+		lineageTag: 0c0a0000-0000-4000-8000-000000000901
+		summarizeBy: none
+		sourceColumn: [METRIC_ID]
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Metrics = calculated
+		mode: import
+		source = DATATABLE("METRIC_ID", STRING, {{"MET-0101"}, {"MET-0103"}})
+
+	annotation PBI_ResultType = Table
+

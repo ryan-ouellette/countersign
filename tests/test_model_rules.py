@@ -62,7 +62,7 @@ class TheFixture(unittest.TestCase):
         data = json.loads((ROOT / results.FIXTURE_EXPECTED).read_text(encoding="utf-8"))
         counts = {s: sum(1 for r in data["rows"] if r["status"] == s) for s in mr.STATUSES}
         self.assertEqual(counts, data["counts"])
-        self.assertEqual(counts, {"passed": 28, "failed": 15, "not checked": 3, "nothing to check": 11})
+        self.assertEqual(counts, {"passed": 29, "failed": 15, "not checked": 3, "nothing to check": 14})
 
     def test_a_difference_is_reported(self):
         rows = results.expected_rows(Project(ROOT))
