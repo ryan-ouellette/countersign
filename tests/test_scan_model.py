@@ -171,3 +171,27 @@ class Settings(TempProject):
                                     for p in self.problems()))
         settings_edit.remove_key(self.project.settings, "model_source.max_file_kb")
         self.assertIn("model_source.max_file_kb: missing", self.problems())
+
+
+
+class SavedResults(ScanProject):
+    """Model check results saved in one second (the clock frozen) keep their order: the newest is compared and kept,
+    and pruning removes only older ones. The old names ("Z.json", "Z-1.json") sorted the plain name last, so it was
+    taken as the newest and pruning deleted the real newest."""
+
+    def test_results_saved_in_one_second_keep_their_order_after_pruning(self):
+        import json
+        from types import SimpleNamespace
+        from countersign_core import model_results
+        reports = [SimpleNamespace(checked_at="2026-12-19T10:00:00+0000",
+                                   as_dict=lambda n=n: {"checked_at": "2026-12-19T10:00:00+0000", "run": n})
+                   for n in range(5)]
+        names = [model_results.save_results(self.project, r, keep_runs=2).stem for r in reports]
+        self.assertEqual(names, ["20261219T100000Z"] + [f"20261219T100000Z-{n:03d}" for n in range(2, 6)])
+        folder = model_results.results_dir(self.project)
+        kept = [json.loads(p.read_text(encoding="utf-8"))["run"] for p in model_results._saved(folder)]
+        self.assertEqual(kept, [3, 4])
+        self.assertIsNone(model_results.save_results(self.project, reports[4], keep_runs=2))   # same as the newest
+        (folder / "20261219T100000Z-10.json").write_text("{}", encoding="utf-8")   # an old unpadded name
+        self.assertEqual(model_results._saved(folder)[-1].stem, "20261219T100000Z-10")
+        self.assertEqual(model_results._new_name(model_results._saved(folder), "20261219T095959Z"), "20261219T100000Z-011")

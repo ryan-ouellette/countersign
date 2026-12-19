@@ -398,7 +398,7 @@ def save(project: Project, record: dict, secrets: Iterable[str] = ()) -> Path:
     """Write one capture whole (temporary file, then rename). Refused unless git ignores the file, and when a secret
     or anything shaped like a bearer token is in the text. Adds run_id to `record`."""
     started = dt.datetime.strptime(record["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-    run_id = scan_store.new_run_id(record["adapter"], started)
+    run_id = scan_store.new_run_id(record["adapter"], scan_store.after_saved(project, started, TENANT_DIR))
     folder = scan_store.scans_dir(project, TENANT_DIR)
     target = folder / f"{run_id}.json"
     if not scan_store.is_git_ignored(project, target):

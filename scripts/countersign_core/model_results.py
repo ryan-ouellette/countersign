@@ -9,6 +9,7 @@ from model_rules.py so the model reader's modules open no file except through mo
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from .quiet_write import write_json_if_changed
 
 FIXTURE_EXPECTED = Path("fixtures") / "powerbi_model" / "contoso" / "expected_checks.json"
 RESULTS_DIR = ("scans", "model")
+RESULT_NAME = re.compile(r"(?P<stamp>\d{8}T\d{6}Z)(?:-(?P<n>\d+))?")
 
 
 def expected_rows(project: Project) -> list[dict[str, Any]]:
@@ -56,7 +58,7 @@ def save_results(project: Project, report: ModelReport, keep_runs: int) -> Path 
     folder = results_dir(project)
     folder.mkdir(parents=True, exist_ok=True)
     data = report.as_dict()
-    saved = sorted(folder.glob("*.json"))
+    saved = _saved(folder)
     if saved:
         try:
             newest = json.loads(saved[-1].read_text(encoding="utf-8"))
@@ -65,13 +67,33 @@ def save_results(project: Project, report: ModelReport, keep_runs: int) -> Path 
         if newest is not None and canonical({k: v for k, v in newest.items() if k != "checked_at"}) == \
                 canonical({k: v for k, v in data.items() if k != "checked_at"}):
             return None
-    stamp = report.checked_at.replace(":", "").replace("-", "").replace("+0000", "Z")[:15]
-    path = folder / f"{stamp}Z.json"
-    n = 1
-    while path.exists():
-        path = folder / f"{stamp}Z-{n}.json"
-        n += 1
+    stamp = report.checked_at.replace(":", "").replace("-", "").replace("+0000", "Z")[:15] + "Z"
+    path = folder / f"{_new_name(saved, stamp)}.json"
     write_json_if_changed(path, data, ignore_keys=("checked_at",))
-    for old in sorted(folder.glob("*.json"))[:-keep_runs]:
+    for old in _saved(folder)[:-keep_runs]:
         old.unlink()
     return path
+
+
+def _order(path: Path) -> tuple[str, int]:
+    """A saved result's place in time: its stamp, then its number within that second (the plain name is 1; "-2" and
+    "-002" are both 2, so older names still sort right)."""
+    match = RESULT_NAME.fullmatch(path.stem)
+    return match.group("stamp"), int(match.group("n") or 1)
+
+
+def _saved(folder: Path) -> list[Path]:
+    """Every saved result, oldest first. Only files named like one."""
+    return sorted((p for p in folder.glob("*.json") if RESULT_NAME.fullmatch(p.stem)), key=_order)
+
+
+def _new_name(saved: list[Path], stamp: str) -> str:
+    """A name that sorts after every saved result: the plain stamp for the first in a second, then "-002", "-003" ...
+    above the highest number already used in that second (a name freed by pruning is never used again). If the newest
+    saved result's stamp is later than this one, its stamp is used."""
+    if not saved:
+        return stamp
+    newest_stamp, newest_number = _order(saved[-1])
+    if newest_stamp < stamp:
+        return stamp
+    return f"{newest_stamp}-{newest_number + 1:03d}"

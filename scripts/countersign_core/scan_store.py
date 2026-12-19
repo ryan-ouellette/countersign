@@ -64,6 +64,19 @@ def new_run_id(adapter: str, started: dt.datetime) -> str:
     return run_id
 
 
+def after_saved(project: Project, started: dt.datetime, where: Path = SCANS_DIR) -> dt.datetime:
+    """The time a new run ID is made from: when the run started, or one second after the newest saved run in `where`
+    if that is as late, so a new run ID always sorts after every earlier one (two runs in one second would otherwise be
+    ordered by their random tags, and "the newest" could be the wrong one). Used by scans, tenant captures and catalog
+    reads."""
+    for run_id in runs(project, where):
+        match = RUN_ID.fullmatch(run_id)
+        if match:
+            newest = dt.datetime.strptime(match.group("at"), "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+            return newest + dt.timedelta(seconds=1) if newest >= started else started
+    return started
+
+
 def is_git_ignored(project: Project, path: Path) -> bool:
     """True only when git confirms the path is ignored in this project's repository."""
     try:
@@ -90,7 +103,7 @@ def secret_problems(text: str, secrets: Iterable[str] = ()) -> list[str]:
 
 def save(project: Project, scan: dict, secrets: Iterable[str] = ()) -> Path:
     started = dt.datetime.strptime(scan["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-    run_id = new_run_id(scan["adapter"], started)
+    run_id = new_run_id(scan["adapter"], after_saved(project, started))
     folder = scans_dir(project)
     target = folder / f"{run_id}.json"
     if not is_git_ignored(project, target):

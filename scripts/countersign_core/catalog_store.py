@@ -150,7 +150,7 @@ def changes_since(record: Mapping[str, Any], previous: Mapping[str, Any] | None)
 def save(project: Project, record: dict, secrets: Iterable[str] = ()) -> Path:
     """Write one read whole (temporary file, then rename). Adds run_id to `record`."""
     started = dt.datetime.strptime(record["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-    run_id = scan_store.new_run_id(record["adapter"], _after_saved(project, started))
+    run_id = scan_store.new_run_id(record["adapter"], scan_store.after_saved(project, started, CATALOG_DIR))
     folder = scan_store.scans_dir(project, CATALOG_DIR)
     target = folder / f"{run_id}.json"
     if not scan_store.is_git_ignored(project, target):
@@ -168,19 +168,6 @@ def save(project: Project, record: dict, secrets: Iterable[str] = ()) -> Path:
     os.replace(temporary, target)
     record["run_id"] = run_id
     return target
-
-
-def _after_saved(project: Project, started: dt.datetime) -> dt.datetime:
-    """The time a new run ID is made from: when the read started, or one second after the newest saved read if that
-    is as late, so a read's run ID always sorts after every earlier one (two reads in one second would otherwise be
-    ordered by their random tags, and "the newest read" could be the wrong one)."""
-    newest = None
-    for run_id in runs(project):
-        match = scan_store.RUN_ID.fullmatch(run_id)
-        if match:
-            newest = dt.datetime.strptime(match.group("at"), "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
-            break
-    return newest + dt.timedelta(seconds=1) if newest is not None and newest >= started else started
 
 
 def runs(project: Project) -> list[str]:

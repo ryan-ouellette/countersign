@@ -128,3 +128,35 @@ class ScanStore(ScanProject):
                 self.assertNotIn(planted, str(raised.exception))
         self.assertEqual(scan_store.runs(self.project), [])
         json.dumps(saved)                                            # the in-memory scan is untouched otherwise
+
+
+
+class SameSecond(ScanProject):
+    """Scans and tenant captures saved in one second (the clock frozen) sort in the order they were saved, whatever
+    their random tags. The tags are fixed so the second one would sort first by tag alone: the old IDs failed every
+    time."""
+
+    def test_scans_saved_in_one_second_sort_in_order(self):
+        from unittest import mock
+        started = dt.datetime(2026, 12, 19, 10, 0, 0, tzinfo=dt.timezone.utc)
+        ids = []
+        with mock.patch.object(scan_store._random, "token_hex", side_effect=["ffffff", "eeeeee", "000000"]):
+            for _ in range(3):
+                saved = scan.run_scan(scan.FixtureScanner(self.fixture_dir), ALL_ON, FILTERS_ON, started=started)
+                ids.append(scan_store.save(self.project, saved).stem)
+        self.assertEqual(scan_store.runs(self.project), list(reversed(ids)))
+        self.assertTrue(ids[-1].startswith("20261219T100002Z-fixture-"))
+        self.assertEqual(scan_store.latest_for(self.project, "fixture")["run_id"], ids[-1])
+
+    def test_tenant_captures_saved_in_one_second_sort_in_order(self):
+        from unittest import mock
+        from countersign_core import tenant_capture as tc
+        from tests.test_tenant_capture import fixture_capture
+        ids = []
+        with mock.patch.object(scan_store._random, "token_hex", side_effect=["ffffff", "eeeeee", "000000"]):
+            for _ in range(3):
+                record = fixture_capture()
+                record["started_at"] = "2026-12-19T10:00:00Z"
+                ids.append(tc.save(self.project, record).stem)
+        self.assertEqual(tc.runs(self.project), list(reversed(ids)))
+        self.assertEqual(tc.latest_for(self.project, "fixture")["run_id"], ids[-1])
