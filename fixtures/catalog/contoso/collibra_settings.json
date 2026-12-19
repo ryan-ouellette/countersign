@@ -1,0 +1,93 @@
+{
+ "_about": "Made up. The catalog settings an organization on Collibra would set for this fixture's field names (catalog.metric_id, statuses, attribute_map, coverage, asset_types in organization.yml), laid over the demo's catalog block when the fixture answers in Collibra's shape. Used by the tests and the safety checks.",
+ "settings": {
+  "metric_id": {
+   "from": "attribute",
+   "attribute": "Metric ID",
+   "pattern": "^MET-\\d{4}$"
+  },
+  "statuses": {
+   "Candidate": "candidate",
+   "In Progress": "in_progress",
+   "Accepted": "accepted",
+   "Retired": "retired"
+  },
+  "attribute_map": {
+   "name": {
+    "name": "name",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "display_name": {
+    "name": "displayName",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "description": {
+    "name": "Definition",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "calculation_type": {
+    "name": "Calculation Type",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "unit": {
+    "name": "Unit",
+    "rule": "optional",
+    "filled_by": "ai_drafts"
+   },
+   "methodology": {
+    "name": "Calculation Methodology",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "exclusion_rules": {
+    "name": "Exclusion Criteria",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "numerator": {
+    "name": "Numerator",
+    "rule": "required_for_ratios",
+    "filled_by": "ai_drafts"
+   },
+   "denominator": {
+    "name": "Denominator",
+    "rule": "required_for_ratios",
+    "filled_by": "ai_drafts"
+   },
+   "data_source": {
+    "name": "Data Source",
+    "rule": "required",
+    "filled_by": "ai_drafts"
+   },
+   "business_owner": {
+    "name": "Business Owner",
+    "rule": "required",
+    "filled_by": "people"
+   },
+   "domain": {
+    "name": "domain",
+    "rule": "optional",
+    "filled_by": "people"
+   },
+   "notes": {
+    "name": "Notes",
+    "rule": "optional",
+    "filled_by": "people"
+   }
+  },
+  "coverage": {
+   "from": "relation",
+   "name": "covers",
+   "model_key": "Model Key"
+  },
+  "asset_types": {
+   "metric": "Metric",
+   "term": "Business Term",
+   "model": "Semantic Model"
+  }
+ }
+}

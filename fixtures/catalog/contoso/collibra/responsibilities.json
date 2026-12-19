@@ -1,0 +1,182 @@
+{
+ "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/responsibilities?limit=50: owners by role (people and one group, restricted).",
+ "answers": [
+  {
+   "total": 10,
+   "offset": 0,
+   "limit": 50,
+   "results": [
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000017",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e1",
+      "resourceType": "User"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000032",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e1",
+      "resourceType": "User"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000047",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e3",
+      "resourceType": "UserGroup"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000066",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e4",
+      "resourceType": "User"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000089",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e1",
+      "resourceType": "User"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000104",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e2",
+      "resourceType": "User"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000107",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Steward"
+     },
+     "baseResource": {
+      "id": "5d7e0000-0000-4000-8000-0000000000c1",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e1",
+      "resourceType": "User"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000110",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Steward"
+     },
+     "baseResource": {
+      "id": "5d7e0000-0000-4000-8000-0000000000c2",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e3",
+      "resourceType": "UserGroup"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000113",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Technical Steward"
+     },
+     "baseResource": {
+      "id": "7a1d0000-0000-4000-8000-0000000000b1",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e3",
+      "resourceType": "UserGroup"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000116",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Technical Steward"
+     },
+     "baseResource": {
+      "id": "7a1d0000-0000-4000-8000-0000000000b2",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e4",
+      "resourceType": "User"
+     }
+    }
+   ]
+  }
+ ]
+}

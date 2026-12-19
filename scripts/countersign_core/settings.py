@@ -39,7 +39,7 @@ from typing import Any, Callable
 
 import yaml
 
-from .ledger import ROLES, STATUSES
+from .ledger import ROLES
 from .project import Project
 
 SETTINGS_VERSION = 1
@@ -49,7 +49,7 @@ BUILT = {
     "identity": ("git_signers",),
     "ledger_store": ("jsonl",),
     "semantic_model_platform": ("dbt",),
-    "governance_catalog": ("none",),
+    "governance_catalog": ("none", "fixture"),
     "service_scanner": ("none", "fixture", "powerbi_admin_api"),
     "model_source": ("none", "pbip_folder"),
 }
@@ -57,7 +57,7 @@ LATER = {
     "identity": ("sso",),
     "ledger_store": ("postgres",),
     "semantic_model_platform": ("power_bi",),
-    "governance_catalog": ("collibra",),
+    "governance_catalog": ("openmetadata", "collibra"),
     "service_scanner": (),
     "model_source": ("repo_api", "powerbi_modeling_mcp"),
 }
@@ -72,7 +72,22 @@ NOT_ALLOWED = {
 AI_PROVIDERS = ("claude", "gemini", "ollama")
 LATER_AI_PROVIDERS = ("azure_openai",)
 LATER_SOURCE_SYSTEMS = ("snowflake", "fabric")
-ATTRIBUTE_RULES = ("required", "optional")
+# The governance catalog (Connectors C8a; docs/plans/catalog.md). countersign_core/catalog.py uses the same words.
+CATALOG_MEANINGS = ("candidate", "in_progress", "accepted", "retired")   # what a catalog status means (R-052)
+ATTRIBUTE_RULES = ("required", "optional", "required_for_ratios")         # an attribute map field's rule (R-049, R-059)
+ATTRIBUTE_FILLED_BY = ("ai_drafts", "people", "countersign")             # who fills an attribute map field
+CATALOG_SHAPES = ("openmetadata", "collibra")
+METRIC_ID_FROM = ("id", "name", "attribute")
+CERTIFIED_BY = ("status", "attribute")
+COVERAGE_FROM = ("property", "relation")
+LATER_COVERAGE_FROM = ("lineage",)
+ATTRIBUTE_MAP_NEEDS = ("name", "description")
+MAX_CATALOG_WORD = 200
+_FIELD_KEY = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_STATUS_WORD = re.compile(r"[A-Za-z][A-Za-z0-9 _\-]{0,63}")
+# Settings that moved, so an old file gets a pointer instead of "unknown key".
+MOVED = {"conventions.metric_table": "catalog.metric_table", "conventions.catalog_statuses": "catalog.statuses",
+         "conventions.catalog_attribute_map": "catalog.attribute_map"}
 
 # Sensitivity (R-091, R-033, R-004). The four levels, lowest to highest, and the floors no setting can loosen.
 LEVELS = ("public", "internal", "confidential", "restricted")
@@ -472,23 +487,88 @@ def _optional_text(key: str, value: Any, _: Project) -> list[str]:
     return [f"{key}: must be null or a name, found {_kind(value)}"]
 
 
-def _catalog_statuses(key: str, value: Any, _: Project) -> list[str]:
+def _catalog_statuses(key: str, value: Any, _: Project | None) -> list[str]:
     if not isinstance(value, dict):
-        return [f"{key}: must be a map of Countersign status to catalog status name, found {_kind(value)}"]
+        return [f"{key}: must be a map of the catalog's status name to what it means "
+                f"({', '.join(CATALOG_MEANINGS)}), found {_kind(value)}"]
     problems = []
-    for status, name in value.items():
-        if status not in STATUSES:
-            problems.append(f'{key}: unknown Countersign status "{status}"; choose from {", ".join(STATUSES)}')
-        if not isinstance(name, str) or not name.strip():
-            problems.append(f"{key}.{status}: must be a catalog status name, found {_kind(name)}")
+    for word, meaning in value.items():
+        shown = word if isinstance(word, str) and _STATUS_WORD.fullmatch(word) else None
+        if shown is None:
+            problems.append(f"{key}: a status name must be letters, digits, spaces, _ or - (one name not shown)")
+            continue
+        if meaning not in CATALOG_MEANINGS:
+            problems.append(f'{key}."{shown}": must be one of {", ".join(CATALOG_MEANINGS)}, found '
+                            f"{_shown_value(meaning) if isinstance(meaning, str) else _kind(meaning)}")
     return problems
 
 
-def _attribute_map(key: str, value: Any, _: Project) -> list[str]:
+def _catalog_word(key: str, value: Any, _: Project | None) -> list[str]:
+    if isinstance(value, str) and value.strip() and len(value) <= MAX_CATALOG_WORD and "\n" not in value:
+        return []
+    return [f"{key}: must be a catalog field or type name on one line, up to {MAX_CATALOG_WORD} characters, "
+            f"found {_kind(value) if not isinstance(value, str) else 'text that is empty, too long or on several lines'}"]
+
+
+def _optional_catalog_word(key: str, value: Any, project: Project | None) -> list[str]:
+    return [] if value is None else _catalog_word(key, value, project)
+
+
+def _attribute_map(key: str, value: Any, project: Project | None) -> list[str]:
     if not isinstance(value, dict):
-        return [f"{key}: must be a map of catalog field to required or optional, found {_kind(value)}"]
-    return [f"{key}.{field}: must be required or optional, found {_kind(rule)}"
-            for field, rule in value.items() if rule not in ATTRIBUTE_RULES]
+        return [f"{key}: must be a map of field to {{name, rule, filled_by}}, found {_kind(value)}"]
+    problems = []
+    for fieldname, entry in value.items():
+        if not isinstance(fieldname, str) or not _FIELD_KEY.fullmatch(fieldname):
+            problems.append(f"{key}: a field must be lowercase letters, digits and _ (one field not shown)")
+            continue
+        where = f"{key}.{fieldname}"
+        if not isinstance(entry, dict) or set(entry) != {"name", "rule", "filled_by"}:
+            problems.append(f"{where}: must be a map with exactly name, rule and filled_by, found "
+                            f"{_kind(entry) if not isinstance(entry, dict) else 'other keys'}")
+            continue
+        problems += _catalog_word(f"{where}.name", entry["name"], project)
+        if entry["rule"] not in ATTRIBUTE_RULES:
+            problems.append(f"{where}.rule: must be one of {', '.join(ATTRIBUTE_RULES)}, found "
+                            f"{_shown_value(entry['rule']) if isinstance(entry['rule'], str) else _kind(entry['rule'])}")
+        if entry["filled_by"] not in ATTRIBUTE_FILLED_BY:
+            problems.append(f"{where}.filled_by: must be one of {', '.join(ATTRIBUTE_FILLED_BY)}, found "
+                            f"{_shown_value(entry['filled_by']) if isinstance(entry['filled_by'], str) else _kind(entry['filled_by'])}")
+    for needed in ATTRIBUTE_MAP_NEEDS:
+        if needed not in value:
+            problems.append(f"{key}: must map {needed} (every metric has one)")
+    return problems
+
+
+def _optional_regex(key: str, value: Any, _: Project | None) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, str) or not value or len(value) > MAX_REGEX:
+        return [f"{key}: must be null or a regular expression up to {MAX_REGEX} characters, found {_kind(value)}"]
+    try:
+        compiled = re.compile(value)
+    except re.error as e:
+        return [f"{key}: not a valid regular expression ({e})"]
+    if compiled.search(""):
+        return [f"{key}: matches empty text, so it would accept any ID"]
+    return []
+
+
+def _coverage_from(key: str, value: Any, project: Project | None) -> list[str]:
+    if value in LATER_COVERAGE_FROM:
+        return [f"{key}: {value} isn't built yet; must be {' or '.join(COVERAGE_FROM)}"]
+    return _one_of(COVERAGE_FROM)(key, value, project)
+
+
+def _catalog_block(key: str, value: dict, _: Project | None) -> list[str]:
+    """Settings that need each other: an attribute the metric ID or certification is read from."""
+    problems = []
+    mid = value.get("metric_id")
+    if isinstance(mid, dict) and mid.get("from") == "attribute" and mid.get("attribute") is None:
+        problems.append(f"{key}.metric_id.attribute: must name the attribute when {key}.metric_id.from is attribute")
+    if value.get("certified_by") == "attribute" and value.get("certified_attribute") is None:
+        problems.append(f"{key}.certified_attribute: must name the attribute when {key}.certified_by is attribute")
+    return problems
 
 
 def _flag(key: str, value: Any, _: Project) -> list[str]:
@@ -1011,7 +1091,8 @@ SHAPE: dict = {
         "ledger_store": Leaf(_adapter("ledger_store"), "built; read from step 5"),
         "ai_providers": Leaf(_ai_providers, "built; enforced by the AI gateway (not agents over MCP)"),
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
-        "governance_catalog": Leaf(_adapter("governance_catalog"), "only none is built"),
+        "governance_catalog": Leaf(_adapter("governance_catalog"), "built: none, fixture (the made-up catalog in "
+                                                                   "fixtures/catalog/, no network); read only (C8a)"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
         "service_scanner": Leaf(_adapter("service_scanner"), "built: none, fixture, powerbi_admin_api; read by scan_service.py"),
         "model_source": Leaf(_adapter("model_source"), "built: none, pbip_folder (Power BI model files on disk, read "
@@ -1284,14 +1365,37 @@ SHAPE: dict = {
         "publish_owner_roles": Leaf(_toggle_off("publishing owner roles"), "not built: must stay false"),
         "role_names_to_ai": Leaf(_toggle_off("sending role names to AI"), "not built: must stay false"),
     },
+    "catalog": {
+        "sensitivity": Leaf(_any_level, "built; the level of what the catalog holds (names, definitions); people are "
+                                        "always restricted"),
+        "fixture_shape": Leaf(_one_of(CATALOG_SHAPES), "built; which recorded shape the fixture catalog answers in"),
+        "metric_id": {
+            "from": Leaf(_one_of(METRIC_ID_FROM), "built; where a metric's ID comes from: id, name or attribute"),
+            "attribute": Leaf(_optional_catalog_word, "built; the attribute holding the ID, when from is attribute"),
+            "pattern": Leaf(_optional_regex, "built; an ID that doesn't match counts as no ID yet"),
+        },
+        "statuses": Leaf(_catalog_statuses, "built; the catalog's status names -> candidate, in_progress, accepted, "
+                                            "retired (R-052); a status not listed is not checked"),
+        "certified_by": Leaf(_one_of(CERTIFIED_BY), "built; certified means accepted (status), or an attribute"),
+        "certified_attribute": Leaf(_optional_catalog_word, "built; the attribute holding certification"),
+        "attribute_map": Leaf(_attribute_map, "built; the catalog's fields for each metric attribute (R-049)"),
+        "metric_table": {
+            "name": Leaf(_optional_text, RECORDED + " until the catalog checks (C8a commit 3)"),
+            "id_column": Leaf(_optional_text, RECORDED + " until the catalog checks (C8a commit 3)"),
+        },
+        "coverage": {
+            "from": Leaf(_coverage_from, "built; where the catalog says which metrics a model covers"),
+            "name": Leaf(_optional_catalog_word, "built; the property or relation that holds it"),
+            "model_key": Leaf(_optional_catalog_word, "built; the field on a model record holding its model key"),
+        },
+        "asset_types": {
+            "metric": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a metric"),
+            "term": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a business term"),
+            "model": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a Power BI model"),
+        },
+    },
     "conventions": {
         "naming": Leaf(_naming, RECORDED),
-        "metric_table": {
-            "name": Leaf(_optional_text, RECORDED),
-            "id_column": Leaf(_optional_text, RECORDED),
-        },
-        "catalog_statuses": Leaf(_catalog_statuses, RECORDED),
-        "catalog_attribute_map": Leaf(_attribute_map, RECORDED),
     },
     "retention": {
         "backup_days": Leaf(_days, RECORDED),
@@ -1304,6 +1408,7 @@ SHAPE: dict = {
 
 
 BLOCK_RULES["signing"] = _signing_block
+BLOCK_RULES["catalog"] = _catalog_block
 BLOCK_RULES["sensitivity"] = _sensitivity_block
 BLOCK_RULES["service_rules.connections"] = _connections_block
 
@@ -1339,6 +1444,9 @@ def _walk(shape: dict, value: Any, prefix: str, project: Project) -> list[str]:
     for key in value:
         if key not in shape:
             path = f"{prefix}.{key}" if prefix else str(key)
+            if path in MOVED:
+                problems.append(f"{path}: moved to {MOVED[path]}")
+                continue
             close = difflib.get_close_matches(str(key), list(shape), n=1)
             hint = f" (did you mean {close[0]}?)" if close else ""
             problems.append(f"{path}: unknown key{hint}")

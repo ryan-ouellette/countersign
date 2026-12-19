@@ -22,7 +22,9 @@ adapters:
                                            # any other. Built: claude, gemini, ollama. Later: azure_openai.
                                            # Names only: keys stay in .env. Doesn't cover agents over MCP
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
-  governance_catalog: none                 # only none is built. Later: collibra
+  governance_catalog: fixture              # the governance catalog, read only (C8). Built: none, fixture (the
+                                           # made-up catalog in fixtures/catalog/, no network). Later:
+                                           # openmetadata (localhost only, C8b), collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
   service_scanner: fixture                 # the Power BI Service scan (read only). Built: none, fixture (the
                                            # made-up tenant in fixtures/powerbi_service/, no network) and
@@ -317,6 +319,45 @@ service_rules:                             # Service governance rules on the lat
                                            # consent, which Countersign doesn't use); always shows not built
     enabled: false                         # not built: must stay false
 
+catalog:                                   # the governance catalog (adapters.governance_catalog; Connectors C8,
+                                           # docs/plans/catalog.md). Read only: reads never go to the ledger or to AI
+  sensitivity: public                      # the level of the catalog's names and definitions (the demo catalog is made
+                                           # up); people (owners, reviewers) are always restricted
+  fixture_shape: openmetadata              # the made-up catalog answers in OpenMetadata's shape, or collibra
+  metric_id:                               # the ID people see for a metric
+    from: attribute                        # id (the catalog's stable ID), name, or attribute
+    attribute: extension.metricId          # OpenMetadata: a dotted path (extension.x is a custom property)
+    pattern: '^MET-\d{4}$'                 # an ID that doesn't match counts as no ID yet; null accepts any
+  statuses:                                # the catalog's status names -> what they mean to Countersign (R-052):
+    Draft: candidate                       # candidate, in_progress, accepted or retired. A status not listed is not
+    In Review: in_progress                 # checked. OpenMetadata's shared stages; Rejected is left out on purpose,
+    Approved: accepted                     # so it shows as not checked
+    Deprecated: retired
+  certified_by: status                     # status (accepted means certified) or attribute
+  certified_attribute: null                # the attribute holding certification, when certified_by is attribute
+  attribute_map:                           # each metric attribute (R-049): the catalog's field, its rule (required,
+                                           # optional, required_for_ratios) and who fills it (ai_drafts, people,
+                                           # countersign). Must map name and description
+    name: {name: name, rule: required, filled_by: ai_drafts}
+    display_name: {name: displayName, rule: required, filled_by: ai_drafts}
+    description: {name: description, rule: required, filled_by: ai_drafts}
+    calculation_type: {name: metricType, rule: required, filled_by: ai_drafts}
+    unit: {name: unitOfMeasurement, rule: optional, filled_by: ai_drafts}
+    methodology: {name: metricExpression.code, rule: required, filled_by: ai_drafts}
+    exclusion_rules: {name: extension.exclusions, rule: required, filled_by: ai_drafts}
+    numerator: {name: extension.numerator, rule: required_for_ratios, filled_by: ai_drafts}
+    denominator: {name: extension.denominator, rule: required_for_ratios, filled_by: ai_drafts}
+    data_source: {name: extension.dataSource, rule: required, filled_by: ai_drafts}
+    business_owner: {name: owners, rule: required, filled_by: people}
+    domain: {name: domains, rule: optional, filled_by: people}
+    notes: {name: extension.notes, rule: optional, filled_by: people}
+  metric_table: {name: null, id_column: METRIC_ID}   # R-061: the table listing a model's metric IDs (any name)
+  coverage:                                # where the catalog says which metrics a model covers
+    from: property                         # property (on the metric) or relation (Collibra); lineage isn't built
+    name: extension.models                 # the property, or the relation's role
+    model_key: extension.modelKey          # the field on a model record holding Countersign's model key
+  asset_types: {metric: null, term: null, model: null}   # Collibra only: the asset type names; OpenMetadata's are fixed
+
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver
   product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve
@@ -328,9 +369,6 @@ toggles:                                   # none of these are built yet: each m
 
 conventions:                               # recorded only: nothing uses these yet
   naming: {}                               # object type -> regular expression
-  metric_table: {name: null, id_column: null}   # R-061
-  catalog_statuses: {}                     # Countersign status -> catalog status name
-  catalog_attribute_map: {}                # catalog field -> required | optional (R-049)
 
 retention:
   backup_days: 90                          # recorded only (R-048); whole days, at least 1

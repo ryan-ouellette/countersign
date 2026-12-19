@@ -1,0 +1,41 @@
+# Fixture catalog: Contoso (made up)
+
+A stand-in governance catalog for `adapters.governance_catalog: fixture` (Connectors C8a, `docs/plans/catalog.md`).
+Every name, ID and address here is made up (`contoso.example` is a reserved example domain), and so is every field,
+asset type, relation and role name: none is copied from a real organization's catalog. It copies the Service scan's
+fixture tenant (`fixtures/powerbi_service/contoso/`): each file holds a catalog's answers in order under `answers`
+(a list call's pages), and `countersign_core/catalog_fixture.py` feeds them to the same parsers a real client will use.
+
+The same catalog is written twice, once in each answer shape, so both parsers must give the same read (a test and a
+safety check compare them). `catalog.fixture_shape` picks the shape; the demo reads OpenMetadata's.
+
+| File | What it stands in for |
+|---|---|
+| `openmetadata/metrics.json` | `GET /api/v1/metrics`: seven metrics on two pages joined by `paging.after`. Status in `entityStatus` (OpenMetadata 2.1's shared Draft, In Review, Approved stages); the metric ID, exclusions, numerator, denominator, data source, notes and covered models in custom properties (`extension`) |
+| `openmetadata/glossaryTerms.json` | `GET /api/v1/glossaryTerms`: two business terms in a Sales glossary; a metric links a term through a `Glossary` tag |
+| `openmetadata/datamodels.json` | `GET /api/v1/dashboard/datamodels`: the catalog's record of two Power BI models, each carrying Countersign's model key in a custom property |
+| `collibra/assets.json` | `GET /rest/2.0/assets`: the same 7 metrics, 2 terms and 2 models as assets, on two pages (`offset`, `limit`, `total`) |
+| `collibra/attributes.json` | `GET /rest/2.0/attributes`: Definition, Metric ID, Calculation Type and the other attributes |
+| `collibra/relations.json` | `GET /rest/2.0/relations`: which metrics each model covers (role `covers`) and which term defines a metric |
+| `collibra/responsibilities.json` | `GET /rest/2.0/responsibilities`: owners by role (three people and one group) |
+| `collibra_settings.json` | the catalog settings an organization on Collibra would set for these made-up field names, laid over the demo's block when the fixture answers in Collibra's shape |
+
+The OpenMetadata shapes follow OpenMetadata 2.1's documentation as Countersign reads it, and the Collibra shapes
+Collibra's REST 2.0 documentation; neither is a recording. C8b compares the OpenMetadata ones with the owner's local
+OpenMetadata 2.1.2 and corrects them, as C2 did for the Service fixture.
+
+What it carries, each a case a check must catch (the checks come in C8a commit 3):
+
+| Metric | Case |
+|---|---|
+| MET-0101 Net revenue | accepted and certified; covered by Contoso Sales; linked to the term Net Revenue; its notes hold an address, so they are withheld (R-037) |
+| MET-0109 Distinct orders | accepted; covered by no model (a linked measure whose metric isn't in the model's coverage, R-060 check 2) |
+| MET-0103 Average order value | in progress; covered by Contoso Sales; a weak description, "Average order." (R-053); owned by a team |
+| MET-0104 Gross margin | a status not in the map (Rejected in OpenMetadata, Under Legal Review in Collibra): not checked |
+| (no ID) Repeat customer rate | a Candidate with no metric ID yet |
+| MET-0106 Return rate | a ratio missing its denominator (R-059) |
+| MET-0107 Orders shipped late | retired |
+
+Contoso Sales (`contoso-sales`) is the made-up Power BI model in `fixtures/powerbi_model/contoso/`; Contoso Finance
+(`contoso-finance`) has a catalog record but no model on disk and no metrics linked (R-061). Owners and reviewers are
+three made-up people and one team: a read keeps them only as hashed references, counted and never named.

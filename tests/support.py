@@ -198,7 +198,7 @@ _STARTED: dict[str, str] = {}
 
 
 def start_from_known_adapters(project: Project) -> None:
-    """Every temporary copy starts on the fixture scanner and the made-up Power BI model, whatever the owner's local
+    """Every temporary copy starts on the fixture scanner, the made-up Power BI model and the made-up catalog, whatever the owner's local
     organization.yml says (it may be switched to powerbi_admin_api for a live run, list other model folders, or be laid
     out differently). Changed by meaning: layout and comments kept. Nobody signs in bulk, so a test can change
     signing.allowed_roles on its own (a bulk role must be an allowed one). The same text is worked out once per run."""
@@ -211,6 +211,8 @@ def start_from_known_adapters(project: Project) -> None:
     settings_edit.set_value(project.settings, "adapters.service_scanner", "fixture")
     settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")
     settings_edit.set_value(project.settings, "model_source.folders", [MODEL_FIXTURE_REL])
+    settings_edit.set_value(project.settings, "adapters.governance_catalog", "fixture")
+    settings_edit.set_value(project.settings, "catalog.fixture_shape", "openmetadata")
     _STARTED[text] = settings_edit._read(project.settings)
 
 

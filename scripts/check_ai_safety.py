@@ -5213,6 +5213,113 @@ def _():
     return "every byte back as it was, the ledger untouched, and the item is signed, not yet in the model"
 
 
+# ---------------------------------------------------------------- the governance catalog (Connectors C8a)
+
+CATALOG_MODULES = ("countersign_core.catalog", "countersign_core.catalog_fixture")
+_CATALOG_PROJECT = None
+
+
+def _loaded_by(*modules: str) -> set[str]:
+    import subprocess
+    probe = ("import sys\n" f"sys.path.insert(0, {str(SCRIPTS)!r})\n" f"for m in {list(modules)!r}: __import__(m)\n"
+             "print(','.join(sorted(sys.modules)))\n")
+    run = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, f"could not import {', '.join(modules)}: {run.stderr.strip()[-300:]}"
+    return set(run.stdout.strip().splitlines()[-1].split(","))
+
+
+def _catalog_reads() -> list:
+    """The made-up catalog read in both shapes, from a throwaway copy of the settings."""
+    from countersign_core import catalog, catalog_fixture, settings_edit
+    from countersign_core.service_scan import identity_patterns
+    from countersign_core.settings import load_setting
+    global _CATALOG_PROJECT
+    if _CATALOG_PROJECT is None:
+        _CATALOG_PROJECT = _scan_project("catalog")
+    project = _CATALOG_PROJECT
+    reads = []
+    for shape in ("openmetadata", "collibra"):
+        settings_edit.set_value(project.settings, "catalog.fixture_shape", shape)
+        block = load_setting(project, "catalog")
+        if shape == "collibra":
+            block = {**block, **catalog_fixture.collibra_settings(PROJECT_ROOT)}
+        config = catalog.config_from(block, "fixture", identity_patterns())
+        reads.append(catalog_fixture.FixtureCatalog(PROJECT_ROOT / catalog_fixture.FIXTURE_DIR, config).read())
+    return reads
+
+
+@check("catalog", "the catalog reader names no host and loads no network library, and no AI-side script loads it")
+def _():
+    hosts = []
+    for name in ("catalog.py", "catalog_fixture.py"):
+        text = (SCRIPTS / "countersign_core" / name).read_text(encoding="utf-8")
+        hosts += [f"{name}: {h}" for h in re.findall(r"https?://([^/\s\"']+)", text)]
+    assert not hosts, f"a catalog module names a host: {', '.join(hosts)}"
+    bad = _loaded_by(*CATALOG_MODULES) & {*AI_SCRIPTS, "streamlit", "requests", "httpx", "anthropic", "google.genai",
+                                          "http.client", "urllib.request", "socket", "powerbi_admin_api"}
+    assert not bad, f"the catalog reader loads {', '.join(sorted(bad))}"
+    reached = _loaded_by(*AI_SCRIPTS) & set(CATALOG_MODULES)
+    assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
+    return (f"the catalog modules name no host and load no gateway, network library or Power BI client; "
+            f"{', '.join(AI_SCRIPTS)} never load them")
+
+
+@check("catalog", "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it")
+def _():
+    reads = _catalog_reads()
+    people_files = [json.loads(p.read_text(encoding="utf-8"))
+                    for p in (PROJECT_ROOT / "fixtures" / "catalog" / "contoso").rglob("*.json")]
+    names: set[str] = set()
+
+    def collect(node):
+        if isinstance(node, dict):
+            if node.get("type") in ("user", "team"):
+                names.update(str(node[k]) for k in ("id", "name", "displayName", "fullyQualifiedName") if k in node)
+            owner = node.get("owner")
+            if isinstance(owner, dict) and "id" in owner:
+                names.add(str(owner["id"]))
+            for key in ("updatedBy", "createdBy", "lastModifiedBy"):
+                if isinstance(node.get(key), str):
+                    names.add(node[key])
+            for value in node.values():
+                collect(value)
+        elif isinstance(node, list):
+            for value in node:
+                collect(value)
+
+    for data in people_files:
+        collect(data)
+    assert len(names) >= 8, f"test setup: only {len(names)} person values found in the fixture"
+    planted = "contoso.example"                     # the address inside a metric's notes
+    for read in reads:
+        text = json.dumps(read.as_dict())
+        shown = sorted(n for n in names if f'"{n}"' in text)
+        assert not shown, f"the {read.shape} read keeps {len(shown)} person value(s)"
+        assert planted not in text, f"the {read.shape} read keeps a text with an address in it"
+        assert read.people() and all(re.fullmatch(r"(user|team):[0-9a-f]{12}", p) for p in read.people()), \
+            "a person isn't kept as a hashed ref"
+        assert any(m.withheld for m in read.metrics), f"the {read.shape} read withheld nothing"
+    assert reads[0].people() == reads[1].people(), "the two shapes count different people"
+    return (f"{len(names)} person values in the made-up catalog: none kept in either shape's read; "
+            f"{len(reads[0].people())} people and teams kept as hashed refs; the address in a note withheld")
+
+
+@check("catalog", "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged")
+def _():
+    # countersign_core.ledger (hashing and the role names settings.py reads) is loaded by everything that reads
+    # settings; only ledger_store opens the ledger file, and signing, snapshots and the writers are what append to it.
+    reached = _loaded_by(*CATALOG_MODULES) & {f"countersign_core.{m}" for m in
+                                              ("ledger_store", "signing", "snapshots", "pbi_items", "pbi_review",
+                                               "model_writeback", "drafts")}
+    assert not reached, f"the catalog reader loads {', '.join(sorted(reached))}"
+    ledger_file = PROJECT_ROOT / "governance" / "signoffs.jsonl"
+    before = ledger_file.read_bytes()
+    reads = _catalog_reads()
+    assert ledger_file.read_bytes() == before, "reading the catalog changed the ledger"
+    return (f"the catalog modules load no ledger store, signing, snapshot or writer code; {len(reads)} reads left "
+            f"governance/signoffs.jsonl unchanged")
+
+
 # ---------------------------------------------------------------- generated reports
 
 QUIET_REPORTS = {   # writer -> (file it writes, the call that must guard it)

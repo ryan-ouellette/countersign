@@ -1,0 +1,327 @@
+{
+ "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/assets?limit=6: 7 metrics, 2 business terms and 2 semantic models on two pages.",
+ "answers": [
+  {
+   "total": 11,
+   "offset": 0,
+   "limit": 6,
+   "results": [
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "lastModifiedOn": 1766400060000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "net_revenue",
+     "displayName": "Net revenue",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005002",
+      "resourceType": "Status",
+      "name": "Accepted"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "lastModifiedOn": 1766400120000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "distinct_orders",
+     "displayName": "Distinct orders",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005002",
+      "resourceType": "Status",
+      "name": "Accepted"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e3",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e3",
+     "lastModifiedOn": 1766400180000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "average_order_value",
+     "displayName": "Average order value",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005001",
+      "resourceType": "Status",
+      "name": "In Progress"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e4",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e4",
+     "lastModifiedOn": 1766400240000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "gross_margin",
+     "displayName": "Gross margin",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005004",
+      "resourceType": "Status",
+      "name": "Under Legal Review"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a5",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e2",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e2",
+     "lastModifiedOn": 1766400300000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "repeat_customer_rate",
+     "displayName": "Repeat customer rate",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005000",
+      "resourceType": "Status",
+      "name": "Candidate"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "lastModifiedOn": 1766400360000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "return_rate",
+     "displayName": "Return rate",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005001",
+      "resourceType": "Status",
+      "name": "In Progress"
+     }
+    }
+   ]
+  },
+  {
+   "total": 11,
+   "offset": 6,
+   "limit": 6,
+   "results": [
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e2",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e2",
+     "lastModifiedOn": 1766400420000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "orders_shipped_late",
+     "displayName": "Orders shipped late",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005003",
+      "resourceType": "Status",
+      "name": "Retired"
+     }
+    },
+    {
+     "id": "5d7e0000-0000-4000-8000-0000000000c1",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e1",
+     "lastModifiedOn": 1766400160000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "Net Revenue",
+     "displayName": "Net Revenue",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000011001",
+      "resourceType": "AssetType",
+      "name": "Business Term"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005002",
+      "resourceType": "Status",
+      "name": "Accepted"
+     }
+    },
+    {
+     "id": "5d7e0000-0000-4000-8000-0000000000c2",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e3",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e3",
+     "lastModifiedOn": 1766400220000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "Order",
+     "displayName": "Order",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000011001",
+      "resourceType": "AssetType",
+      "name": "Business Term"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005000",
+      "resourceType": "Status",
+      "name": "Candidate"
+     }
+    },
+    {
+     "id": "7a1d0000-0000-4000-8000-0000000000b1",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e3",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e3",
+     "lastModifiedOn": 1766400260000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "Contoso Sales",
+     "displayName": "Contoso Sales",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031102",
+      "resourceType": "AssetType",
+      "name": "Semantic Model"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005002",
+      "resourceType": "Status",
+      "name": "Accepted"
+     }
+    },
+    {
+     "id": "7a1d0000-0000-4000-8000-0000000000b2",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e4",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e4",
+     "lastModifiedOn": 1766400320000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "Contoso Finance",
+     "displayName": "Contoso Finance",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "domain": {
+      "id": "6b5a0000-0000-4000-8000-0000000000d1",
+      "resourceType": "Domain",
+      "name": "Sales"
+     },
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031102",
+      "resourceType": "AssetType",
+      "name": "Semantic Model"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005002",
+      "resourceType": "Status",
+      "name": "Accepted"
+     }
+    }
+   ]
+  }
+ ]
+}

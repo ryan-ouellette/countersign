@@ -1,0 +1,72 @@
+{
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/glossaryTerms?fields=owners,reviewers&limit=10: two terms in the Sales glossary.",
+ "answers": [
+  {
+   "data": [
+    {
+     "id": "5d7e0000-0000-4000-8000-0000000000c1",
+     "name": "Net Revenue",
+     "fullyQualifiedName": "Sales.Net Revenue",
+     "displayName": "Net Revenue",
+     "description": "Money the business keeps from completed sales after returns, before costs.",
+     "glossary": {
+      "id": "4c3b0000-0000-4000-8000-0000000000f1",
+      "type": "glossary",
+      "name": "Sales",
+      "fullyQualifiedName": "Sales"
+     },
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e1",
+       "type": "user",
+       "name": "jordan",
+       "fullyQualifiedName": "jordan",
+       "displayName": "Jordan Sample",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "synonyms": [],
+     "entityStatus": "Approved",
+     "version": 0.2,
+     "updatedAt": 1766400160000,
+     "updatedBy": "jordan",
+     "deleted": false
+    },
+    {
+     "id": "5d7e0000-0000-4000-8000-0000000000c2",
+     "name": "Order",
+     "fullyQualifiedName": "Sales.Order",
+     "displayName": "Order",
+     "description": "A customer's request to buy one or more products, placed in one checkout.",
+     "glossary": {
+      "id": "4c3b0000-0000-4000-8000-0000000000f1",
+      "type": "glossary",
+      "name": "Sales",
+      "fullyQualifiedName": "Sales"
+     },
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e3",
+       "type": "team",
+       "name": "sales-analytics",
+       "fullyQualifiedName": "sales-analytics",
+       "displayName": "Sales Analytics",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "synonyms": [],
+     "entityStatus": "Draft",
+     "version": 0.1,
+     "updatedAt": 1766400220000,
+     "updatedBy": "sales-analytics",
+     "deleted": false
+    }
+   ],
+   "paging": {
+    "total": 2
+   }
+  }
+ ]
+}

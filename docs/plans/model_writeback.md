@@ -434,6 +434,9 @@ None is free enough to bring along. **R-057's saved choice comes closest**, sinc
 description. C7 writes exactly the signed text, so an added ending would show as `CHANGED IN MODEL`. I suggest that the ending
 becomes part of the text you sign. Nothing to decide now.
 
+Settled in `docs/plans/catalog.md` section 4 (approved 2026-12-17): design B. The signed text is the body only, and the
+ending is built from the signed link, so a catalog rename never voids a description's signature.
+
 ## 13. Docs and statuses
 
 | Place | Before | After |

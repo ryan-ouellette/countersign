@@ -140,7 +140,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/load_fec.py`, `profile_data.py` | Loader and profiler |
 | `scripts/check_governance.py` + `governance/rubric.yml` | Rubric as code |
 | `scripts/countersign_core/rules.py` | Rule results: passed, failed or not checked. Each check declares the access it needs (`Access`) and its kind (automatic; AI-assisted and attestation reserved, always not checked). `dbt_state.dbt_access` says what the dbt project offers; the Service rules plug in the same way later |
-| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, sensitivity defaults and ceilings, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Read by the check, the identity core (`adapters.identity`, `signing.allowed_roles`, from step 4), the ledger store (`adapters.ledger_store`, step 5), the AI gateway (`adapters.ai_providers`, on every call, step 6; the `sensitivity` block, step 8) and the Status screen. The sensitivity floors are settings rules: unclassified at least confidential, no ceiling above confidential, gemini always public-only, sample values for public columns only. New organizations copy `governance/templates/organization.yml` |
+| `governance/organization.yml` + `scripts/countersign_core/settings.py` + `scripts/check_settings.py` | Organization settings: adapters, toggles, sensitivity defaults and ceilings, conventions, retention. Every key required; unbuilt toggles and adapters must keep their defaults. Read by the check, the identity core (`adapters.identity`, `signing.allowed_roles`, from step 4), the ledger store (`adapters.ledger_store`, step 5), the AI gateway (`adapters.ai_providers`, on every call, step 6; the `sensitivity` block, step 8), the catalog reader (`adapters.governance_catalog` and the `catalog:` block, C8a) and the Status screen. The sensitivity floors are settings rules: unclassified at least confidential, no ceiling above confidential, gemini always public-only, sample values for public columns only. New organizations copy `governance/templates/organization.yml` |
 | `scripts/countersign_core/identity.py` | The identity interface (`IdentitySource`: `current`, `signer_for`, `confirms`, `people`, `ledger_fields`) and its one implementation, `GitSigners`; the core's role rules and `acting()`, worked out once per confirmation, whose `entry_fields()` every ledger entry copies |
 | `scripts/draft_metric.py` | Shared drafting core: evidence, checks, stamping, apply |
 | `scripts/sign.py` + `scripts/countersign_core/` | Sign-off command (status, verify, sign, revoke, backfill-snapshots, check-append) over the plain Python core: items, fingerprints, ledger, signing, snapshots, drafts, and the read-only inbox and review used by the review app |
@@ -169,6 +169,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/tenant_capture.py` + `fixtures/powerbi_service/contoso/tenant/` | The tenant capture (C4b, `scan_service.py --tenant`): tenant settings, connections and gateways shared with the scanner, capacities, pipelines, apps and app users; each part present, partial or missing with why (a failed call is never an empty list); credential details and public keys never saved; classification (security groups, admins, users, publishers and non-Boolean/Integer setting values restricted, plus the identity patterns); counts; the content fingerprint; `--setting-names` (Microsoft's catalogue, never state or a value); saved in the git-ignored `scans/tenant/`, pruned per adapter and tenant (`tenant_capture.keep_runs`). No rules yet |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
+| `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
 | `scripts/scan_model.py` + `countersign_core/pbip_model.py` | Power BI model files (C5, R-047): `scan_model.py --read` prints counts only for each configured PBIP model; `pbip_model.py` builds the model (tables, columns, measures, descriptions, display folders, summarize settings, relationships, synonyms, roles, AI instructions) with each item's key (`pbi:<model>:<kind>:<table>[:<item>]`), lineageTag, file and lines, and fingerprint, for C6 and C7; people inside any text restricted |
@@ -185,7 +186,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C7 (writing to the model) done; C8 next
+## Current work: Connectors phase, step C8 (the catalog), C8a in progress
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -347,6 +348,17 @@ the typed count, backups, the write log, `--undo`; only `///` lines change, and 
 still read every time. **Commit 3 is built:** the owner wrote the 42 FEC descriptions (2026-12-17) and checked them in Desktop: 45 of 45 signed and in
 the model, FEC checks 59 passed, 0 failed, 0 not checked (`tests/test_fec_model.py` pins it, fingerprint `4b4e013c76103986`); the
 first line of `governance/model_writes.jsonl` records it. C7 is done.
+
+C8 is `docs/plans/catalog.md` (approved 2026-12-17 with all 12 recommendations and four additions; five parts, C8a to
+C8e). The metric ending is design B: the description signed is the body only, and the ending ("Metric: Net revenue
+(MET-0101)") is built from the signed link (C8c). C8a reads a catalog offline, in three commits. **Commit 1 is built:**
+`adapters.governance_catalog` gains `fixture` (the committed demo); the `catalog:` block in `organization.yml` (level,
+fixture shape, metric ID, status map, certification, attribute map, metric table, coverage, Collibra asset types),
+replacing the three recorded-only `conventions.*` catalog keys; `countersign_core/catalog.py` (the interface, a
+capabilities record, the OpenMetadata and Collibra parsers, people kept only as hashed refs, the metric ending's
+pattern) and `catalog_fixture.py`; the made-up catalog in `fixtures/catalog/contoso/` in both answer shapes; three
+safety checks in a new group `catalog`. No network, nothing to AI or the ledger. C8b (the owner's local OpenMetadata
+2.1.2, localhost only) needs the network allow-list change the owner approved.
 
 ## Earlier: step 2, the review app
 

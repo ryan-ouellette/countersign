@@ -25,7 +25,8 @@ adapters:
                                            # (they get the mcp_agent ceiling in the sensitivity block), so an empty
                                            # list does not mean all AI is off
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
-  governance_catalog: none                 # only none is built. Later: collibra
+  governance_catalog: none                 # the governance catalog, read only. Built: none, fixture (a
+                                           # made-up catalog, no network). Later: openmetadata, collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
   service_scanner: none                    # the Power BI Service scan (read only). none: no scan, so every
                                            # Service rule shows "not checked". fixture is a made-up tenant
@@ -314,6 +315,62 @@ service_rules:                             # Service governance rules on the lat
                                            # consent, which Countersign doesn't use); always shows not built
     enabled: false                         # not built: must stay false
 
+catalog:                                   # the governance catalog (adapters.governance_catalog). Read only: reads
+                                           # never go to the ledger or to AI
+  sensitivity: internal                    # the level of the catalog's names and definitions; people are always
+                                           # restricted
+  fixture_shape: openmetadata              # only for the fixture adapter: openmetadata or collibra
+  metric_id:                               # the ID people see for a metric
+    from: id                               # id (the catalog's stable ID), name, or attribute
+    attribute: null                        # the attribute holding the ID, when from is attribute
+    pattern: null                          # an ID that doesn't match counts as no ID yet; null accepts any
+  statuses:                                # your catalog's status names -> candidate, in_progress, accepted or
+    Candidate: candidate                   # retired (R-052). A status not listed is not checked. "Returned for
+    In Progress: in_progress               # changes" is a workflow action, not a status
+    Accepted: accepted
+  certified_by: status                     # status (accepted means certified) or attribute
+  certified_attribute: null                # the attribute holding certification, when certified_by is attribute
+  attribute_map:                           # the default map (R-049): rename each name to your catalog's own field,
+                                           # trim or add fields. rule: required, optional or required_for_ratios;
+                                           # filled_by: ai_drafts (a person signs), people or countersign
+    name: {name: Name, rule: required, filled_by: ai_drafts}
+    short_name: {name: Short Name, rule: optional, filled_by: ai_drafts}
+    display_name: {name: Display Name, rule: optional, filled_by: ai_drafts}
+    description: {name: Description, rule: required, filled_by: ai_drafts}
+    business_definition: {name: Business Definition, rule: optional, filled_by: ai_drafts}
+    extended_definition: {name: Extended Definition, rule: optional, filled_by: ai_drafts}
+    technical_definition: {name: Technical Definition, rule: optional, filled_by: ai_drafts}
+    calculation_type: {name: Calculation Type, rule: required, filled_by: ai_drafts}
+    format: {name: Format, rule: optional, filled_by: ai_drafts}
+    unit: {name: Unit, rule: optional, filled_by: ai_drafts}
+    methodology: {name: Calculation Methodology, rule: required, filled_by: ai_drafts}
+    inclusion_rules: {name: Inclusion Rules, rule: optional, filled_by: ai_drafts}
+    exclusion_rules: {name: Exclusion Rules, rule: required, filled_by: ai_drafts}
+    numerator: {name: Numerator, rule: required_for_ratios, filled_by: ai_drafts}
+    denominator: {name: Denominator, rule: required_for_ratios, filled_by: ai_drafts}
+    target_direction: {name: Target Direction, rule: optional, filled_by: ai_drafts}
+    period_aggregation: {name: Period Aggregation, rule: optional, filled_by: ai_drafts}
+    refresh_cadence: {name: Refresh Cadence, rule: optional, filled_by: ai_drafts}
+    data_source: {name: Data Source, rule: required, filled_by: ai_drafts}
+    business_owner: {name: Business Owner, rule: required, filled_by: people}
+    product_owner: {name: Product Owner, rule: optional, filled_by: people}
+    enterprise_owner: {name: Enterprise Owner, rule: optional, filled_by: people}
+    domain: {name: Domain, rule: optional, filled_by: people}
+    group: {name: Group, rule: optional, filled_by: people}
+    subgroup: {name: Subgroup, rule: optional, filled_by: people}
+    display_order: {name: Display Order, rule: optional, filled_by: people}
+    goal: {name: Goal, rule: optional, filled_by: people}
+    notes: {name: Notes, rule: optional, filled_by: people}
+    active: {name: Active, rule: optional, filled_by: people}
+    hidden: {name: Hidden, rule: optional, filled_by: people}
+    used_in_reports: {name: Used In Reports, rule: optional, filled_by: countersign}
+  metric_table: {name: null, id_column: null}   # R-061: the table listing a model's metric IDs; null: not checked
+  coverage:                                # where the catalog says which metrics a model covers
+    from: relation                         # property (on the metric) or relation; lineage isn't built
+    name: null                             # the property, or the relation's role
+    model_key: null                        # the field on a model record holding Countersign's model key
+  asset_types: {metric: null, term: null, model: null}   # Collibra only: the asset type names
+
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # the Countersign signer can't also be the catalog approver
   product_owner_sign_and_approve: {default: false, per_model: {}}  # a Product Owner may both sign and approve
@@ -325,9 +382,6 @@ toggles:                                   # none of these are built yet: each m
 
 conventions:                               # recorded only: nothing uses these yet
   naming: {}                               # object type -> regular expression
-  metric_table: {name: null, id_column: null}
-  catalog_statuses: {}                     # Countersign status -> catalog status name
-  catalog_attribute_map: {}                # catalog field -> required | optional
 
 retention:
   backup_days: 90                          # recorded only; whole days, at least 1

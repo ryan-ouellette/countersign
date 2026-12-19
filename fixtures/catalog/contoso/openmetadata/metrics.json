@@ -1,0 +1,351 @@
+{
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/metrics?fields=owners,reviewers,domains,tags,extension&limit=4: seven metrics on two pages.",
+ "answers": [
+  {
+   "data": [
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+     "name": "net_revenue",
+     "fullyQualifiedName": "net_revenue",
+     "displayName": "Net revenue",
+     "description": "Revenue from completed orders after returns, in US dollars. Excludes tax, shipping and cancelled orders.",
+     "metricType": "SUM",
+     "unitOfMeasurement": "DOLLARS",
+     "granularity": "DAY",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e1",
+       "type": "user",
+       "name": "jordan",
+       "fullyQualifiedName": "jordan",
+       "displayName": "Jordan Sample",
+       "deleted": false
+      }
+     ],
+     "reviewers": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e2",
+       "type": "user",
+       "name": "alex",
+       "fullyQualifiedName": "alex",
+       "displayName": "Alex Example",
+       "deleted": false
+      }
+     ],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [
+      {
+       "tagFQN": "Sales.Net Revenue",
+       "source": "Glossary",
+       "labelType": "Manual",
+       "state": "Confirmed"
+      }
+     ],
+     "entityStatus": "Approved",
+     "extension": {
+      "models": [
+       "contoso-sales"
+      ],
+      "metricId": "MET-0101",
+      "exclusions": "Tax, shipping and cancelled orders.",
+      "dataSource": "Sales orders in the SalesDW warehouse",
+      "notes": "Questions about this metric go to jordan@contoso.example"
+     },
+     "version": 0.4,
+     "updatedAt": 1766400060000,
+     "updatedBy": "jordan",
+     "deleted": false,
+     "metricExpression": {
+      "language": "SQL",
+      "code": "SUM(amount) - SUM(return_amount)"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+     "name": "distinct_orders",
+     "fullyQualifiedName": "distinct_orders",
+     "displayName": "Distinct orders",
+     "description": "Number of distinct completed orders placed by customers, counted by order ID. Excludes cancelled and test orders.",
+     "metricType": "COUNT",
+     "unitOfMeasurement": "COUNT",
+     "granularity": "DAY",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e1",
+       "type": "user",
+       "name": "jordan",
+       "fullyQualifiedName": "jordan",
+       "displayName": "Jordan Sample",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [],
+     "entityStatus": "Approved",
+     "extension": {
+      "models": [],
+      "metricId": "MET-0109",
+      "exclusions": "Cancelled and test orders.",
+      "dataSource": "Sales orders in the SalesDW warehouse"
+     },
+     "version": 0.3,
+     "updatedAt": 1766400120000,
+     "updatedBy": "jordan",
+     "deleted": false,
+     "metricExpression": {
+      "language": "SQL",
+      "code": "COUNT(DISTINCT order_id)"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+     "name": "average_order_value",
+     "fullyQualifiedName": "average_order_value",
+     "displayName": "Average order value",
+     "description": "Average order.",
+     "metricType": "AVERAGE",
+     "unitOfMeasurement": "DOLLARS",
+     "granularity": "DAY",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e3",
+       "type": "team",
+       "name": "sales-analytics",
+       "fullyQualifiedName": "sales-analytics",
+       "displayName": "Sales Analytics",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [],
+     "entityStatus": "In Review",
+     "extension": {
+      "models": [
+       "contoso-sales"
+      ],
+      "metricId": "MET-0103",
+      "exclusions": "None.",
+      "dataSource": "Sales orders in the SalesDW warehouse"
+     },
+     "version": 0.2,
+     "updatedAt": 1766400180000,
+     "updatedBy": "sales-analytics",
+     "deleted": false,
+     "metricExpression": {
+      "language": "SQL",
+      "code": "SUM(amount) / COUNT(DISTINCT order_id)"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+     "name": "gross_margin",
+     "fullyQualifiedName": "gross_margin",
+     "displayName": "Gross margin",
+     "description": "Revenue minus the cost of goods sold, as a share of revenue, for completed orders. Excludes returns.",
+     "metricType": "PERCENTAGE",
+     "unitOfMeasurement": "PERCENTAGE",
+     "granularity": "DAY",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e4",
+       "type": "user",
+       "name": "taylor",
+       "fullyQualifiedName": "taylor",
+       "displayName": "Taylor Placeholder",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [],
+     "entityStatus": "Rejected",
+     "extension": {
+      "models": [],
+      "metricId": "MET-0104",
+      "exclusions": "Returns.",
+      "numerator": "Revenue minus the cost of goods sold",
+      "denominator": "Revenue",
+      "dataSource": "Sales orders in the SalesDW warehouse"
+     },
+     "version": 0.5,
+     "updatedAt": 1766400240000,
+     "updatedBy": "taylor",
+     "deleted": false,
+     "metricExpression": {
+      "language": "SQL",
+      "code": "(SUM(amount) - SUM(cost)) / SUM(amount)"
+     }
+    }
+   ],
+   "paging": {
+    "after": "bWV0cmljOjQ=",
+    "total": 7
+   }
+  },
+  {
+   "data": [
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a5",
+     "name": "repeat_customer_rate",
+     "fullyQualifiedName": "repeat_customer_rate",
+     "displayName": "Repeat customer rate",
+     "description": "Share of customers who placed more than one completed order in the period.",
+     "metricType": "RATIO",
+     "unitOfMeasurement": "PERCENTAGE",
+     "granularity": "DAY",
+     "owners": [],
+     "reviewers": [],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [],
+     "entityStatus": "Draft",
+     "extension": {
+      "models": []
+     },
+     "version": 0.1,
+     "updatedAt": 1766400300000,
+     "updatedBy": "alex",
+     "deleted": false
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+     "name": "return_rate",
+     "fullyQualifiedName": "return_rate",
+     "displayName": "Return rate",
+     "description": "Share of completed orders returned within 30 days, as a percentage of all completed orders.",
+     "metricType": "RATIO",
+     "unitOfMeasurement": "PERCENTAGE",
+     "granularity": "DAY",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e1",
+       "type": "user",
+       "name": "jordan",
+       "fullyQualifiedName": "jordan",
+       "displayName": "Jordan Sample",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [],
+     "entityStatus": "In Review",
+     "extension": {
+      "models": [],
+      "metricId": "MET-0106",
+      "exclusions": "Orders cancelled before shipping.",
+      "numerator": "Completed orders returned within 30 days",
+      "dataSource": "Sales orders in the SalesDW warehouse"
+     },
+     "version": 0.2,
+     "updatedAt": 1766400360000,
+     "updatedBy": "jordan",
+     "deleted": false,
+     "metricExpression": {
+      "language": "SQL",
+      "code": "COUNT(returned_order_id) / COUNT(order_id)"
+     }
+    },
+    {
+     "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+     "name": "orders_shipped_late",
+     "fullyQualifiedName": "orders_shipped_late",
+     "displayName": "Orders shipped late",
+     "description": "Number of completed orders shipped after the promised date. Replaced by on-time delivery rate.",
+     "metricType": "COUNT",
+     "unitOfMeasurement": "COUNT",
+     "granularity": "DAY",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e2",
+       "type": "user",
+       "name": "alex",
+       "fullyQualifiedName": "alex",
+       "displayName": "Alex Example",
+       "deleted": false
+      }
+     ],
+     "reviewers": [],
+     "domains": [
+      {
+       "id": "6b5a0000-0000-4000-8000-0000000000d1",
+       "type": "domain",
+       "name": "Sales",
+       "fullyQualifiedName": "Sales",
+       "displayName": "Sales"
+      }
+     ],
+     "tags": [],
+     "entityStatus": "Deprecated",
+     "extension": {
+      "models": [],
+      "metricId": "MET-0107",
+      "exclusions": "Orders cancelled before shipping.",
+      "dataSource": "Sales orders in the SalesDW warehouse"
+     },
+     "version": 1.1,
+     "updatedAt": 1766400420000,
+     "updatedBy": "alex",
+     "deleted": false,
+     "metricExpression": {
+      "language": "SQL",
+      "code": "COUNT(late_order_id)"
+     }
+    }
+   ],
+   "paging": {
+    "before": "bWV0cmljOjU=",
+    "total": 7
+   }
+  }
+ ]
+}

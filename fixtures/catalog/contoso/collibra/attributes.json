@@ -1,0 +1,761 @@
+{
+ "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/attributes?limit=50: every attribute of those assets.",
+ "answers": [
+  {
+   "total": 53,
+   "offset": 0,
+   "limit": 50,
+   "results": [
+    {
+     "id": "a77a0000-0000-4000-8000-000000000001",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "Revenue from completed orders after returns, in US dollars. Excludes tax, shipping and cancelled orders."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000003",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0101"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000005",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "SUM"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000007",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "DOLLARS"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000009",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "SUM(amount) - SUM(return_amount)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000011",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "Tax, shipping and cancelled orders."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000013",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "Sales orders in the SalesDW warehouse"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000015",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000016",
+      "resourceType": "AttributeType",
+      "name": "Notes"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
+      "resourceType": "Asset"
+     },
+     "value": "Questions about this metric go to jordan@contoso.example"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000018",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000019",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "Number of distinct completed orders placed by customers, counted by order ID. Excludes cancelled and test orders."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000020",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000021",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0109"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000022",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000023",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000024",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000025",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000026",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000027",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT(DISTINCT order_id)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000028",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000029",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "Cancelled and test orders."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000030",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000031",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a2",
+      "resourceType": "Asset"
+     },
+     "value": "Sales orders in the SalesDW warehouse"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000033",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000034",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "Average order."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000035",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000036",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0103"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000037",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000038",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "AVERAGE"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000039",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000040",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "DOLLARS"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000041",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000042",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "SUM(amount) / COUNT(DISTINCT order_id)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000043",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000044",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "None."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000045",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000046",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a3",
+      "resourceType": "Asset"
+     },
+     "value": "Sales orders in the SalesDW warehouse"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000048",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000049",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "Revenue minus the cost of goods sold, as a share of revenue, for completed orders. Excludes returns."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000050",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000051",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0104"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000052",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000053",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "PERCENTAGE"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000054",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000055",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "PERCENTAGE"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000056",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000057",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "(SUM(amount) - SUM(cost)) / SUM(amount)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000058",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000059",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "Returns."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000060",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000061",
+      "resourceType": "AttributeType",
+      "name": "Numerator"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "Revenue minus the cost of goods sold"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000062",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000063",
+      "resourceType": "AttributeType",
+      "name": "Denominator"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "Revenue"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000064",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000065",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a4",
+      "resourceType": "Asset"
+     },
+     "value": "Sales orders in the SalesDW warehouse"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000067",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000068",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a5",
+      "resourceType": "Asset"
+     },
+     "value": "Share of customers who placed more than one completed order in the period."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000069",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000070",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a5",
+      "resourceType": "Asset"
+     },
+     "value": "RATIO"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000071",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000072",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a5",
+      "resourceType": "Asset"
+     },
+     "value": "PERCENTAGE"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000073",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000074",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "Share of completed orders returned within 30 days, as a percentage of all completed orders."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000075",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000076",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0106"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000077",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000078",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "RATIO"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000079",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000080",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "PERCENTAGE"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000081",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000082",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT(returned_order_id) / COUNT(order_id)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000083",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000084",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "Orders cancelled before shipping."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000085",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000086",
+      "resourceType": "AttributeType",
+      "name": "Numerator"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "Completed orders returned within 30 days"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000087",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000088",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
+      "resourceType": "Asset"
+     },
+     "value": "Sales orders in the SalesDW warehouse"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000090",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000091",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "Number of completed orders shipped after the promised date. Replaced by on-time delivery rate."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000092",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000093",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0107"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000094",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000095",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000096",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000097",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000098",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000099",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT(late_order_id)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000100",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000101",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "Orders cancelled before shipping."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000102",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000103",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
+      "resourceType": "Asset"
+     },
+     "value": "Sales orders in the SalesDW warehouse"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000105",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000106",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "5d7e0000-0000-4000-8000-0000000000c1",
+      "resourceType": "Asset"
+     },
+     "value": "Money the business keeps from completed sales after returns, before costs."
+    }
+   ]
+  },
+  {
+   "total": 53,
+   "offset": 50,
+   "limit": 50,
+   "results": [
+    {
+     "id": "a77a0000-0000-4000-8000-000000000108",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000109",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "5d7e0000-0000-4000-8000-0000000000c2",
+      "resourceType": "Asset"
+     },
+     "value": "A customer's request to buy one or more products, placed in one checkout."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000111",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000112",
+      "resourceType": "AttributeType",
+      "name": "Model Key"
+     },
+     "asset": {
+      "id": "7a1d0000-0000-4000-8000-0000000000b1",
+      "resourceType": "Asset"
+     },
+     "value": "contoso-sales"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000114",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000115",
+      "resourceType": "AttributeType",
+      "name": "Model Key"
+     },
+     "asset": {
+      "id": "7a1d0000-0000-4000-8000-0000000000b2",
+      "resourceType": "Asset"
+     },
+     "value": "contoso-finance"
+    }
+   ]
+  }
+ ]
+}

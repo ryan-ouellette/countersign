@@ -23,7 +23,12 @@ from countersign_core.settings import SettingsError, load_settings, settings_pro
 
 
 def _show(value) -> str:
-    return json.dumps(value) if not isinstance(value, str) else value
+    if isinstance(value, str):
+        return value
+    text = json.dumps(value)
+    if len(text) > 60 and isinstance(value, (dict, list)):          # a long map (the catalog's attribute map) as a count
+        return f"({len(value)} {'entries' if isinstance(value, dict) else 'items'})"
+    return text
 
 
 def main() -> int:

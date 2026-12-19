@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-17T23:00:18",
+  "checked_at": "2026-12-18T00:16:40",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 149,
+  "passed": 152,
   "failed": 0,
   "not_checked": 0,
-  "total": 149,
+  "total": 152,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "50 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "52 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "159 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "172 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "382 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "395 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1034,6 +1034,27 @@
       "status": "passed",
       "passed": true,
       "detail": "every byte back as it was, the ledger untouched, and the item is signed, not yet in the model"
+    },
+    {
+      "group": "catalog",
+      "check": "the catalog reader names no host and loads no network library, and no AI-side script loads it",
+      "status": "passed",
+      "passed": true,
+      "detail": "the catalog modules name no host and load no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server never load them"
+    },
+    {
+      "group": "catalog",
+      "check": "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it",
+      "status": "passed",
+      "passed": true,
+      "detail": "12 person values in the made-up catalog: none kept in either shape's read; 4 people and teams kept as hashed refs; the address in a note withheld"
+    },
+    {
+      "group": "catalog",
+      "check": "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged",
+      "status": "passed",
+      "passed": true,
+      "detail": "the catalog modules load no ledger store, signing, snapshot or writer code; 2 reads left governance/signoffs.jsonl unchanged"
     },
     {
       "group": "reports",
