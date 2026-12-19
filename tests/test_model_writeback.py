@@ -468,6 +468,33 @@ class Undo(WriteProject):
         kept = [b.backup_id for b in mw.backups(self.project)]
         self.assertEqual((len(kept), kept[0]), (2, last))
 
+    def test_backups_made_in_one_second_keep_their_order_after_pruning(self):
+        """CI #19: with every backup in the same second, pruning freed the plain name, the next backup took it, and it
+        sorted as the oldest. With the clock frozen on the first backup's second this happens every time."""
+        import datetime as dt
+        settings_edit.set_value(self.project.settings, "model_writeback.keep_backups", 2)
+        stamp = self.first.backup_id[:16]
+        frozen = dt.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+        made = [self.first.backup_id]
+        with mock.patch.object(mw, "_now", return_value=frozen):
+            for _ in range(4):
+                made.append(self.undo(made[-1]).backup_id)
+        self.assertEqual(made, [f"{stamp}-contoso-sales"] + [f"{stamp}-contoso-sales-{n:03d}" for n in range(2, 6)])
+        self.assertEqual([b.backup_id for b in mw.backups(self.project)], [made[-1], made[-2]])
+
+    def test_a_new_backup_sorts_after_old_unpadded_names_and_a_later_stamp(self):
+        root = self.project.model_backups_dir / "contoso-sales"
+        for name in ("20261201T000000Z-contoso-sales", "20261201T000000Z-contoso-sales-2",
+                     "20261201T000000Z-contoso-sales-10", "20261201T000000Z-contoso-sales-3"):
+            (root / name).mkdir(parents=True)
+        order = [f.name[len("20261201T000000Z-contoso-sales"):] for f in mw._backup_folders(self.project, "contoso-sales")
+                 if f.name.startswith("20261201")]
+        self.assertEqual(order, ["", "-2", "-3", "-10"])
+        newest = mw._backup_folders(self.project, "contoso-sales")[-1].name
+        self.assertEqual(mw._new_backup_id(self.project, "contoso-sales", "20261130T000000Z")[:16], newest[:16])
+        self.assertEqual(mw._new_backup_id(self.project, "contoso-sales", "20991231T235959Z"),
+                         "20991231T235959Z-contoso-sales")
+
 
 class LogAndBackup(WriteProject):
     def test_an_undo_gives_back_oddly_written_lines(self):

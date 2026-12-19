@@ -492,7 +492,16 @@ def _backup_folders(project: Project, model: str | None = None) -> list[Path]:
     root = project.model_backups_dir
     found = [b for m in (root.iterdir() if root.is_dir() else ()) if m.is_dir() and model in (None, m.name)
              for b in m.iterdir() if b.is_dir() and BACKUP_ID.fullmatch(b.name)]
-    return sorted(found, key=lambda b: (b.name[:16], len(b.name), b.name))
+    return sorted(found, key=_order)
+
+
+def _order(folder: Path) -> tuple[str, int, str]:
+    """A backup's place in time: its stamp, then its number within that second (the plain name is 1; "-2" and "-002"
+    are both 2, so the older unpadded names still sort right)."""
+    stamp, rest = folder.name[:16], folder.name[16:]
+    tail = rest[len(folder.parent.name) + 1:] if rest.startswith(f"-{folder.parent.name}") else rest
+    number = int(tail[1:]) if re.fullmatch(r"-\d+", tail) else 1
+    return stamp, number, folder.name
 
 
 def _read_backup(folder: Path) -> tuple[dict, dict[str, bytes]]:
@@ -616,12 +625,9 @@ def _hashes(plan: Plan, edits: list[Edit]) -> list[dict]:
 
 def _save_backup(plan: Plan, files: list[FileChange]) -> Path:
     """Exact copies of the files about to change, read back to check them."""
-    stamp, parent = _now().strftime("%Y%m%dT%H%M%SZ"), plan.project.model_backups_dir / plan.model
+    parent = plan.project.model_backups_dir / plan.model
     parent.mkdir(parents=True, exist_ok=True)
-    backup_id, n = f"{stamp}-{plan.model}", 1
-    while (parent / backup_id).exists():
-        n += 1
-        backup_id = f"{stamp}-{plan.model}-{n}"
+    backup_id = _new_backup_id(plan.project, plan.model, _now().strftime("%Y%m%dT%H%M%SZ"))
     folder = parent / backup_id
     manifest = {"backup_id": backup_id, "model": plan.model, "made_for": plan.event, "undoes": plan.undoes, "run_by": plan.run_by,
                 "files": []}
@@ -639,6 +645,20 @@ def _save_backup(plan: Plan, files: list[FileChange]) -> Path:
     if saved != {f.file: f.before for f in files}:
         raise WritebackError("the backup didn't read back as it was written, so nothing was written to the model")
     return folder
+
+
+def _new_backup_id(project: Project, model: str, stamp: str) -> str:
+    """A backup ID that sorts after every backup of this model, so the newest is never mistaken for an older one: the
+    plain "STAMP-model" for the first backup in a second, then "STAMP-model-002", "-003" ... above the highest number
+    already used in that second (a name freed by pruning is never used again). If the newest backup's stamp is later
+    than the clock, its stamp is used."""
+    existing = _backup_folders(project, model)
+    if not existing:
+        return f"{stamp}-{model}"
+    newest_stamp, newest_number, _ = _order(existing[-1])
+    if newest_stamp < stamp:
+        return f"{stamp}-{model}"
+    return f"{newest_stamp}-{model}-{newest_number + 1:03d}"
 
 
 def _prune(project: Project, model: str) -> None:
