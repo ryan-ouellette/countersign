@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension&limit=10: the catalog's record of two Power BI models, each with Countersign's model key in a custom property.",
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension,columns&limit=100: the catalog's record of two Power BI models, each with Countersign's model key in a custom property. Contoso Finance lists one table (a column with child columns: Ledger), with no METRIC_ID column, and covers two metrics, so the catalog-only R-061 line (catalog.model_shell, C8b) fails.",
  "answers": [
   {
    "data": [
@@ -50,7 +50,34 @@
       "fullyQualifiedName": "contoso_powerbi"
      },
      "serviceType": "PowerBI",
-     "columns": [],
+     "columns": [
+      {
+       "name": "Ledger",
+       "displayName": "Ledger",
+       "dataType": "TABLE",
+       "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger",
+       "children": [
+        {
+         "name": "Account",
+         "displayName": "Account",
+         "dataType": "STRING",
+         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Account"
+        },
+        {
+         "name": "Amount",
+         "displayName": "Amount",
+         "dataType": "DECIMAL",
+         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Amount"
+        },
+        {
+         "name": "Posting Date",
+         "displayName": "Posting Date",
+         "dataType": "DATE",
+         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Posting Date"
+        }
+       ]
+      }
+     ],
      "owners": [
       {
        "id": "9d0c0000-0000-4000-8000-0000000000e4",

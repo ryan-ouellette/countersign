@@ -530,6 +530,8 @@ NON_AI_NETWORK = {
     "load_fec.py": {"www.fec.gov"},                                          # the public FEC bulk files
     # The Power BI scan (C1b) and the tenant capture (C4b), read only; the Fabric host is GET only.
     "powerbi_admin_api.py": {"login.microsoftonline.com", "api.powerbi.com", "api.fabric.microsoft.com"},
+    # The catalog read (C8b): the owner's local OpenMetadata only, over http, port 8585, GET only.
+    "openmetadata_api.py": {"localhost", "127.0.0.1"},
 }
 # Named but never connected to: the token's scope identifier, sent as a form value to login.microsoftonline.com.
 # powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent. (The Fabric
@@ -552,7 +554,8 @@ def _():
         if GRAPH_HOSTS.search(text):
             offenders.append(f"{rel}: names Microsoft Graph")
         if rel in NON_AI_NETWORK:
-            hosts = set(re.findall(r"https?://([^/\s\"']+)", text))
+            hosts = {h.rsplit(":", 1)[0] if re.fullmatch(r"[^:]+:\d+", h) else h       # a port is not part of the host
+                     for h in re.findall(r"https?://([^/\s\"'?#]+)", text)}
             allowed = NON_AI_NETWORK[rel] | NAMED_NOT_CONTACTED.get(rel, set())
             offenders += [f"{rel}: names host {h}" for h in hosts if h not in allowed]
             continue
@@ -561,9 +564,16 @@ def _():
                     [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             offenders += [f"{rel}: imports {n}" for n in names if n in NETWORK_IMPORTS
                           or any(n.startswith(m + ".") for m in NETWORK_IMPORTS)]
+    import openmetadata_api
     import powerbi_admin_api
+    from countersign_core import settings as settings_module
     if set(powerbi_admin_api.ALLOWED_HOSTS) != NON_AI_NETWORK["powerbi_admin_api.py"]:
         offenders.append("powerbi_admin_api.ALLOWED_HOSTS differs from the hosts this check allows")
+    if set(openmetadata_api.ALLOWED_HOSTS) != NON_AI_NETWORK["openmetadata_api.py"] \
+            or set(settings_module.OPENMETADATA_HOSTS) != NON_AI_NETWORK["openmetadata_api.py"] \
+            or (openmetadata_api.ALLOWED_PORT, openmetadata_api.SCHEME) != (8585, "http"):
+        offenders.append("openmetadata_api's hosts, port or scheme differ from what this check allows (localhost and "
+                         "127.0.0.1, port 8585, http)")
     assert not offenders, "; ".join(offenders)
     return ("no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; "
             + ", ".join(f"{k} may reach {', '.join(sorted(v))} only" for k, v in NON_AI_NETWORK.items()))
@@ -5213,12 +5223,29 @@ def _():
     return "every byte back as it was, the ledger untouched, and the item is signed, not yet in the model"
 
 
+def mock_network_refused():
+    """Every way to open a connection raises: whatever runs inside can't reach the network."""
+    import contextlib
+    import socket
+    import ssl
+    from unittest import mock
+
+    @contextlib.contextmanager
+    def blocked():
+        def refuse(*_a, **_k):
+            raise OSError("the network is blocked in the safety checks")
+        with mock.patch.object(socket, "socket", refuse), mock.patch.object(socket, "create_connection", refuse), \
+                mock.patch.object(socket, "getaddrinfo", refuse), mock.patch.object(ssl.SSLContext, "wrap_socket", refuse):
+            yield
+    return blocked()
+
+
 # ---------------------------------------------------------------- the governance catalog (Connectors C8a)
 
 CATALOG_MODULES = ("countersign_core.catalog", "countersign_core.catalog_fixture", "countersign_core.catalog_store",
-                   "countersign_core.catalog_rules", "scan_catalog")
+                   "countersign_core.catalog_rules", "countersign_core.catalog_openmetadata", "scan_catalog")
 CATALOG_FILES = ("countersign_core/catalog.py", "countersign_core/catalog_fixture.py", "countersign_core/catalog_store.py",
-                 "countersign_core/catalog_rules.py", "scan_catalog.py")
+                 "countersign_core/catalog_rules.py", "countersign_core/catalog_openmetadata.py", "scan_catalog.py")
 CATALOG_RUNS = ({"--read", "--if-configured"}, {"--checks", "--if-configured", "--expect-fixture"})
 _CATALOG_PROJECT = None
 
@@ -5305,12 +5332,26 @@ def _():
         hosts += [f"{name}: {h}" for h in re.findall(r"https?://([^/\s\"']+)", text)]
     assert not hosts, f"a catalog module names a host: {', '.join(hosts)}"
     bad = _loaded_by(*CATALOG_MODULES) & {*AI_SCRIPTS, "streamlit", "requests", "httpx", "anthropic", "google.genai",
-                                          "http.client", "urllib.request", "socket", "powerbi_admin_api"}
+                                          "http.client", "urllib.request", "socket", "powerbi_admin_api",
+                                          "openmetadata_api"}
     assert not bad, f"the catalog reader loads {', '.join(sorted(bad))}"
-    reached = _loaded_by(*AI_SCRIPTS) & set(CATALOG_MODULES)
+    reached = _loaded_by(*AI_SCRIPTS) & {*CATALOG_MODULES, "openmetadata_api"}
     assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
-    return (f"{len(CATALOG_FILES)} catalog files name no host and load no gateway, network library or Power BI client; "
-            f"{', '.join(AI_SCRIPTS)} never load them")
+    # C8b: scan_catalog.py may load the OpenMetadata client only inside _client_module (the live read and its dry run)
+    tree = ast.parse((SCRIPTS / "scan_catalog.py").read_text(encoding="utf-8"))
+    homes = []
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        for node in ast.walk(fn):
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and "openmetadata_api" in \
+                    ([a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]):
+                homes.append(fn.name)
+    everywhere = sum(1 for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) and "openmetadata_api"
+                     in ([a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]))
+    assert homes == ["_client_module"] and everywhere == 1, \
+        f"scan_catalog.py loads openmetadata_api outside _client_module ({homes}, {everywhere} imports)"
+    return (f"{len(CATALOG_FILES)} catalog files name no host and load no gateway, network library, Power BI or "
+            f"OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; "
+            f"{', '.join(AI_SCRIPTS)} never load any of them")
 
 
 @check("catalog", "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it")
@@ -5352,6 +5393,14 @@ def _():
         assert sorted(map(sorted, runs)) == sorted(map(sorted, CATALOG_RUNS)), \
             f"{name} runs scan_catalog.py as {runs}, not only the read and the checks on the fixture"
     assert tuple(scan_catalog.OFFLINE_ADAPTERS) == ("none", "fixture"), "CI may read a catalog other than none or fixture"
+    workflow = (PROJECT_ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
+    assert "OPENMETADATA_" not in workflow, "the CI workflow names an OPENMETADATA_ key"
+    project = _catalog_project("catalog_by_hand")                  # C8b: --if-configured never reads a real catalog
+    from countersign_core import settings_edit as _edit
+    _edit.set_value(project.settings, "adapters.governance_catalog", "openmetadata")
+    with mock_network_refused():
+        code, out, _ = _scan_catalog(project, "--read", "--if-configured")
+    assert code == 0 and "real catalog reads run only by hand" in out, "--if-configured with openmetadata read something"
     project = _catalog_project("catalog_ci")
     real = scan_catalog.load_setting
     fake = lambda p, key: "openmetadata" if key == "adapters.governance_catalog" else real(p, key)  # noqa: E731
@@ -5360,8 +5409,9 @@ def _():
         code, _, err = _scan_catalog(project, "--read")
     assert code == 1 and "never read in CI" in err, "a real catalog adapter would be read in CI"
     return ("scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only "
-            "scan_catalog.py --read --if-configured and --checks --if-configured --expect-fixture; in CI any adapter but "
-            "none and fixture is refused")
+            "scan_catalog.py --read --if-configured and --checks --if-configured --expect-fixture, and the workflow names "
+            "no OPENMETADATA_ key; with openmetadata, --if-configured reads nothing; in CI any adapter but none and "
+            "fixture is refused")
 
 
 @check("catalog", "a saved catalog read, what scan_catalog.py prints and the Status screen's Catalog lines name no person "
@@ -5511,6 +5561,246 @@ def _():
     return (f"the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; "
             f"{len(reads) + 2} reads left "
             f"governance/signoffs.jsonl unchanged")
+
+
+# ---------------------------------------------------------------- the local OpenMetadata (Connectors C8b)
+
+def _fake_openmetadata():
+    """The test fake (tests/fake_openmetadata.py): recorded answers, a made-up bot token, the network block."""
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    from tests import fake_openmetadata
+    return fake_openmetadata
+
+
+def _om_project(name: str) -> "_Project":
+    from countersign_core import settings_edit
+    project = _catalog_project(name)
+    settings_edit.set_value(project.settings, "adapters.governance_catalog", "openmetadata")
+    return project
+
+
+def _om_cli(project: "_Project", fake, *argv: str, env=None) -> tuple[int, str, str]:
+    import contextlib
+    import io
+    import scan_catalog
+    from countersign_core.service_scan import SimulatedClock
+    fo = _fake_openmetadata()
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), fo.network_blocked():
+        code = scan_catalog.main(list(argv), project=project, transport=fake, env=fo.FAKE_ENV if env is None else env,
+                                 clock=SimulatedClock(), now=fo.NOW)
+    return code, out.getvalue(), err.getvalue()
+
+
+@check("catalog", "the OpenMetadata client sends only allowed calls: GET, http, localhost or 127.0.0.1, port 8585, the "
+                  "exact fields, a continuation only from the previous page, no redirect, no proxy, one sending function")
+def _():
+    import openmetadata_api as api
+    base = "http://localhost:8585/api/v1"
+    refused = {
+        "a call not on the list": ("users", "GET", base + "/users", None),
+        "one metric by ID": ("metrics", "GET", base + "/metrics/3f2b6c1e-0000-4000-8000-0000000000a1", None),
+        "a write": ("metrics", "PUT", base + "/metrics", None),
+        "https": ("metrics", "GET", "https://localhost:8585/api/v1/metrics", None),
+        "another host": ("metrics", "GET", "http://catalog.contoso.example:8585/api/v1/metrics", None),
+        "another port": ("metrics", "GET", "http://localhost:8080/api/v1/metrics", None),
+        "an after the previous page didn't give": ("metrics", "GET", base + "/metrics?after=made-up", "mine"),
+        "an after with no previous page": ("metrics", "GET", base + "/metrics?after=mine", None),
+        "other fields": ("metrics", "GET", base + "/metrics?fields=owners,usageSummary", None),
+        "lineage": ("lineage", "GET", base + "/lineage/metric/name/x", None),
+    }
+    for label, (name, method, url, continuation) in refused.items():
+        try:
+            api.check_request(name, method, url, continuation)
+        except api.NotAllowedCall as e:
+            assert "Nothing was sent." in str(e), f"{label}: refused without saying nothing was sent"
+        else:
+            raise AssertionError(f"{label} was allowed")
+    api.self_check()
+    fo = _fake_openmetadata()
+    fake = fo.FakeOpenMetadata()
+    code, _, err = _om_cli(_om_project("om_calls"), fake, "--read", "--live")
+    assert code == 0, f"the fake read failed: {err[-300:]}"
+    paths = {c.path for c in api.ALLOWED_CALLS.values()}
+    for request in fake.requests:
+        from urllib.parse import urlsplit
+        parts = urlsplit(request.url)
+        assert request.method == "GET" and parts.scheme == "http" and parts.hostname in api.ALLOWED_HOSTS \
+            and parts.port == 8585 and parts.path in paths, f"a request outside the allow-list: {request!r}"
+    tree = ast.parse((SCRIPTS / "openmetadata_api.py").read_text(encoding="utf-8"))
+    senders = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
+               for node in ast.walk(fn) if isinstance(node, ast.Attribute) and node.attr == "send"
+               and isinstance(node.value, ast.Attribute) and node.value.attr == "_transport"}
+    assert senders == {"_send"}, f"the transport is called outside _send: {sorted(senders)}"
+    bearer = [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "Bearer "]
+    assert len(bearer) == 1, "the Authorization header is built in more than one place"
+    methods = {c.method for c in api.ALLOWED_CALLS.values()}
+    assert methods == {"GET"}, f"the allow-list holds methods other than GET: {methods}"
+    transport = api.UrllibTransport()
+    import urllib.request
+    assert not [h for h in transport._opener.handlers if isinstance(h, urllib.request.ProxyHandler) and h.proxies], \
+        "the transport would use a proxy"
+    assert any(isinstance(h, api._NoRedirects) for h in transport._opener.handlers), "the transport follows redirects"
+    assert api._NoRedirects().redirect_request(None, None, 302, "", {}, "http://elsewhere.example/") is None
+    return (f"{len(refused)} requests outside the allow-list refused before the transport; a full fake read made "
+            f"{len(fake.requests)} calls, every one GET over http to {', '.join(api.ALLOWED_HOSTS)} port 8585 on an "
+            "allowed path; one sending function and one Authorization header; no proxy, no redirect")
+
+
+@check("catalog", "offline mode and CI refuse an OpenMetadata read before .env is read, and no socket is touched")
+def _():
+    import os
+    from unittest import mock
+    import openmetadata_api as api
+    fo = _fake_openmetadata()
+    project = _om_project("om_offline")
+    (project.root / ".env").write_text(f"{api.ENV_KEY}={fo.FAKE_TOKEN}\n", encoding="utf-8")
+    opened = []
+    real_read = Path.read_text
+
+    def spy(self, *a, **k):
+        if self.name == ".env":
+            opened.append(str(self))
+        return real_read(self, *a, **k)
+    import contextlib
+    import io
+    import scan_catalog
+    for variable in ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE"):
+        clean = {k: v for k, v in os.environ.items() if k not in ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE")}
+        with mock.patch.dict(os.environ, {**clean, variable: "1"}, clear=True), mock.patch.object(Path, "read_text", spy), \
+                mock_network_refused():
+            try:
+                api.connect(project, scan_catalog.load_setting(project, "catalog"))
+            except api.Offline as e:
+                assert ".env was not read" in str(e)
+            else:
+                raise AssertionError(f"with {variable} the client was built")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = scan_catalog.main(["--read", "--live"], project=project)
+            assert code == 1, f"with {variable} a live read didn't stop"
+            with contextlib.redirect_stdout(io.StringIO()):
+                scan_catalog.main(["--read", "--dry-run"], project=project)
+    assert not opened, f".env was opened in offline mode or CI ({len(opened)} times)"
+    return ("with CI, TF_BUILD or COUNTERSIGN_OFFLINE set, connect() refuses, --read --live stops and the dry run says "
+            ".env not read: a planted .env was never opened and no socket was touched")
+
+
+@check("catalog", "the OpenMetadata token never appears: not printed, not in an error, a saved read, responses_seen, the "
+                  "Status screen or the generated reports")
+def _():
+    import json as _json
+    import openmetadata_api as api
+    from countersign_core import catalog_store
+    from countersign_core.status import _catalog
+    fo = _fake_openmetadata()
+    token = fo.FAKE_TOKEN
+    planted = fo.make_token(fo.NOW)                                 # a JWT-shaped string inside a 401's message
+    project = _om_project("om_token")
+    texts = []
+    code, out, err = _om_cli(project, fo.FakeOpenMetadata(), "--read", "--live")
+    assert code == 0, err[-300:]
+    texts += [out, err]
+    texts += [_om_cli(project, fo.FakeOpenMetadata(), *argv)[1] for argv in (("--read",), ("--compare-fixture",),
+                                                                           ("--list",), ("--checks",))]
+    fake = fo.FakeOpenMetadata()
+    body = _json.dumps({"code": 401, "message": f"token {planted} / {token} refused"}).encode()
+    fake.send = lambda r: (fake.requests.append(r), api.Response(401, {"WWW-Authenticate": token}, body))[1]
+    code, out, err = _om_cli(project, fake, "--read", "--live")
+    assert code == 1, "a 401 didn't stop the read"
+    texts += [out, err]
+    for run_id in catalog_store.runs(project):
+        texts.append((project.root / catalog_store.CATALOG_DIR / f"{run_id}.json").read_text(encoding="utf-8"))
+    section = _catalog(project, fo.NOW)
+    texts.append("\n".join([section.headline, *section.lines, *section.check_lines]))
+    for name in ("report.json", "ai_exposure_report.md", "ai_gateway_log.jsonl"):
+        path = PROJECT_ROOT / "governance" / name
+        if path.is_file():
+            texts.append(path.read_text(encoding="utf-8"))
+    joined = "\n".join(texts)
+    assert token not in joined and planted not in joined, "the token or a JWT-shaped string appeared"
+    try:
+        catalog_store.save(project, {**catalog_store.load(project, catalog_store.runs(project)[0]), "note": token,
+                                     "started_at": "2026-12-19T10:00:00Z"}, (token,))
+    except catalog_store.CatalogStoreError as e:
+        assert token not in str(e)
+    else:
+        raise AssertionError("a read holding the token was saved")
+    return (f"{len(texts)} outputs, saved reads, Status screen lines and reports hold neither the made-up token nor a "
+            "JWT-shaped string from a 401's message; the store refuses a read holding the token")
+
+
+@check("catalog", "scan_catalog.py --compare-fixture prints no value: planted names, definitions, IDs, extension keys and a "
+                  "token-shaped string never appear")
+def _():
+    import copy
+    fo = _fake_openmetadata()
+    planted = ("Plantedperson Example", "planted.person" + "@" + "contoso.example", "A planted definition of revenue",
+               "PLANTED-ID-0042", "plantedSecretProperty", "planted-after-cursor", fo.make_token(fo.NOW),
+               "planted-version-text")
+    pages = copy.deepcopy(fo.list_pages("metrics"))
+    for page in pages:
+        page.setdefault("paging", {})
+        for item in page["data"]:
+            item["description"] = planted[2]
+            item["extension"]["metricId"] = planted[3]
+            item["extension"][planted[4]] = planted[6]
+            item["owners"] = [{"id": "x", "type": "user", "name": planted[0], "displayName": planted[0],
+                               "email": planted[1]}]
+    bodies = {"whoami": {**fo.RESPONSES["whoami_200"]["body"], "displayName": planted[0], "email": planted[1]},
+              "version": {"version": "2.1.2", "revision": planted[7]}}
+    project = _om_project("om_compare")
+    code, _, err = _om_cli(project, fo.FakeOpenMetadata(lists={"metrics": pages}, bodies=bodies), "--read", "--live")
+    assert code == 0, err[-300:]
+    code, out, _ = _om_cli(project, fo.FakeOpenMetadata(), "--compare-fixture")
+    assert code == 0 and "Structure check" in out, "the comparison didn't run"
+    shown = [p for p in planted if p in out]
+    assert not shown, f"--compare-fixture printed {len(shown)} planted value(s)"
+    assert "(unlisted key)" in out, "the planted extension key wasn't shown as unlisted"
+    return (f"{len(planted)} planted values (a person's name and address, a definition, an ID, an extension key, a "
+            "paging cursor, a JWT-shaped string, a revision) are in the read's answers and none is printed; the unknown "
+            "key shows as (unlisted key)")
+
+
+@check("catalog", "people in a real-shaped OpenMetadata read stay restricted: hashed refs and counts only, nothing from "
+                  "whoami or permissions kept")
+def _():
+    import copy
+    import re as _re
+    from countersign_core import catalog_store
+    fo = _fake_openmetadata()
+    names = ("Plantedowner Person", "planted.owner" + "@" + "contoso.example", "Plantedreviewer Person", "Planted Team Name",
+             "planted-updater", "Planted Role Name", "Planted Policy Name")
+    pages = copy.deepcopy(fo.list_pages("metrics"))
+    for page in pages:
+        for item in page["data"]:
+            item["owners"] = [{"id": "planted-owner-id", "type": "user", "name": "plantedowner", "displayName": names[0],
+                               "email": names[1]}]
+            item["reviewers"] = [{"id": "planted-team-id", "type": "team", "name": "plantedteam",
+                                  "displayName": names[3]}, {"id": "r", "type": "user", "displayName": names[2]}]
+            item["updatedBy"] = names[4]
+    perms = copy.deepcopy(fo.RESPONSES["permissions_edit"]["body"])
+    for item in perms["data"]:
+        for permission in item["permissions"]:
+            permission.update(role=names[5], policy=names[6])
+    project = _om_project("om_people")
+    code, out, err = _om_cli(project, fo.FakeOpenMetadata(lists={"metrics": pages}, bodies={"permissions": perms}),
+                             "--read", "--live")
+    assert code == 0, err[-300:]
+    saved_text = (project.root / catalog_store.CATALOG_DIR / f"{catalog_store.runs(project)[0]}.json").read_text(encoding="utf-8")
+    shown = [n for n in (*names, "countersign-reader", "Countersign Reader", "planted-owner-id") if n in saved_text + out]
+    assert not shown, f"{len(shown)} person or role value(s) kept or printed"
+    saved = catalog_store.load(project, catalog_store.runs(project)[0])
+    refs = {r for m in saved["read"]["metrics"] for v in m["attributes"].values() if isinstance(v, list) for r in v
+            if isinstance(r, str) and r.split(":")[0] in ("user", "team")}
+    assert refs and all(_re.fullmatch(r"(user|team):[0-9a-f]{12}", r) for r in refs), "a person isn't a hashed ref"
+    assert set(saved["openmetadata"]["bot"]) == {"is_bot", "is_admin"}, "more than two values kept from whoami"
+    assert saved["openmetadata"]["rights"] == {"view_only": False, "beyond_view": {"EditOwners": 3}}, \
+        "more than operation names kept from permissions"
+    return (f"{len(names)} planted names, addresses, roles and policies in owners, reviewers, updatedBy and the "
+            f"permissions answer: none saved or printed; {len(refs)} people and teams kept as hashed refs; whoami kept as "
+            "two true or false values, permissions as operation counts")
 
 
 # ---------------------------------------------------------------- generated reports

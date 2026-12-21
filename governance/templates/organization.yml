@@ -26,7 +26,8 @@ adapters:
                                            # list does not mean all AI is off
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
   governance_catalog: none                 # the governance catalog, read only. Built: none, fixture (a
-                                           # made-up catalog, no network). Later: openmetadata, collibra
+                                           # made-up catalog, no network), openmetadata (a local OpenMetadata on
+                                           # this machine only, read by hand). Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
   service_scanner: none                    # the Power BI Service scan (read only). none: no scan, so every
                                            # Service rule shows "not checked". fixture is a made-up tenant
@@ -326,6 +327,9 @@ catalog:                                   # the governance catalog (adapters.go
     from: id                               # id (the catalog's stable ID), name, or attribute
     attribute: null                        # the attribute holding the ID, when from is attribute
     pattern: null                          # an ID that doesn't match counts as no ID yet; null accepts any
+  status:                                  # where a metric's status comes from (C8b)
+    from: native                           # native (OpenMetadata's entityStatus) or property (a custom property)
+    property: null                         # the property holding it, when from is property (extension.governanceStatus)
   statuses:                                # your catalog's status names -> candidate, in_progress, accepted or
     Candidate: candidate                   # retired (R-052). A status not listed is not checked. "Returned for
     In Progress: in_progress               # changes" is a workflow action, not a status
@@ -367,11 +371,21 @@ catalog:                                   # the governance catalog (adapters.go
     hidden: {name: Hidden, rule: optional, filled_by: people}
     used_in_reports: {name: Used In Reports, rule: optional, filled_by: countersign}
   metric_table: {name: null, id_column: null}   # R-061: the table listing a model's metric IDs; null: not checked
+  model_metric_table:                      # R-061 for a model record with no model on disk (C8b)
+    from: columns                          # columns (the record's tables: a column with child columns is a table)
+    property: null                         # or property: a true or false custom property on the record
   coverage:                                # where the catalog says which metrics a model covers
     from: relation                         # property (on the metric) or relation; lineage isn't built
     name: null                             # the property, or the relation's role
     model_key: null                        # the field on a model record holding Countersign's model key
   asset_types: {metric: null, term: null, model: null}   # Collibra only: the asset type names
+  openmetadata:                            # adapters.governance_catalog: openmetadata (C8b): a local
+                                           # OpenMetadata, read by hand only (scan_catalog.py --read --live)
+    base_url: http://127.0.0.1:8585        # http, localhost or 127.0.0.1, port 8585 only; nothing else is reachable
+    version: "2.1.2"                       # the release the reader was checked against: another 2.1 patch warns,
+                                           # another major or minor release stops before any data call
+    max_pages: 50                          # pages read per list (100 items each) before the part is partial
+    max_calls: 300                         # calls per read, a guard against a loop
   checks:                                  # the catalog checks (scan_catalog.py --checks; docs/catalog_checks.md): true or false
     metric_table: true                     # R-061: a model with business metrics has a table with metric_table.id_column
     consistency: true                      # R-060 checks 1, 2 and 4: catalog coverage against the measures' links

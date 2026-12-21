@@ -13,18 +13,20 @@ safety check compare them). `catalog.fixture_shape` picks the shape; the demo re
 |---|---|
 | `openmetadata/metrics.json` | `GET /api/v1/metrics`: seven metrics on two pages joined by `paging.after`. Status in `entityStatus` (OpenMetadata 2.1's shared Draft, In Review, Approved stages); the metric ID, exclusions, numerator, denominator, data source, notes and covered models in custom properties (`extension`) |
 | `openmetadata/glossaryTerms.json` | `GET /api/v1/glossaryTerms`: two business terms in a Sales glossary; a metric links a term through a `Glossary` tag |
-| `openmetadata/datamodels.json` | `GET /api/v1/dashboard/datamodels`: the catalog's record of two Power BI models, each carrying Countersign's model key in a custom property |
+| `openmetadata/datamodels.json` | `GET /api/v1/dashboard/datamodels`: the catalog's record of two Power BI models, each carrying Countersign's model key in a custom property; Contoso Finance's record lists one table, `Ledger`, with its columns (OpenMetadata's `columns`, a table with `children`) |
+| `openmetadata/api/responses.json` | the other answers a live read gets (C8b), for the real client's tests and `--compare-fixture`: the version, `whoami` for a bot, a person and an admin, the bot's permissions (view only, and with edit rights), the custom properties defined on metrics and data models, the headers, and the 401, 403, 404, 429 and 500 answers. The list pages come from the three files above |
 | `collibra/assets.json` | `GET /rest/2.0/assets`: the same 7 metrics, 2 terms and 2 models as assets, on two pages (`offset`, `limit`, `total`) |
 | `collibra/attributes.json` | `GET /rest/2.0/attributes`: Definition, Metric ID, Calculation Type and the other attributes |
-| `collibra/relations.json` | `GET /rest/2.0/relations`: which metrics each model covers (role `covers`) and which term defines a metric |
+| `collibra/relations.json` | `GET /rest/2.0/relations`: which metrics each model covers (role `covers`; Contoso Finance covers Gross margin and Return rate) and which term defines a metric |
 | `collibra/responsibilities.json` | `GET /rest/2.0/responsibilities`: owners by role (three people and one group) |
 | `previous/openmetadata/` | the same catalog one read earlier, for "changed since the last read" (R-063): MET-0101's description was shorter, MET-0109 had an older version stamp and the same content, and Repeat customer rate wasn't there yet. `scan_catalog.py --read --fixture-previous` reads it |
-| `expected_checks.json` | every result of `scan_catalog.py --checks` with the demo's settings (the made-up catalog, the made-up model and the FEC model): 19 passed, 6 failed, 7 not checked, 3 nothing to check. The pipeline and CI compare it (`--expect-fixture`); the R-063 notes aren't compared |
+| `expected_checks.json` | every result of `scan_catalog.py --checks` with the demo's settings (the made-up catalog, the made-up model and the FEC model): 19 passed, 7 failed, 6 not checked, 3 nothing to check. The pipeline and CI compare it (`--expect-fixture`); the R-063 notes aren't compared |
 | `collibra_settings.json` | the catalog settings an organization on Collibra would set for these made-up field names, laid over the demo's block when the fixture answers in Collibra's shape |
 
 The OpenMetadata shapes follow OpenMetadata 2.1's documentation as Countersign reads it, and the Collibra shapes
 Collibra's REST 2.0 documentation; neither is a recording. C8b compares the OpenMetadata ones with the owner's local
-OpenMetadata 2.1.2 and corrects them, as C2 did for the Service fixture.
+OpenMetadata 2.1.2 (`scan_catalog.py --compare-fixture`) and corrects them, as C2 did for the Service fixture. The
+words a comparison may print are in `fixtures/catalog/field_names.json`; anything else shows as unlisted.
 
 What it carries, each a case a check catches (`scan_catalog.py --checks`, `docs/catalog_checks.md`):
 
@@ -40,5 +42,6 @@ What it carries, each a case a check catches (`scan_catalog.py --checks`, `docs/
 
 Contoso Sales (`contoso-sales`) is the made-up Power BI model in `fixtures/powerbi_model/contoso/`, with its `Metrics`
 table (R-061 passes) and three link annotations; Contoso Finance (`contoso-finance`) has a catalog record but no model
-on disk, so its checks are not checked. Owners and reviewers are
+on disk, so its coverage checks are not checked; its record lists Gross margin and Return rate but only a `Ledger`
+table, so the record-only metric table line (`catalog.model_shell`) fails. Owners and reviewers are
 three made-up people and one team: a read keeps them only as hashed references, counted and never named.

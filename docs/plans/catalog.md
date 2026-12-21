@@ -13,6 +13,10 @@ value; yes to `localhost` and `127.0.0.1` on port 8585 for C8b). Written against
    Windows needs WSL 2 with Ubuntu.
 4. **C8a's tests include the 45 signed FEC descriptions:** none of them ends in the metric-ending pattern.
 
+**C8b has its own plan,** `docs/plans/catalog_openmetadata.md` (approved 2026-12-19, with the owner's answers to
+questions 2 and 4). **Its commit 1 is built:** the read-only client for the owner's local OpenMetadata, the dry run,
+`--compare-fixture`, and the record-only R-061 line (`catalog.model_shell`).
+
 **C8a commit 1 is built.** Built differently from the text below:
 
 - The `catalog:` block arrives in steps, so no setting is there before something reads it: commit 1 adds `sensitivity`,

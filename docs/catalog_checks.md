@@ -46,6 +46,20 @@ name unless `catalog.metric_table.name` is set). Countersign never adds this tab
 model whose measures are all supporting measures (hidden, or in a helper folder) has nothing to check. If
 `id_column` isn't set, the check is not checked.
 
+**A catalog record with no model on disk** (`catalog.model_shell`, R-061 again, same switch). A model can have a record in
+the catalog without its files being in `model_source.folders`. Countersign then judges the metric table from the record
+alone, by `catalog.model_metric_table.from`:
+
+- `columns` (the demo): the record lists the model's tables and their columns (OpenMetadata's data model `columns`). A
+  table with the `id_column` column passes (and its name must match `metric_table.name` if that is set).
+- `property`: a true or false custom property on the record, named by `catalog.model_metric_table.property`.
+
+A record that lists metrics but no such table fails, and the finding says the model's developer adds the table. A record
+with no metric table and no metrics linked is a note, "no metric table and no metrics linked: needs one only if the model
+has business metrics", not a failure: a model of supporting measures only needs none. It is not checked when the record
+lists none of the model's tables, when a table name was withheld (a person is inside it), when the property is missing,
+or when the catalog's metrics part is missing.
+
 **A covered metric nothing links to** (`catalog.coverage.unlinked_metric`, R-060 check 1). The catalog says which
 metrics a model covers. Each one should be linked from a measure in that model. A retired metric has nothing to check.
 
@@ -61,7 +75,8 @@ built". It is left out of the totals, and the totals line says so.
 from one measure only. The finding names both measures.
 
 A model with no record in the catalog has these coverage checks not checked. A catalog record for a model that isn't in
-`model_source.folders` is not checked too: Countersign has no model files to compare it with.
+`model_source.folders` has its coverage checks not checked too: Countersign has no model files to compare it with (only
+the record-only metric table line above is judged).
 
 ## The checks on each metric
 
@@ -85,9 +100,29 @@ which fields changed. These are notes, never passed or failed: an edit made stra
 not wrong in itself. A metric whose version number moved with nothing else changed is left out. To see it on the
 made-up catalog, run `scan_catalog.py --read --fixture-previous`, then `--read`, then `--checks`.
 
+## Reading a real OpenMetadata (C8b)
+
+With `adapters.governance_catalog: openmetadata` the owner reads their own local OpenMetadata by hand,
+`scan_catalog.py --read --live`; without `--live` it is a dry run. The checks then run on that saved read exactly as on
+the made-up one. A few things are only known from a real read:
+
+- **A custom property the catalog doesn't have.** If a required attribute (R-059) is read from a custom property
+  (`extension.X`) that isn't defined on metrics, the line says "not set up" and the check is not checked: an empty value
+  and a missing property are different things.
+- **The bot's rights.** The read asks which operations the bot may do. Anything beyond viewing is a warning on the read
+  and on the Status screen; it never stops the read, since Countersign only reads.
+- **The token's expiry.** A token within 7 days of expiring is a warning; an expired one stops before any call.
+- **Another release.** Another patch of 2.1 is a warning; another minor or major release stops the read until the
+  reader is checked against it (`catalog.openmetadata.version`).
+
+`--compare-fixture` prints the saved read's shape (field paths, types and counts, never a value) beside the made-up
+answers, so the owner can see where the fixture differs from their catalog. Setup: `docs/setup/openmetadata-local.md`.
+
 ## On the made-up catalog
 
 The pipeline and CI run the checks on the made-up Contoso catalog and compare every result with
 `fixtures/catalog/contoso/expected_checks.json`; any difference fails. What it finds is listed in
 `fixtures/catalog/contoso/README.md`. The FEC model has no metric table yet, so it fails the metric-table check, and the
-made-up catalog has no record for it, so its coverage checks are not checked.
+made-up catalog has no record for it, so its coverage checks are not checked. Contoso Finance has a record listing two
+metrics and one table with no `METRIC_ID` column, so its record-only line fails. When the adapter isn't `fixture`, the
+comparison is skipped and says so.

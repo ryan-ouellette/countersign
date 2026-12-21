@@ -70,7 +70,7 @@ class FixtureReadTest(unittest.TestCase):
         self.assertEqual(c["metrics_by_meaning"], {"candidate": 1, "in_progress": 2, "accepted": 2, "retired": 1})
         self.assertEqual((c["metrics_status_not_in_map"], c["metrics_no_status"]), (1, 0))
         self.assertEqual((c["metrics_with_id"], c["metrics_without_id"], c["metrics_certified"]), (6, 1, 2))
-        self.assertEqual((c["terms"], c["terms_linked"], c["models"], c["coverage_pairs"]), (2, 1, 2, 2))
+        self.assertEqual((c["terms"], c["terms_linked"], c["models"], c["coverage_pairs"]), (2, 1, 2, 4))
         self.assertEqual((c["people"], c["teams"], c["values_withheld"], c["unread_fields"]), (3, 1, 1, 0))
 
     def test_both_shapes_give_the_same_catalog(self):
@@ -98,7 +98,9 @@ class FixtureReadTest(unittest.TestCase):
         sales = next(b for b in r.models if b.uid == SALES)
         self.assertEqual((sales.model_key, sorted(sales.metrics)), ("contoso-sales", sorted([M(1), M(3)])))
         finance = next(b for b in r.models if b.uid == FINANCE)
-        self.assertEqual((finance.model_key, finance.metrics), ("contoso-finance", []))
+        self.assertEqual((finance.model_key, sorted(finance.metrics)), ("contoso-finance", sorted([M(4), M(6)])))
+        self.assertEqual(finance.tables, {"Ledger": ["Account", "Amount", "Posting Date"]})   # C8b: from its columns
+        self.assertIsNone(sales.tables)                                    # it lists none (its model is on disk)
         self.assertIsNone(r.metric(M(5)).display_id)                 # a Candidate with no ID yet
         self.assertEqual(r.metric(M(3)).attributes["calculation_type"], "AVERAGE")
         self.assertIsNone(r.metric(M(6)).attributes["denominator"])  # a ratio missing its denominator
@@ -289,10 +291,14 @@ class CatalogSettingsTest(ScanProject):
     def test_none_reads_nothing_and_an_unbuilt_catalog_is_refused(self):
         settings_edit.set_value(self.project.settings, "adapters.governance_catalog", "none")
         self.assertIsNone(F.source_for(self.project, C.config_for(self.project)))
-        for name, message in (("openmetadata", "adapters.governance_catalog: openmetadata isn't built yet; must be none or fixture"),
-                              ("collibra", "adapters.governance_catalog: collibra isn't built yet; must be none or fixture")):
-            settings_edit.set_value(self.project.settings, "adapters.governance_catalog", name)
-            self.assertIn(message, self.problems())
+        settings_edit.set_value(self.project.settings, "adapters.governance_catalog", "collibra")
+        self.assertIn("adapters.governance_catalog: collibra isn't built yet; must be none or fixture or openmetadata",
+                      self.problems())
+        settings_edit.set_value(self.project.settings, "adapters.governance_catalog", "openmetadata")   # C8b
+        load_settings(self.project)
+        with self.assertRaises(C.CatalogError) as raised:
+            F.source_for(self.project, C.config_for(self.project))
+        self.assertIn("read by scan_catalog.py --read --live", str(raised.exception))
 
     def test_bad_catalog_settings_are_refused_with_the_reason(self):
         settings_edit.set_value(self.project.settings, "catalog.statuses", {"Approved": "certified", "Draft": "candidate"})

@@ -70,6 +70,9 @@ def source_for(project: Project, config: CatalogConfig) -> FixtureCatalog | None
         return None
     if config.adapter == "fixture":
         return FixtureCatalog(project.root / FIXTURE_DIR, config)
+    if config.adapter == "openmetadata":
+        raise CatalogError("adapters.governance_catalog: openmetadata is read by scan_catalog.py --read --live "
+                           "(scripts/openmetadata_api.py), never from the fixture")
     raise CatalogError(f"adapters.governance_catalog: {config.adapter} isn't built yet")
 
 

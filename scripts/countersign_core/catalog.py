@@ -12,7 +12,7 @@ One interface, read only:
     parse_collibra(...)      Collibra's REST 2.0 answers (assets, attributes, relations, responsibilities) -> CatalogRead
 
 Both parsers are pure functions over answers already fetched (pages in order), so the fixture adapter
-(catalog_fixture.py) and the real clients that come later feed the same code.
+(catalog_fixture.py) and the real OpenMetadata reader (catalog_openmetadata.py, C8b) feed the same code.
 
 What a read keeps, and what it never keeps:
 - People (owners, reviewers, responsibilities, updatedBy) only as a short hash of the catalog's ID for them, with
@@ -36,7 +36,7 @@ from .project import Project
 from .service_scan import IdentityPatterns, identity_patterns_for
 from .settings import ATTRIBUTE_FILLED_BY, CATALOG_MEANINGS, load_setting
 
-ADAPTERS = ("none", "fixture")                 # built in C8a; openmetadata comes in C8b, collibra later
+ADAPTERS = ("none", "fixture", "openmetadata") # none and fixture built in C8a, openmetadata in C8b; collibra later
 SHAPES = ("openmetadata", "collibra")          # the answer shapes a parser exists for
 PARTS = ("metrics", "terms", "models", "stamps")
 MEANINGS = CATALOG_MEANINGS                    # what a catalog status means to Countersign (R-052)
@@ -97,6 +97,7 @@ class Capabilities:
 NO_CATALOG = Capabilities()
 FIXTURE_CAPABILITIES = Capabilities(metrics=True, terms=True, models=True, coverage=True, status=True,
                                     owners_by_role=True, stamps=True, workflow=False, write=False)
+OPENMETADATA_CAPABILITIES = FIXTURE_CAPABILITIES      # read only in C8b: no workflow, no write
 
 
 # ---------------------------------------------------------------- settings
@@ -126,6 +127,10 @@ class CatalogConfig:
     model_key_field: str | None
     asset_types: Mapping[str, str]             # Collibra: metric, term, model -> asset type name
     patterns: IdentityPatterns
+    status_from: str = "native"                # C8b: native (the catalog's own status) or property
+    status_property: str | None = None
+    model_table_from: str = "columns"          # C8b: how a model record says it has a metric table (R-061)
+    model_table_property: str | None = None
 
     @property
     def people_fields(self) -> tuple[str, ...]:
@@ -144,7 +149,11 @@ def config_from(block: Mapping[str, Any], adapter: str, patterns: IdentityPatter
         certified_attribute=block["certified_attribute"],
         attributes={k: AttributeRule(v["name"], v["rule"], v["filled_by"]) for k, v in block["attribute_map"].items()},
         coverage_from=cov["from"], coverage_name=cov["name"], model_key_field=cov["model_key"],
-        asset_types=dict(block["asset_types"]), patterns=patterns)
+        asset_types=dict(block["asset_types"]), patterns=patterns,
+        status_from=(block.get("status") or {}).get("from", "native"),
+        status_property=(block.get("status") or {}).get("property"),
+        model_table_from=(block.get("model_metric_table") or {}).get("from", "columns"),
+        model_table_property=(block.get("model_metric_table") or {}).get("property"))
 
 
 def config_for(project: Project) -> CatalogConfig:
@@ -155,8 +164,10 @@ def config_for(project: Project) -> CatalogConfig:
 
 def catalog_key_of(adapter: str, address: str) -> str:
     """Eight hex characters naming which catalog a read is of, without saying where it is (like a scan's
-    tenant_key). Never the address itself."""
-    return hashlib.sha256(f"{adapter}:{address.strip().lower()}".encode("utf-8")).hexdigest()[:8]
+    tenant_key). Never the address itself. 127.0.0.1 reads as localhost (C8b), so one local OpenMetadata keeps one
+    key whichever of the two its base URL names."""
+    address = address.strip().lower().rstrip("/").replace("://127.0.0.1:", "://localhost:")
+    return hashlib.sha256(f"{adapter}:{address}".encode("utf-8")).hexdigest()[:8]
 
 
 def person_ref(kind: str, catalog_id: Any) -> str:
@@ -216,6 +227,10 @@ class ModelRecord:
     version: str | None = None
     modified: int | None = None
     withheld: dict[str, str] = field(default_factory=dict)
+    tables: dict[str, list[str]] | None = None # C8b: the tables the record lists, each with its column names; None:
+                                               # the record lists none (or the catalog's shape doesn't say)
+    metric_table: bool | None = None           # C8b, catalog.model_metric_table.from property: the record's own
+                                               # true or false; None: not read that way, or no value
 
 
 @dataclass
@@ -416,9 +431,39 @@ def _om_stamp(entity: Mapping) -> tuple[str | None, int | None]:
             modified if isinstance(modified, int) and not isinstance(modified, bool) else None)
 
 
-def _om_status(entity: Mapping) -> str | None:
-    status = entity.get("entityStatus", entity.get("status"))
+def _om_status(entity: Mapping, config: CatalogConfig | None = None) -> str | None:
+    """The status word: OpenMetadata's entityStatus (the older glossary field status), or from C8b a custom property
+    (catalog.status.from property), where a one-item list (a single-select enum) gives its one word."""
+    if config is not None and config.status_from == "property":
+        status = _om_path(entity, config.status_property) if config.status_property else None
+        if isinstance(status, list) and len(status) == 1:
+            status = status[0]
+    else:
+        status = entity.get("entityStatus", entity.get("status"))
     return status.strip() if isinstance(status, str) and status.strip() else None
+
+
+def _om_tables(columns: Any, w: "_Withheld") -> dict[str, list[str]] | None:
+    """A model record's tables from its columns (C8b): a column with child columns is a table, and its children are
+    its columns. None when the record lists no table. A name with a person inside it is left out, and the record
+    notes it (withheld "tables")."""
+    if not isinstance(columns, list):
+        return None
+    tables: dict[str, list[str]] = {}
+    for column in columns:
+        if not isinstance(column, Mapping) or not isinstance(column.get("children"), list) or not column["children"]:
+            continue
+        name = w.text("tables", column.get("displayName") or column.get("name"))
+        if not isinstance(name, str):
+            continue
+        children = []
+        for child in column["children"]:
+            if isinstance(child, Mapping):
+                child_name = w.text("tables", child.get("displayName") or child.get("name"))
+                if isinstance(child_name, str):
+                    children.append(child_name)
+        tables[name] = children
+    return tables or None
 
 
 def parse_openmetadata(answers: Mapping[str, Any], config: CatalogConfig, catalog_key: str,
@@ -453,7 +498,14 @@ def parse_openmetadata(answers: Mapping[str, Any], config: CatalogConfig, catalo
         key = _om_path(raw, config.model_key_field) if config.model_key_field else None
         record = ModelRecord(uid=str(raw.get("id")), name=w.text("name", raw.get("displayName") or raw.get("name")),
                              model_key=w.text("model_key", key) if isinstance(key, str) else None,
-                             version=version, modified=modified)
+                             version=version, modified=modified, tables=_om_tables(raw.get("columns"), w))
+        if config.model_table_from == "property" and config.model_table_property:
+            flag = _om_path(raw, config.model_table_property)
+            if isinstance(flag, list) and len(flag) == 1:
+                flag = flag[0]
+            if isinstance(flag, str) and flag.strip().lower() in ("true", "false"):
+                flag = flag.strip().lower() == "true"
+            record.metric_table = flag if isinstance(flag, bool) else None
         record.withheld = w.found
         read.models.append(record)
         if record.model_key:
@@ -490,7 +542,7 @@ def _om_metric(raw: Mapping, config: CatalogConfig) -> Metric:
     attributes: dict[str, Any] = {}
     for fieldname, rule in config.attributes.items():
         attributes[fieldname] = w.text(fieldname, _om_value(_om_path(raw, rule.name)))
-    status = _om_status(raw)
+    status = _om_status(raw, config)
     version, modified = _om_stamp(raw)
     id_value = _om_value(_om_path(raw, config.metric_id_attribute)) if config.metric_id_attribute else None
     name = w.text("name", raw.get("name"))

@@ -49,7 +49,7 @@ BUILT = {
     "identity": ("git_signers",),
     "ledger_store": ("jsonl",),
     "semantic_model_platform": ("dbt",),
-    "governance_catalog": ("none", "fixture"),
+    "governance_catalog": ("none", "fixture", "openmetadata"),
     "service_scanner": ("none", "fixture", "powerbi_admin_api"),
     "model_source": ("none", "pbip_folder"),
 }
@@ -57,7 +57,7 @@ LATER = {
     "identity": ("sso",),
     "ledger_store": ("postgres",),
     "semantic_model_platform": ("power_bi",),
-    "governance_catalog": ("openmetadata", "collibra"),
+    "governance_catalog": ("collibra",),
     "service_scanner": (),
     "model_source": ("repo_api", "powerbi_modeling_mcp"),
 }
@@ -83,6 +83,14 @@ COVERAGE_FROM = ("property", "relation")
 LATER_COVERAGE_FROM = ("lineage",)
 ATTRIBUTE_MAP_NEEDS = ("name", "description")
 MAX_CATALOG_WORD = 200
+STATUS_FROM = ("native", "property")                 # where a metric's status comes from (C8b)
+MODEL_METRIC_TABLE_FROM = ("columns", "property")    # how a model record says it has a metric table (C8b, R-061)
+# The local OpenMetadata (Connectors C8b): the only addresses scripts/openmetadata_api.py may reach. A safety check
+# compares these with the client's ALLOWED_HOSTS and with check_ai_safety.py's NON_AI_NETWORK.
+OPENMETADATA_HOSTS = ("localhost", "127.0.0.1")
+OPENMETADATA_PORT = 8585
+OPENMETADATA_SCHEME = "http"
+_RELEASE = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
 _FIELD_KEY = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _STATUS_WORD = re.compile(r"[A-Za-z][A-Za-z0-9 _\-]{0,63}")
 # Settings that moved, so an old file gets a pointer instead of "unknown key".
@@ -560,9 +568,47 @@ def _coverage_from(key: str, value: Any, project: Project | None) -> list[str]:
     return _one_of(COVERAGE_FROM)(key, value, project)
 
 
+def openmetadata_url_problem(value: Any) -> str | None:
+    """Why a base URL isn't one Countersign may reach, or None: http, localhost or 127.0.0.1, port 8585, nothing
+    after the port. Never repeats the value (it may be anything)."""
+    import urllib.parse
+    if not isinstance(value, str) or not value.strip() or len(value) > 100:
+        return "must be text such as http://127.0.0.1:8585"
+    try:
+        parts = urllib.parse.urlsplit(value.strip())
+        port = parts.port
+    except ValueError:
+        return "isn't a URL"
+    if parts.scheme != OPENMETADATA_SCHEME:
+        return "must start with http:// (only this machine is allowed, so there is no https branch)"
+    if parts.hostname not in OPENMETADATA_HOSTS or parts.username or parts.password:
+        return f"must name {' or '.join(OPENMETADATA_HOSTS)}: Countersign reads only an OpenMetadata on this machine"
+    if port != OPENMETADATA_PORT:
+        return f"must give port {OPENMETADATA_PORT}"
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return "must end after the port (no path, query or fragment)"
+    return None
+
+
+def _openmetadata_url(key: str, value: Any, _: Project | None) -> list[str]:
+    problem = openmetadata_url_problem(value)
+    return [f"{key}: {problem}"] if problem else []
+
+
+def _release(key: str, value: Any, _: Project | None) -> list[str]:
+    if isinstance(value, str) and _RELEASE.fullmatch(value):
+        return []
+    return [f"{key}: must be a release number in quotes, such as \"2.1.2\", found {_kind(value)}"]
+
+
 def _catalog_block(key: str, value: dict, _: Project | None) -> list[str]:
-    """Settings that need each other: an attribute the metric ID or certification is read from."""
+    """Settings that need each other: an attribute the metric ID or certification is read from, and the property
+    a status or a metric table is read from (C8b)."""
     problems = []
+    for block in ("status", "model_metric_table"):
+        part = value.get(block)
+        if isinstance(part, dict) and part.get("from") == "property" and part.get("property") is None:
+            problems.append(f"{key}.{block}.property: must name the property when {key}.{block}.from is property")
     mid = value.get("metric_id")
     if isinstance(mid, dict) and mid.get("from") == "attribute" and mid.get("attribute") is None:
         problems.append(f"{key}.metric_id.attribute: must name the attribute when {key}.metric_id.from is attribute")
@@ -1092,7 +1138,9 @@ SHAPE: dict = {
         "ai_providers": Leaf(_ai_providers, "built; enforced by the AI gateway (not agents over MCP)"),
         "semantic_model_platform": Leaf(_adapter("semantic_model_platform"), "only dbt is built"),
         "governance_catalog": Leaf(_adapter("governance_catalog"), "built: none, fixture (the made-up catalog in "
-                                                                   "fixtures/catalog/, no network); read only (C8a)"),
+                                                                   "fixtures/catalog/, no network; C8a), openmetadata "
+                                                                   "(the owner's local OpenMetadata, read by hand only; "
+                                                                   "C8b); read only"),
         "source_systems": Leaf(_source_systems, "not built: must stay []"),
         "service_scanner": Leaf(_adapter("service_scanner"), "built: none, fixture, powerbi_admin_api; read by scan_service.py"),
         "model_source": Leaf(_adapter("model_source"), "built: none, pbip_folder (Power BI model files on disk, read "
@@ -1376,6 +1424,10 @@ SHAPE: dict = {
             "attribute": Leaf(_optional_catalog_word, "built; the attribute holding the ID, when from is attribute"),
             "pattern": Leaf(_optional_regex, "built; an ID that doesn't match counts as no ID yet"),
         },
+        "status": {
+            "from": Leaf(_one_of(STATUS_FROM), "built (C8b); native (the catalog's own status) or property"),
+            "property": Leaf(_optional_catalog_word, "built (C8b); the property holding the status, when from is property"),
+        },
         "statuses": Leaf(_catalog_statuses, "built; the catalog's status names -> candidate, in_progress, accepted, "
                                             "retired (R-052); a status not listed is not checked"),
         "certified_by": Leaf(_one_of(CERTIFIED_BY), "built; certified means accepted (status), or an attribute"),
@@ -1384,6 +1436,11 @@ SHAPE: dict = {
         "metric_table": {
             "name": Leaf(_optional_text, "built; R-061: the metric table's name (null: any table)"),
             "id_column": Leaf(_optional_text, "built; R-061: the column of metric IDs (null: R-061 not checked)"),
+        },
+        "model_metric_table": {
+            "from": Leaf(_one_of(MODEL_METRIC_TABLE_FROM), "built (C8b); R-061 for a record with no model on disk: "
+                                                           "columns (the record's tables) or property (true or false)"),
+            "property": Leaf(_optional_catalog_word, "built (C8b); the property, when from is property"),
         },
         "coverage": {
             "from": Leaf(_coverage_from, "built; where the catalog says which metrics a model covers"),
@@ -1394,6 +1451,13 @@ SHAPE: dict = {
             "metric": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a metric"),
             "term": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a business term"),
             "model": Leaf(_optional_catalog_word, "built; Collibra: the asset type of a Power BI model"),
+        },
+        "openmetadata": {
+            "base_url": Leaf(_openmetadata_url, "built (C8b); http://127.0.0.1:8585 or http://localhost:8585 only"),
+            "version": Leaf(_release, "built (C8b); the release the reader was checked against: another patch of it "
+                                      "warns, another major or minor release stops"),
+            "max_pages": Leaf(_whole_number(1, 500), "built (C8b); pages read per list before the part is partial"),
+            "max_calls": Leaf(_whole_number(10, 5000), "built (C8b); calls per read, a guard against a loop"),
         },
         "checks": {
             "metric_table": Leaf(_flag, "built; R-061"),

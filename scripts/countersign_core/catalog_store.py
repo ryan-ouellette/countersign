@@ -241,6 +241,10 @@ ADAPTER_LABEL = {"fixture": "fixture", "openmetadata": "OpenMetadata", "collibra
 
 
 def headline(saved: Mapping[str, Any]) -> str:
+    om = saved.get("openmetadata")
+    if isinstance(om, Mapping):                   # a live read (C8b): the release and the base URL (this machine)
+        return (f"Catalog read: OpenMetadata {om.get('version')} ({om.get('base_url')}), catalog "
+                f"{saved.get('catalog_key')}, run {saved.get('run_id')}")
     kind = ", stand-in: the made-up catalog" if saved.get("stand_in") else ""
     copy = f", its {saved['fixture_copy']} copy" if saved.get("fixture_copy") else ""
     return (f"Catalog read: {ADAPTER_LABEL.get(saved.get('adapter'), saved.get('adapter'))} ({saved.get('shape')} "
@@ -281,7 +285,8 @@ def summary_lines(saved: Mapping[str, Any], model_keys: set[str] | None = None, 
     settings = saved.get("settings") or {}
     by = c.get("metrics_by_meaning") or {}
     meanings = ", ".join(f"{m.replace('_', ' ')} {by.get(m, 0)}" for m in MEANINGS)
-    lines = [headline(saved), parts_line(saved.get("parts") or {})]
+    from .catalog_openmetadata import source_lines
+    lines = [headline(saved), parts_line(saved.get("parts") or {}), *source_lines(saved)]
     lines.append(f"  Metrics: {c.get('metrics', 0)} ({meanings}; status not in the map "
                  f"{c.get('metrics_status_not_in_map', 0)}; no status {c.get('metrics_no_status', 0)}; certified "
                  f"{c.get('metrics_certified', 0)})")

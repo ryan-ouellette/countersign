@@ -2,8 +2,8 @@
   "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
   "counts": {
     "passed": 19,
-    "failed": 6,
-    "not checked": 7,
+    "failed": 7,
+    "not checked": 6,
     "nothing to check": 3
   },
   "rows": [
@@ -126,12 +126,12 @@
       "notes": []
     },
     {
-      "rule": "catalog.metric_table",
+      "rule": "catalog.model_shell",
       "group": "model contoso-finance",
       "subject": "contoso-finance",
-      "status": "not checked",
+      "status": "failed",
       "reasons": [
-        "Contoso Finance has a catalog record but isn't in model_source.folders"
+        "the catalog's record lists 2 metrics but no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
       ],
       "notes": []
     },

@@ -1,0 +1,460 @@
+{
+ "_about": "Made up (contoso.example). OpenMetadata's answers to the calls Countersign makes besides the three lists, in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. The lists are the made-up catalog's own files (../metrics.json, ../glossaryTerms.json, ../datamodels.json). tests/fake_openmetadata.py answers from here; scan_catalog.py --compare-fixture compares a real read's answer shapes with these (catalog_openmetadata.fixture_responses). To be checked against the owner's local OpenMetadata 2.1.2 (C8b commit 2). Each name is the call, then what the answer is.",
+ "list_headers": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  }
+ },
+ "version_200": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "version": "2.1.2",
+   "revision": "0000000made-up",
+   "timestamp": 1766000000000
+  }
+ },
+ "whoami_200": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "id": "4b000000-0000-4000-8000-000000000001",
+   "name": "countersign-reader",
+   "fullyQualifiedName": "countersign-reader",
+   "displayName": "Countersign Reader",
+   "email": "countersign-reader@contoso.example",
+   "isBot": true,
+   "isAdmin": false,
+   "deleted": false,
+   "version": 0.1,
+   "updatedAt": 1766100000000,
+   "updatedBy": "admin-placeholder",
+   "roles": [
+    {
+     "id": "4b000000-0000-4000-8000-000000000010",
+     "type": "role",
+     "name": "CountersignReader",
+     "fullyQualifiedName": "CountersignReader",
+     "displayName": "Countersign Reader"
+    }
+   ]
+  }
+ },
+ "whoami_person": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "id": "4b000000-0000-4000-8000-000000000002",
+   "name": "jordan",
+   "fullyQualifiedName": "jordan",
+   "displayName": "Jordan Sample",
+   "email": "jordan@contoso.example",
+   "isBot": false,
+   "isAdmin": false,
+   "deleted": false,
+   "version": 0.1,
+   "updatedAt": 1766100000000,
+   "updatedBy": "admin-placeholder",
+   "roles": [
+    {
+     "id": "4b000000-0000-4000-8000-000000000010",
+     "type": "role",
+     "name": "CountersignReader",
+     "fullyQualifiedName": "CountersignReader",
+     "displayName": "Countersign Reader"
+    }
+   ]
+  }
+ },
+ "whoami_admin": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "id": "4b000000-0000-4000-8000-000000000001",
+   "name": "countersign-reader",
+   "fullyQualifiedName": "countersign-reader",
+   "displayName": "Countersign Reader",
+   "email": "countersign-reader@contoso.example",
+   "isBot": true,
+   "isAdmin": true,
+   "deleted": false,
+   "version": 0.1,
+   "updatedAt": 1766100000000,
+   "updatedBy": "admin-placeholder",
+   "roles": [
+    {
+     "id": "4b000000-0000-4000-8000-000000000010",
+     "type": "role",
+     "name": "CountersignReader",
+     "fullyQualifiedName": "CountersignReader",
+     "displayName": "Countersign Reader"
+    }
+   ]
+  }
+ },
+ "permissions_200": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "data": [
+    {
+     "resource": "metric",
+     "permissions": [
+      {
+       "operation": "ViewAll",
+       "access": "allow",
+       "rule": "view-all",
+       "policy": "Countersign read only",
+       "role": "Countersign Reader"
+      },
+      {
+       "operation": "EditDescription",
+       "access": "notAllow"
+      },
+      {
+       "operation": "EditOwners",
+       "access": "notAllow"
+      }
+     ]
+    },
+    {
+     "resource": "glossaryTerm",
+     "permissions": [
+      {
+       "operation": "ViewAll",
+       "access": "allow",
+       "rule": "view-all",
+       "policy": "Countersign read only",
+       "role": "Countersign Reader"
+      },
+      {
+       "operation": "EditDescription",
+       "access": "notAllow"
+      },
+      {
+       "operation": "EditOwners",
+       "access": "notAllow"
+      }
+     ]
+    },
+    {
+     "resource": "dashboardDataModel",
+     "permissions": [
+      {
+       "operation": "ViewAll",
+       "access": "allow",
+       "rule": "view-all",
+       "policy": "Countersign read only",
+       "role": "Countersign Reader"
+      },
+      {
+       "operation": "EditDescription",
+       "access": "notAllow"
+      },
+      {
+       "operation": "EditOwners",
+       "access": "notAllow"
+      }
+     ]
+    }
+   ],
+   "paging": {
+    "total": 3
+   }
+  }
+ },
+ "permissions_edit": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "data": [
+    {
+     "resource": "metric",
+     "permissions": [
+      {
+       "operation": "ViewAll",
+       "access": "allow",
+       "rule": "view-all",
+       "policy": "Countersign read only",
+       "role": "Countersign Reader"
+      },
+      {
+       "operation": "EditDescription",
+       "access": "notAllow"
+      },
+      {
+       "operation": "EditOwners",
+       "access": "allow",
+       "rule": "owner-may-edit",
+       "policy": "Organization policy"
+      }
+     ]
+    },
+    {
+     "resource": "glossaryTerm",
+     "permissions": [
+      {
+       "operation": "ViewAll",
+       "access": "allow",
+       "rule": "view-all",
+       "policy": "Countersign read only",
+       "role": "Countersign Reader"
+      },
+      {
+       "operation": "EditDescription",
+       "access": "notAllow"
+      },
+      {
+       "operation": "EditOwners",
+       "access": "allow",
+       "rule": "owner-may-edit",
+       "policy": "Organization policy"
+      }
+     ]
+    },
+    {
+     "resource": "dashboardDataModel",
+     "permissions": [
+      {
+       "operation": "ViewAll",
+       "access": "allow",
+       "rule": "view-all",
+       "policy": "Countersign read only",
+       "role": "Countersign Reader"
+      },
+      {
+       "operation": "EditDescription",
+       "access": "notAllow"
+      },
+      {
+       "operation": "EditOwners",
+       "access": "allow",
+       "rule": "owner-may-edit",
+       "policy": "Organization policy"
+      }
+     ]
+    }
+   ],
+   "paging": {
+    "total": 3
+   }
+  }
+ },
+ "metricType_200": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "id": "0e000000-0000-4000-8000-000000000101",
+   "name": "metric",
+   "fullyQualifiedName": "metric",
+   "displayName": "Metric",
+   "category": "entity",
+   "nameSpace": "data",
+   "customProperties": [
+    {
+     "name": "metricId",
+     "description": "Made up: Countersign's metricId.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    },
+    {
+     "name": "exclusions",
+     "description": "Made up: Countersign's exclusions.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    },
+    {
+     "name": "numerator",
+     "description": "Made up: Countersign's numerator.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    },
+    {
+     "name": "denominator",
+     "description": "Made up: Countersign's denominator.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    },
+    {
+     "name": "dataSource",
+     "description": "Made up: Countersign's dataSource.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    },
+    {
+     "name": "notes",
+     "description": "Made up: Countersign's notes.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    },
+    {
+     "name": "models",
+     "description": "Made up: Countersign's models.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000002",
+      "type": "type",
+      "name": "enum",
+      "fullyQualifiedName": "enum"
+     },
+     "customPropertyConfig": {
+      "config": {
+       "values": [
+        "contoso-sales",
+        "contoso-finance"
+       ],
+       "multiSelect": true
+      }
+     }
+    }
+   ],
+   "version": 0.3,
+   "updatedAt": 1766100000000
+  }
+ },
+ "modelType_200": {
+  "status": 200,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "id": "0e000000-0000-4000-8000-000000000102",
+   "name": "dashboardDataModel",
+   "fullyQualifiedName": "dashboardDataModel",
+   "displayName": "Dashboard Data Model",
+   "category": "entity",
+   "nameSpace": "data",
+   "customProperties": [
+    {
+     "name": "modelKey",
+     "description": "Made up: Countersign's modelKey.",
+     "propertyType": {
+      "id": "0e000000-0000-4000-8000-000000000001",
+      "type": "type",
+      "name": "string",
+      "fullyQualifiedName": "string"
+     }
+    }
+   ],
+   "version": 0.2,
+   "updatedAt": 1766100000000
+  }
+ },
+ "error_401": {
+  "status": 401,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "code": 401,
+   "message": "Not Authorized! Token verification failed."
+  }
+ },
+ "error_403": {
+  "status": 403,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "code": 403,
+   "message": "Principal: CatalogPrincipal{name='countersign-reader'} operations [ViewAll] not allowed"
+  }
+ },
+ "error_404": {
+  "status": 404,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "code": 404,
+   "message": "Entity not found"
+  }
+ },
+ "error_429": {
+  "status": 429,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding",
+   "Retry-After": "2"
+  },
+  "body": {
+   "code": 429,
+   "message": "Too many requests"
+  }
+ },
+ "error_500": {
+  "status": 500,
+  "headers": {
+   "Content-Type": "application/json",
+   "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
+   "Vary": "Accept-Encoding"
+  },
+  "body": {
+   "code": 500,
+   "message": "Internal error"
+  }
+ }
+}

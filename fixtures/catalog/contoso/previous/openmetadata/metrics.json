@@ -194,7 +194,9 @@
      "tags": [],
      "entityStatus": "Rejected",
      "extension": {
-      "models": [],
+      "models": [
+       "contoso-finance"
+      ],
       "metricId": "MET-0104",
       "exclusions": "Returns.",
       "numerator": "Revenue minus the cost of goods sold",
@@ -250,7 +252,9 @@
      "tags": [],
      "entityStatus": "In Review",
      "extension": {
-      "models": [],
+      "models": [
+       "contoso-finance"
+      ],
       "metricId": "MET-0106",
       "exclusions": "Orders cancelled before shipping.",
       "numerator": "Completed orders returned within 30 days",

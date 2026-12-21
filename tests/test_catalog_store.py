@@ -279,7 +279,7 @@ class CatalogStoreTest(ScanProject):
         self.assertEqual(code, 0)
         self.assertIn("Catalog read: fixture (collibra shape", out)
         self.assertIn("Metrics: 7 (candidate 1, in progress 2, accepted 2, retired 1;", out)
-        self.assertIn("Coverage: 2 metric-to-model pairs, from relation \"covers\"", out)
+        self.assertIn("Coverage: 4 metric-to-model pairs, from relation \"covers\"", out)
         code, _, err = self.run_cli("--fixture-previous")
         self.assertEqual(code, 1)
         self.assertIn("in OpenMetadata's shape only", err)

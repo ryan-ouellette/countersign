@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-18T23:30:47",
+  "checked_at": "2026-12-19T23:59:12",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 158,
+  "passed": 163,
   "failed": 0,
   "not_checked": 0,
-  "total": 158,
+  "total": 163,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "54 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "55 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -165,7 +165,7 @@
       "check": "only ai_gateway.py can reach a model",
       "status": "passed",
       "passed": true,
-      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only"
+      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only, openmetadata_api.py may reach 127.0.0.1, localhost only"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "180 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "188 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "406 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "414 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1040,28 +1040,28 @@
       "check": "the catalog reader, its store and scan_catalog.py name no host and load no network library, and no AI-side script loads them",
       "status": "passed",
       "passed": true,
-      "detail": "5 catalog files name no host and load no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server never load them"
+      "detail": "6 catalog files name no host and load no gateway, network library, Power BI or OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; ai_gateway, draft_metric, draft_model, mcp_server never load any of them"
     },
     {
       "group": "catalog",
       "check": "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it",
       "status": "passed",
       "passed": true,
-      "detail": "12 person values in the made-up catalog: none kept in either shape's read; 4 people and teams kept as hashed refs; the address in a note withheld"
+      "detail": "13 person values in the made-up catalog: none kept in either shape's read; 4 people and teams kept as hashed refs; the address in a note withheld"
     },
     {
       "group": "catalog",
       "check": "catalog reads are saved only where git ignores them, and the pipeline and CI read only the made-up catalog",
       "status": "passed",
       "passed": true,
-      "detail": "scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only scan_catalog.py --read --if-configured and --checks --if-configured --expect-fixture; in CI any adapter but none and fixture is refused"
+      "detail": "scans/catalog/ is ignored; a read is refused where it isn't; the pipeline and the workflow run only scan_catalog.py --read --if-configured and --checks --if-configured --expect-fixture, and the workflow names no OPENMETADATA_ key; with openmetadata, --if-configured reads nothing; in CI any adapter but none and fixture is refused"
     },
     {
       "group": "catalog",
       "check": "a saved catalog read, what scan_catalog.py prints and the Status screen's Catalog lines name no person and keep no withheld text",
       "status": "passed",
       "passed": true,
-      "detail": "12 person values in the made-up catalog: none in either shape's saved read, printed summary or Status screen lines, and the withheld address in none of them"
+      "detail": "13 person values in the made-up catalog: none in either shape's saved read, printed summary or Status screen lines, and the withheld address in none of them"
     },
     {
       "group": "catalog",
@@ -1097,6 +1097,41 @@
       "status": "passed",
       "passed": true,
       "detail": "the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; 4 reads left governance/signoffs.jsonl unchanged"
+    },
+    {
+      "group": "catalog",
+      "check": "the OpenMetadata client sends only allowed calls: GET, http, localhost or 127.0.0.1, port 8585, the exact fields, a continuation only from the previous page, no redirect, no proxy, one sending function",
+      "status": "passed",
+      "passed": true,
+      "detail": "10 requests outside the allow-list refused before the transport; a full fake read made 9 calls, every one GET over http to localhost, 127.0.0.1 port 8585 on an allowed path; one sending function and one Authorization header; no proxy, no redirect"
+    },
+    {
+      "group": "catalog",
+      "check": "offline mode and CI refuse an OpenMetadata read before .env is read, and no socket is touched",
+      "status": "passed",
+      "passed": true,
+      "detail": "with CI, TF_BUILD or COUNTERSIGN_OFFLINE set, connect() refuses, --read --live stops and the dry run says .env not read: a planted .env was never opened and no socket was touched"
+    },
+    {
+      "group": "catalog",
+      "check": "the OpenMetadata token never appears: not printed, not in an error, a saved read, responses_seen, the Status screen or the generated reports",
+      "status": "passed",
+      "passed": true,
+      "detail": "13 outputs, saved reads, Status screen lines and reports hold neither the made-up token nor a JWT-shaped string from a 401's message; the store refuses a read holding the token"
+    },
+    {
+      "group": "catalog",
+      "check": "scan_catalog.py --compare-fixture prints no value: planted names, definitions, IDs, extension keys and a token-shaped string never appear",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 planted values (a person's name and address, a definition, an ID, an extension key, a paging cursor, a JWT-shaped string, a revision) are in the read's answers and none is printed; the unknown key shows as (unlisted key)"
+    },
+    {
+      "group": "catalog",
+      "check": "people in a real-shaped OpenMetadata read stay restricted: hashed refs and counts only, nothing from whoami or permissions kept",
+      "status": "passed",
+      "passed": true,
+      "detail": "7 planted names, addresses, roles and policies in owners, reviewers, updatedBy and the permissions answer: none saved or printed; 1 people and teams kept as hashed refs; whoami kept as two true or false values, permissions as operation counts"
     },
     {
       "group": "reports",

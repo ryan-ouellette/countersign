@@ -1,10 +1,13 @@
-"""Read the governance catalog, read only (Connectors C8a, commit 2; docs/plans/catalog.md).
+"""Read the governance catalog, read only (Connectors C8a, commit 2, and C8b; docs/plans/catalog.md and
+docs/plans/catalog_openmetadata.md).
 
 Which catalog comes only from governance/organization.yml (adapters.governance_catalog and the catalog: block); no
-option or environment variable changes it. Built: none (nothing read) and fixture (the made-up catalog in
-fixtures/catalog/contoso/, in OpenMetadata's or Collibra's answer shape, catalog.fixture_shape). No network: nothing
-here reaches a catalog, and nothing is sent to AI or written to the ledger. People in the catalog are kept only as
-hashed references, counted and never named; a text with a person inside it is withheld.
+option or environment variable changes it. Built: none (nothing read), fixture (the made-up catalog in
+fixtures/catalog/contoso/, in OpenMetadata's or Collibra's answer shape, catalog.fixture_shape; no network) and, from
+C8b, openmetadata (the owner's local OpenMetadata at catalog.openmetadata.base_url, read only through
+scripts/openmetadata_api.py, by hand only, with --live). Nothing is sent to AI, written to the ledger or written to the
+catalog. People in the catalog are kept only as hashed references, counted and never named; a text with a person
+inside it is withheld.
 
 Usage (from the project root):
     python scripts/scan_catalog.py                 the same as --read
@@ -12,6 +15,8 @@ Usage (from the project root):
                                                    prints counts only, and what changed since the last read of the same
                                                    catalog (R-063)
         --dry-run                                  say what would be read and where it would be saved; read nothing
+        --live                                     openmetadata only: really read it (without --live, --read is the
+                                                   dry run). Never in CI or offline mode
         --fixture-previous                         the fixture only: read its copy from one read earlier
                                                    (fixtures/catalog/contoso/previous/), so a --read after it shows what
                                                    changed
@@ -22,9 +27,13 @@ Usage (from the project root):
         --where MODEL                              only that model's checks (its key, such as contoso-sales)
         --expect-fixture                           compare with fixtures/catalog/contoso/expected_checks.json (the
                                                    pipeline); a difference exits 3
+    python scripts/scan_catalog.py --compare-fixture [RUN_ID]   a saved live OpenMetadata read's answers against the
+                                                   made-up catalog's: field paths, types and counts only, never a value
+                                                   (fixtures/catalog/field_names.json); the newest read by default
     python scripts/scan_catalog.py --list          saved reads, newest first
     python scripts/scan_catalog.py --show RUN_ID   one saved read (a run ID or its last six characters)
-    python scripts/scan_catalog.py --if-configured for the pipeline: with adapter none, say so and exit 0
+    python scripts/scan_catalog.py --if-configured for the pipeline: with adapter none, say so and exit 0; with
+                                                   openmetadata, say real reads run only by hand and exit 0
 
 In CI only the none and fixture adapters run. Exit code 1 when the settings are invalid, no catalog is configured
 (without --if-configured), or a read is incomplete (a part partial or missing: saved, and every check needing that part
@@ -37,16 +46,27 @@ import argparse
 import datetime as dt
 import sys
 from pathlib import Path
+from typing import Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from countersign_core import catalog, catalog_fixture, catalog_rules, catalog_store, runtime  # noqa: E402
+from countersign_core import catalog, catalog_fixture, catalog_openmetadata, catalog_rules, catalog_store, runtime  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 
-HEADER = "Governance catalog (adapters.governance_catalog: {adapter}; read only, no network, nothing sent to AI)"
+HEADER = "Governance catalog (adapters.governance_catalog: {adapter}; read only, {network}, nothing sent to AI)"
 OFFLINE_ADAPTERS = ("none", "fixture")
-SAVED_SETTINGS = ("fixture_shape", "metric_id", "statuses", "certified_by", "certified_attribute", "coverage")
+SAVED_SETTINGS = ("fixture_shape", "metric_id", "status", "statuses", "certified_by", "certified_attribute", "coverage",
+                  "model_metric_table")
+BY_HAND = ("Adapter openmetadata: real catalog reads run only by hand (scan_catalog.py --read --live); the pipeline "
+           "and CI never reach a catalog. Nothing was read.")
+
+
+def _client_module():
+    """scripts/openmetadata_api.py, the one module that may reach OpenMetadata: loaded only here, for the live read and
+    its dry run (a safety check holds scan_catalog.py to that)."""
+    import openmetadata_api
+    return openmetadata_api
 
 
 def _now() -> str:
@@ -65,12 +85,17 @@ def model_keys(project: Project) -> tuple[set[str] | None, str | None]:
     return {pbip_model.model_key(folder.name) for _, folder in plan.folders}, None
 
 
-def main(argv: list[str] | None = None, project: Project | None = None) -> int:
+def main(argv: list[str] | None = None, project: Project | None = None, *, transport=None,
+         env: Mapping[str, str] | None = None, clock=None, now: dt.datetime | None = None) -> int:
+    """transport, env, clock and now exist for tests only (a fake OpenMetadata, a fake token, a simulated clock)."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--read", action="store_true", help="read the catalog and save the read (the default)")
     parser.add_argument("--dry-run", action="store_true", help="say what would be read; read and save nothing")
     parser.add_argument("--fixture-previous", action="store_true",
                         help="fixture only: read its copy from one read earlier (fixtures/catalog/contoso/previous/)")
+    parser.add_argument("--live", action="store_true", help="openmetadata only: really read it (by hand, never in CI)")
+    parser.add_argument("--compare-fixture", nargs="?", const="", metavar="RUN_ID",
+                        help="a saved live OpenMetadata read's answer shapes against the made-up catalog's")
     parser.add_argument("--checks", action="store_true", help="the catalog checks on the newest saved read")
     parser.add_argument("--where", metavar="MODEL", help="with --checks: only this model")
     parser.add_argument("--expect-fixture", action="store_true",
@@ -95,6 +120,8 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
         print("--where and --expect-fixture go with --checks.", file=sys.stderr)
         return 1
     try:
+        if args.compare_fixture is not None:
+            return compare_command(project, args.compare_fixture or None)
         if args.show:
             saved = catalog_store.load(project, catalog_store.resolve(project, args.show))
             for line in catalog_store.summary_lines(saved, *model_keys(project)):
@@ -115,7 +142,14 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
         print(e, file=sys.stderr)
         return 1
 
-    print(HEADER.format(adapter=adapter))
+    print(HEADER.format(adapter=adapter, network="no network" if adapter in OFFLINE_ADAPTERS
+                        else "this machine only, GET only"))
+    if adapter == "openmetadata" and args.if_configured:
+        print(BY_HAND)
+        return 0
+    if args.live and adapter != "openmetadata":
+        print(f"--live reads a real catalog; adapter {adapter} needs no --live.", file=sys.stderr)
+        return 1
     if adapter == "none":
         print(f"No catalog is configured (adapters.governance_catalog is none in {project.rel(project.settings)}): "
               "every catalog check shows not checked.")
@@ -127,6 +161,15 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
         print("--fixture-previous reads the made-up catalog's earlier copy, so it works only with the fixture adapter.",
               file=sys.stderr)
         return 1
+
+    if adapter == "openmetadata":
+        if args.dry_run or not args.live:
+            client = _client_module()
+            for line in catalog_openmetadata.dry_run_lines(block["openmetadata"]["base_url"], block,
+                                                           client.token_status(project, env, now)):
+                print(line)
+            return 0
+        return live_read(project, block, config, transport=transport, env=env, clock=clock, now=now)
 
     folder = project.root / catalog_fixture.FIXTURE_DIR
     copy = None
@@ -176,6 +219,62 @@ def main(argv: list[str] | None = None, project: Project | None = None) -> int:
     return 0 if saved.get("complete") is True else 1
 
 
+def live_read(project: Project, block: Mapping, config: catalog.CatalogConfig, *, transport=None,
+              env: Mapping[str, str] | None = None, clock=None, now: dt.datetime | None = None) -> int:
+    """--read --live with adapter openmetadata: the owner's local OpenMetadata, by hand only. Nothing is saved when
+    the read stops; an incomplete read is saved and exits 1."""
+    api = _client_module()
+    secrets: tuple[str, ...] = ()
+    try:
+        client = api.connect(project, block, transport=transport, env=env, clock=clock, now=now, notify=print)
+        secrets = client.secrets()
+        base_url = block["openmetadata"]["base_url"]
+        with catalog_store.lock(project):
+            started = _now()
+            read, info = catalog_openmetadata.read(client, config, block,
+                                                   catalog.catalog_key_of("openmetadata", base_url), notify=print)
+            record = catalog_store.record_of(read, started, _now(), {k: block[k] for k in SAVED_SETTINGS})
+            record["openmetadata"] = {**info, "base_url": base_url.rstrip("/"),
+                                      "token_expires": client.token_expires.date().isoformat()
+                                      if client.token_expires else None,
+                                      "calls": dict(client.counts)}
+            record["responses_seen"] = client.responses_seen()      # shapes only; outside the content fingerprint
+            previous = catalog_store.latest_for(project, read.adapter, read.catalog_key)
+            record["changes"] = catalog_store.changes_since(record, previous)
+            path = catalog_store.save(project, record, secrets)
+            saved = catalog_store.load(project, record["run_id"])
+            removed = catalog_store.prune(project, int(block["keep_runs"]))
+    except (catalog.CatalogError, api.NotAllowedCall, catalog_store.scan_store.ScanStoreError) as e:
+        print(api.scrub(f"Catalog read stopped: {e}", secrets) + "\nNothing was saved.", file=sys.stderr)
+        return 1
+    for line in catalog_store.summary_lines(saved, *model_keys(project)):
+        print(api.scrub(line, secrets))
+    print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI; nothing went to the ledger; nothing was "
+          "written to the catalog."
+          + (f" Removed {len(removed)} older read{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
+             if removed else ""))
+    return 0 if saved.get("complete") is True else 1
+
+
+def compare_command(project: Project, run_id: str | None) -> int:
+    """--compare-fixture: a saved live OpenMetadata read's answer shapes against the made-up catalog's."""
+    from countersign_core.scan_shape import VocabularyError
+    try:
+        vocabulary = catalog_openmetadata.load_vocabulary(project.root)
+    except VocabularyError as e:
+        print(f"Nothing was compared: {e}", file=sys.stderr)
+        return 1
+    saved = (catalog_store.load(project, catalog_store.resolve(project, run_id)) if run_id
+             else catalog_store.latest_for(project, "openmetadata"))
+    if saved is None or saved.get("adapter") != "openmetadata":
+        print("No saved OpenMetadata read to compare: run scan_catalog.py --read --live first (adapter openmetadata).",
+              file=sys.stderr)
+        return 1
+    for line in catalog_openmetadata.compare_lines(saved, project.root, vocabulary):
+        print(line)
+    return 0
+
+
 def checks_command(project: Project, where: str | None, expect: bool, if_configured: bool) -> int:
     try:
         report = catalog_rules.run(project, where=where)
@@ -188,6 +287,10 @@ def checks_command(project: Project, where: str | None, expect: bool, if_configu
     for line in report.lines():
         print(line)
     if not expect:
+        return 0
+    if report.adapter != "fixture":
+        print(f"Not compared with {catalog_rules.FIXTURE_EXPECTED.as_posix()}: its results are the made-up catalog's, "
+              f"and adapters.governance_catalog is {report.adapter}.")
         return 0
     expected = catalog_rules.expected_rows(project)
     groups = {r["group"] for r in expected["rows"]} | set(report.groups())

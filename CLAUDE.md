@@ -18,7 +18,8 @@ only signed metadata counts. This repo is the reference implementation on public
   endpoint or import a network library. `scripts/check_ai_safety.py` enforces this; the only exceptions
   are `scripts/load_fec.py`, which may reach www.fec.gov, and `scripts/powerbi_admin_api.py` (the Power BI
   scan and the tenant capture), which may reach `api.powerbi.com`, `api.fabric.microsoft.com` (GET only) and
-  `login.microsoftonline.com` only. Nothing calls Microsoft Graph.
+  `login.microsoftonline.com` only. Nothing calls Microsoft Graph. `scripts/openmetadata_api.py` (the catalog read,
+  C8b) may reach only `localhost` and `127.0.0.1` on port 8585, over http, GET only, and never in CI or offline.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
   `blocked_provider`. An empty list means Countersign calls no model (agents over MCP aren't covered by the
@@ -109,6 +110,12 @@ only signed metadata counts. This repo is the reference implementation on public
   `scan_model.py` won't run while git tracks or stages one. Claude never opens a `.pbi/` folder either. Fabric's Get
   Semantic Model Definition call is not allowed (it needs write permission; `docs/plans/model_pbip.md` section 3).
 
+- **The catalog read only reads.** `scan_catalog.py --read --live` (the owner, by hand) reads through
+  `scripts/openmetadata_api.py`'s `ALLOWED_CALLS` with the bot token `OPENMETADATA_JWT` from `.env` only, never printed or
+  saved; only a bot's token, never an admin's; people are kept as hashed refs and counted; nothing goes to AI or the
+  ledger, and nothing is written to the catalog. Never make a real OpenMetadata call while building or testing: use the
+  fixture and `tests/fake_openmetadata.py`.
+
 ## Environment
 
 - Windows, PowerShell, project at `C:\Development\Countersign`.
@@ -171,7 +178,8 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1, 2 and 4 (3 reserved), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
-| `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. No network, nothing to AI or the ledger |
+| `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. From C8b: `--read --live` for `openmetadata` (by hand; otherwise a dry run), `--compare-fixture`. Nothing to AI or the ledger |
+| `scripts/openmetadata_api.py` + `scripts/countersign_core/catalog_openmetadata.py` | The local OpenMetadata read (C8b): the client (allow-list, token from `.env`, retries, stops, budget, paging) and the call plan with no network of its own (version, bot and rights checks, custom properties, the lists, responses' shapes, `--compare-fixture`). Tested only through `tests/fake_openmetadata.py` with the network blocked |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
@@ -189,7 +197,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8a done; C8b next
+## Current work: Connectors phase, step C8 (the catalog), C8a done; C8b commit 1 built
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -375,8 +383,19 @@ descriptions (rubric.yml's metrics rule) and R-063 as notes; switches in `catalo
 gains three hand-written links and a hidden `Metrics` table (fingerprint `cb80b6d644d0f45d`; its checks 29/15/3/14); the
 catalog checks are pinned in `fixtures/catalog/contoso/expected_checks.json` (19 passed, 6 failed, 7 not checked, 3
 nothing to check; the FEC model fails R-061 and has no catalog record) and shown on the Status screen. C8a is done.
-C8b (the owner's local OpenMetadata
-2.1.2, localhost only) needs the network allow-list change the owner approved.
+C8b is `docs/plans/catalog_openmetadata.md` (approved 2026-12-19 with the owner's answers to questions 2 and 4).
+**Commit 1 is built:** the read-only client `scripts/openmetadata_api.py` (`localhost` and `127.0.0.1`, port 8585, http, GET
+only, eight calls in `ALLOWED_CALLS`, no proxy, no redirect, refused in CI and offline before `.env` is read), the bot token
+`OPENMETADATA_JWT` in `.env` (its expiry read, never printed or saved), `countersign_core/catalog_openmetadata.py` (the
+call plan: version, a bot's token and not an admin's, the bot's rights, the custom properties, the three lists; a part
+that fails is missing or partial with why; each answer's shape recorded, never a value), `scan_catalog.py --read --live`
+(the owner's, by hand; without `--live` a dry run) and `--compare-fixture`, the settings `catalog.openmetadata`,
+`catalog.status` and `catalog.model_metric_table`, the record-only R-061 line `catalog.model_shell` (fails only when a
+record lists metrics and no table with the ID column; no table and no metrics is a note), R-059's "not set up" for a
+custom property the catalog doesn't have, the fixture's recorded answers (`openmetadata/api/responses.json`,
+`fixtures/catalog/field_names.json`), `tests/fake_openmetadata.py`, and `docs/setup/openmetadata-local.md`. The catalog
+checks are 19 passed, 7 failed, 6 not checked, 3 nothing to check. Next: the owner's setup and first `--live` read, then
+the fixture corrected to the real shapes.
 
 ## Earlier: step 2, the review app
 

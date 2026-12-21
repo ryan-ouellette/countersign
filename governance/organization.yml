@@ -23,8 +23,8 @@ adapters:
                                            # Names only: keys stay in .env. Doesn't cover agents over MCP
   semantic_model_platform: dbt             # only dbt is built. Later: power_bi
   governance_catalog: fixture              # the governance catalog, read only (C8). Built: none, fixture (the
-                                           # made-up catalog in fixtures/catalog/, no network). Later:
-                                           # openmetadata (localhost only, C8b), collibra
+                                           # made-up catalog in fixtures/catalog/, no network), openmetadata
+                                           # (your local OpenMetadata, localhost only, by hand: C8b). Later: collibra
   source_systems: []                       # not built. Later: snowflake, fabric (read only)
   service_scanner: fixture                 # the Power BI Service scan (read only). Built: none, fixture (the
                                            # made-up tenant in fixtures/powerbi_service/, no network) and
@@ -330,6 +330,9 @@ catalog:                                   # the governance catalog (adapters.go
     from: attribute                        # id (the catalog's stable ID), name, or attribute
     attribute: extension.metricId          # OpenMetadata: a dotted path (extension.x is a custom property)
     pattern: '^MET-\d{4}$'                 # an ID that doesn't match counts as no ID yet; null accepts any
+  status:                                  # where a metric's status comes from (C8b)
+    from: native                           # native (OpenMetadata's entityStatus) or property (a custom property)
+    property: null                         # the property holding it, when from is property (extension.governanceStatus)
   statuses:                                # the catalog's status names -> what they mean to Countersign (R-052):
     Draft: candidate                       # candidate, in_progress, accepted or retired. A status not listed is not
     In Review: in_progress                 # checked. OpenMetadata's shared stages; Rejected is left out on purpose,
@@ -354,11 +357,21 @@ catalog:                                   # the governance catalog (adapters.go
     domain: {name: domains, rule: optional, filled_by: people}
     notes: {name: extension.notes, rule: optional, filled_by: people}
   metric_table: {name: null, id_column: METRIC_ID}   # R-061: the table listing a model's metric IDs (any name)
+  model_metric_table:                      # R-061 for a model record with no model on disk (C8b)
+    from: columns                          # columns (the record's tables: a column with child columns is a table)
+    property: null                         # or property: a true or false custom property on the record
   coverage:                                # where the catalog says which metrics a model covers
     from: property                         # property (on the metric) or relation (Collibra); lineage isn't built
     name: extension.models                 # the property, or the relation's role
     model_key: extension.modelKey          # the field on a model record holding Countersign's model key
   asset_types: {metric: null, term: null, model: null}   # Collibra only: the asset type names; OpenMetadata's are fixed
+  openmetadata:                            # adapters.governance_catalog: openmetadata (C8b): the owner's local
+                                           # OpenMetadata, read by hand only (scan_catalog.py --read --live)
+    base_url: http://127.0.0.1:8585        # http, localhost or 127.0.0.1, port 8585 only; nothing else is reachable
+    version: "2.1.2"                       # the release the reader was checked against: another 2.1 patch warns,
+                                           # another major or minor release stops before any data call
+    max_pages: 50                          # pages read per list (100 items each) before the part is partial
+    max_calls: 300                         # calls per read, a guard against a loop
   checks:                                  # the catalog checks (scan_catalog.py --checks; docs/catalog_checks.md): true or false
     metric_table: true                     # R-061: a model with business metrics has a table with metric_table.id_column
     consistency: true                      # R-060 checks 1, 2 and 4: catalog coverage against the measures' links

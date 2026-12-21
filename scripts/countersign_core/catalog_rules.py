@@ -6,6 +6,10 @@ catalog read (catalog_store) and the configured Power BI models (pbip_model), wi
 Model checks, one line per model, measure or covered metric:
     catalog.metric_table (R-061)                    a model with business-metric measures has a table holding
                                                     catalog.metric_table.id_column (and, if set, named metric_table.name)
+    catalog.model_shell (R-061, C8b)                the same for a catalog record with no model on disk, from the
+                                                    record alone: its tables (or a true or false property,
+                                                    catalog.model_metric_table). No such table fails only when the
+                                                    record covers metrics; covering none is a note
     catalog.coverage.unlinked_metric (R-060 1)      each metric the catalog says the model covers is linked from a measure
     catalog.coverage.unknown_to_catalog (R-060 2)   each measure's link names a metric the catalog lists for the model
     catalog.coverage.definition_fit (R-060 3)       reserved (C8c): always "not built", left out of the roll-up
@@ -36,11 +40,13 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from . import catalog, catalog_store, rules
+from .catalog_openmetadata import missing_property_for
 from .project import Project
 from .rubric import check_rule, load_rubric
 from .settings import load_setting
 
 METRIC_TABLE = "catalog.metric_table"
+MODEL_SHELL = "catalog.model_shell"
 UNLINKED = "catalog.coverage.unlinked_metric"
 UNKNOWN = "catalog.coverage.unknown_to_catalog"
 FIT = "catalog.coverage.definition_fit"
@@ -51,10 +57,10 @@ DESCRIPTION = "catalog.metric.description"
 CHANGED = "catalog.metric.changed"
 MODEL_RULES = (METRIC_TABLE, UNLINKED, UNKNOWN, TWO)
 METRIC_RULES = (STATUS, REQUIRED, DESCRIPTION)
-RULE_ORDER = (*MODEL_RULES, *METRIC_RULES)
-REQUIREMENT = {METRIC_TABLE: "R-061", UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
+RULE_ORDER = (METRIC_TABLE, MODEL_SHELL, *MODEL_RULES[1:], *METRIC_RULES)
+REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
                STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063"}
-SWITCH = {METRIC_TABLE: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", TWO: "consistency",
+SWITCH = {METRIC_TABLE: "metric_table", MODEL_SHELL: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", TWO: "consistency",
           REQUIRED: "required_attributes", DESCRIPTION: "weak_descriptions"}
 NOTHING = "nothing to check"
 STATUSES = (rules.PASSED, rules.FAILED, rules.NOT_CHECKED, NOTHING)
@@ -297,10 +303,60 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
     return out, link_line
 
 
-def _record_only(record: Mapping[str, Any]) -> list[Finding]:
+NO_METRICS_NOTE = "no metric table and no metrics linked: needs one only if the model has business metrics"
+
+
+def _record_only(record: Mapping[str, Any], block: Mapping[str, Any], saved: Mapping[str, Any],
+                 switches: Mapping[str, bool]) -> list[Finding]:
+    """A catalog record with no model on disk: R-061 from the record alone (catalog.model_shell, C8b), and R-060
+    check 1 not checked (there are no measures to look at)."""
     key = record.get("model_key") or "(no model key)"
+    group = f"model {key}"
     why = f"{record.get('name') or key} has a catalog record but isn't in model_source.folders"
-    return [Finding(rule_id, f"model {key}", key, rules.NOT_CHECKED, [why]) for rule_id in (METRIC_TABLE, UNLINKED)]
+    return [_model_shell(record, key, group, block, saved, switches),
+            Finding(UNLINKED, group, key, rules.NOT_CHECKED, [why])]
+
+
+def _model_shell(record: Mapping[str, Any], key: str, group: str, block: Mapping[str, Any], saved: Mapping[str, Any],
+                 switches: Mapping[str, bool]) -> Finding:
+    spec, source = block["metric_table"], block.get("model_metric_table") or {"from": "columns", "property": None}
+    if not switches["metric_table"]:
+        return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED, ["catalog.checks.metric_table is false"])
+    if not spec.get("id_column"):
+        return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED, ["catalog.metric_table.id_column isn't set"])
+    if "tables" in (record.get("withheld") or {}):
+        return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED,
+                       ["a table or column name in the catalog's record is withheld: a person is inside it"])
+    if source["from"] == "property":
+        flag = record.get("metric_table")
+        if not isinstance(flag, bool):
+            return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED,
+                           [f"the catalog's record has no true or false {source['property']}"])
+        found, where = flag, f"{source['property']} is true"
+    else:
+        tables = record.get("tables") or {}
+        if not tables:
+            return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED, ["the catalog's record lists none of the model's tables"])
+        column = spec["id_column"].lower()
+        holding = [t for t, columns in tables.items()
+                   if (spec.get("name") is None or t.lower() == spec["name"].lower())
+                   and any(c.lower() == column for c in columns)]
+        found, where = bool(holding), (f"table {holding[0]}, column {spec['id_column']}" if holding else "")
+    if found:
+        return Finding(MODEL_SHELL, group, key, rules.PASSED, [], [f"from the catalog's record: {where}"])
+    part = (saved.get("parts") or {}).get("metrics") or {}
+    if part.get("state") != catalog_store.PRESENT:
+        return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED,
+                       [f"no metric table, and part metrics is {part.get('state', 'missing')}, so whether the model "
+                        "covers metrics can't be told"])
+    covered = len(record.get("metrics") or [])
+    if not covered:
+        return Finding(MODEL_SHELL, group, key, NOTHING, [], [NO_METRICS_NOTE])
+    named = f" named {spec['name']}" if spec.get("name") else ""
+    return Finding(MODEL_SHELL, group, key, rules.FAILED,
+                   [f"the catalog's record lists {covered} metric{'' if covered == 1 else 's'} but no table{named} with "
+                    f"a {spec['id_column']} column. Countersign never adds one: the model's developer does "
+                    "(docs/catalog_checks.md)"])
 
 
 # ---------------------------------------------------------------- the metrics
@@ -342,13 +398,22 @@ def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: M
         else:
             attrs = metric.get("attributes") or {}
             ratio = bool(RATIO.search(str(attrs.get("calculation_type") or "")))
-            missing = []
+            missing, undefined = [], []
             for name, entry in attribute_map.items():
                 needed = entry["rule"] == "required" or (entry["rule"] == "required_for_ratios" and ratio)
                 if needed and not _present(attrs.get(name)) and name not in withheld:
-                    missing.append(name + (" (a ratio)" if entry["rule"] == "required_for_ratios" else ""))
-            out.append(Finding(REQUIRED, "metrics", subject, rules.FAILED if missing else rules.PASSED,
-                               [f"empty: {', '.join(missing)}"] if missing else []))
+                    prop = missing_property_for(saved, entry["name"])      # C8b: a property the catalog doesn't have
+                    if prop:
+                        undefined.append(f"{name} (the catalog has no {prop} custom property on metrics)")
+                    else:
+                        missing.append(name + (" (a ratio)" if entry["rule"] == "required_for_ratios" else ""))
+            if missing:
+                out.append(Finding(REQUIRED, "metrics", subject, rules.FAILED, [f"empty: {', '.join(missing)}"],
+                                   [f"not set up: {'; '.join(undefined)}"] if undefined else []))
+            elif undefined:
+                out.append(Finding(REQUIRED, "metrics", subject, rules.NOT_CHECKED, [f"not set up: {'; '.join(undefined)}"]))
+            else:
+                out.append(Finding(REQUIRED, "metrics", subject, rules.PASSED))
 
         if not switches["weak_descriptions"]:
             out.append(Finding(DESCRIPTION, "metrics", subject, rules.NOT_CHECKED, ["catalog.checks.weak_descriptions is false"]))
@@ -427,7 +492,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
     if not where:
         for record in read.get("models") or []:
             if record.get("model_key") not in keys_on_disk and not plan.problem:
-                report.findings += _record_only(record)
+                report.findings += _record_only(record, block, saved, switches)
         rubric_rule = dict(((load_rubric(project).get("metrics") or {}).get("rules") or {}).get("description") or {})
         vague = load_setting(project, "model_checks.descriptions.vague")
         report.findings += _metric_findings(read, saved, block, rubric_rule, vague, switches)

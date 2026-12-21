@@ -73,7 +73,7 @@ class CatalogChecksTest(ScanProject):
         expected = R.expected_rows(self.project)
         rows = [r for r in expected["rows"] if r["group"] != "model fec"]      # this project reads only Contoso
         self.assertEqual(R.compare_expected(self.report(), {"rows": rows}, {r["group"] for r in rows}), [])
-        self.assertEqual(self.report().counts(), {"passed": 19, "failed": 5, "not checked": 4, "nothing to check": 3})
+        self.assertEqual(self.report().counts(), {"passed": 19, "failed": 6, "not checked": 3, "nothing to check": 3})
 
     def test_the_pipelines_comparison_with_the_fec_model_too(self):
         self.set("model_source.folders", [MODEL_FIXTURE_REL, str(ROOT / "powerbi" / "FEC.SemanticModel")])
@@ -94,7 +94,7 @@ class CatalogChecksTest(ScanProject):
         self.assertEqual(code, 0)
         self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up", out)
         self.assertIn("contoso-sales: links: 3 found in the model, 0 signed (signing links comes in C8c)", out)
-        self.assertIn("Catalog checks: 19 passed, 5 failed, 4 not checked, 3 nothing to check (1 reserved check not built: "
+        self.assertIn("Catalog checks: 19 passed, 6 failed, 3 not checked, 3 nothing to check (1 reserved check not built: "
                       "not counted). Not checked never counts as passing.", out)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, out)
@@ -126,8 +126,14 @@ class CatalogChecksTest(ScanProject):
         f = self.found(self.report(), R.METRIC_TABLE, "contoso-sales")
         self.assertEqual((f.status, f.reasons), (rules.NOT_CHECKED, ["catalog.metric_table.id_column isn't set"]))
 
-    def test_a_catalog_record_with_no_model_on_disk_is_not_checked(self):
-        f = self.found(self.report(), R.METRIC_TABLE, "contoso-finance")
+    def test_a_catalog_record_with_no_model_on_disk_is_checked_from_the_record_alone(self):
+        f = self.found(self.report(), R.MODEL_SHELL, "contoso-finance")
+        self.assertEqual((f.status, f.reasons), (rules.FAILED, [
+            "the catalog's record lists 2 metrics but no table with a METRIC_ID column. Countersign never adds one: "
+            "the model's developer does (docs/catalog_checks.md)"]))
+        self.assertIsNone(next((x for x in self.report().findings if x.rule_id == R.METRIC_TABLE
+                                and x.group == "model contoso-finance"), None))
+        f = self.found(self.report(), R.UNLINKED, "contoso-finance")
         self.assertEqual((f.status, f.reasons),
                          (rules.NOT_CHECKED, ["Contoso Finance has a catalog record but isn't in model_source.folders"]))
 
@@ -302,7 +308,7 @@ class CatalogChecksTest(ScanProject):
                       section.check_lines)
         self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up",
                       section.check_lines)
-        self.assertEqual(len(section.check_failed), 5)
+        self.assertEqual(len(section.check_failed), 6)
         joined = "\n".join(section.check_lines + section.check_failed + section.check_not_checked)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, joined)

@@ -59,18 +59,23 @@ class Vocabulary:
         return self.headers.get(str(name).lower(), UNLISTED_HEADER)
 
 
-def load_vocabulary(root: Path | None = None) -> Vocabulary:
-    path = (root or ROOT) / VOCABULARY_FILE
+def load_vocabulary(root: Path | None = None, file: Path = VOCABULARY_FILE) -> Vocabulary:
+    """The vocabulary in `file`: every list under a key ending in _fields, and header_names. The Service scan's is
+    fixtures/powerbi_service/field_names.json; the catalog's (C8b) fixtures/catalog/field_names.json."""
+    path = (root or ROOT) / file
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        fields, headers = list(data["scan_fields"]) + list(data.get("tenant_fields", [])), data["header_names"]
+        lists = [v for k, v in data.items() if k.endswith("_fields")]
+        if not lists or not all(isinstance(v, list) for v in lists):
+            raise KeyError("_fields")
+        fields, headers = [w for v in lists for w in v], data["header_names"]
     except (OSError, ValueError, KeyError, TypeError) as e:
-        raise VocabularyError(f"{VOCABULARY_FILE.as_posix()} can't be read ({e.__class__.__name__}); nothing was "
+        raise VocabularyError(f"{file.as_posix()} can't be read ({e.__class__.__name__}); nothing was "
                               "compared") from None
     words = list(fields) + list(headers)
     bad = [i for i, w in enumerate(words) if not (isinstance(w, str) and WORD.fullmatch(w))]
     if bad:
-        raise VocabularyError(f"{VOCABULARY_FILE.as_posix()} holds {len(bad)} entries that aren't plain field or "
+        raise VocabularyError(f"{file.as_posix()} holds {len(bad)} entries that aren't plain field or "
                               "header names; nothing was compared")
     return Vocabulary(frozenset(fields), {h.lower(): h for h in headers})
 
