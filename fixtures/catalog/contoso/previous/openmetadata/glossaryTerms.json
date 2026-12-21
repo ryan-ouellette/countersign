@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/glossaryTerms?fields=owners,reviewers&limit=10: two terms in the Sales glossary.",
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; checked against the owner's local OpenMetadata 2.1.2 on 2026-12-21 (scan_catalog.py --compare-fixture: field paths and types only); not a recording, and every value is made up. Read by countersign_core/catalog_fixture.py. GET /api/v1/glossaryTerms?fields=owners,reviewers&limit=10: two terms in the Sales glossary.",
  "answers": [
   {
    "data": [
@@ -13,7 +13,11 @@
       "id": "4c3b0000-0000-4000-8000-0000000000f1",
       "type": "glossary",
       "name": "Sales",
-      "fullyQualifiedName": "Sales"
+      "fullyQualifiedName": "Sales",
+      "displayName": "Sales",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/glossaries/4c3b0000-0000-4000-8000-0000000000f1"
      },
      "owners": [
       {
@@ -22,7 +26,8 @@
        "name": "jordan",
        "fullyQualifiedName": "jordan",
        "displayName": "Jordan Sample",
-       "deleted": false
+       "deleted": false,
+       "href": "http://localhost:8585/api/v1/users/9d0c0000-0000-4000-8000-0000000000e1"
       }
      ],
      "reviewers": [],
@@ -31,7 +36,12 @@
      "version": 0.2,
      "updatedAt": 1766400160000,
      "updatedBy": "jordan",
-     "deleted": false
+     "deleted": false,
+     "tags": [],
+     "references": [],
+     "mutuallyExclusive": false,
+     "provider": "user",
+     "href": "http://localhost:8585/api/v1/glossaryTerms/5d7e0000-0000-4000-8000-0000000000c1"
     },
     {
      "id": "5d7e0000-0000-4000-8000-0000000000c2",
@@ -43,7 +53,11 @@
       "id": "4c3b0000-0000-4000-8000-0000000000f1",
       "type": "glossary",
       "name": "Sales",
-      "fullyQualifiedName": "Sales"
+      "fullyQualifiedName": "Sales",
+      "displayName": "Sales",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/glossaries/4c3b0000-0000-4000-8000-0000000000f1"
      },
      "owners": [
       {
@@ -52,7 +66,8 @@
        "name": "sales-analytics",
        "fullyQualifiedName": "sales-analytics",
        "displayName": "Sales Analytics",
-       "deleted": false
+       "deleted": false,
+       "href": "http://localhost:8585/api/v1/teams/9d0c0000-0000-4000-8000-0000000000e3"
       }
      ],
      "reviewers": [],
@@ -61,7 +76,12 @@
      "version": 0.1,
      "updatedAt": 1766400220000,
      "updatedBy": "sales-analytics",
-     "deleted": false
+     "deleted": false,
+     "tags": [],
+     "references": [],
+     "mutuallyExclusive": false,
+     "provider": "user",
+     "href": "http://localhost:8585/api/v1/glossaryTerms/5d7e0000-0000-4000-8000-0000000000c2"
     }
    ],
    "paging": {

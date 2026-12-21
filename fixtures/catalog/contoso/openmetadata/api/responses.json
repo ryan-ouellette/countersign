@@ -5,7 +5,8 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive"
   }
  },
  "version_200": {
@@ -13,7 +14,8 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive"
   },
   "body": {
    "version": "2.1.2",
@@ -26,7 +28,10 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive",
+   "Cache-Control": "private",
+   "X-Made-Up": "made up"
   },
   "body": {
    "id": "4b000000-0000-4000-8000-000000000001",
@@ -40,15 +45,47 @@
    "version": 0.1,
    "updatedAt": 1766100000000,
    "updatedBy": "admin-placeholder",
-   "roles": [
-    {
-     "id": "4b000000-0000-4000-8000-000000000010",
-     "type": "role",
-     "name": "CountersignReader",
-     "fullyQualifiedName": "CountersignReader",
-     "displayName": "Countersign Reader"
-    }
-   ]
+   "description": "Made up.",
+   "href": "http://localhost:8585/api/v1/users/4b000000-0000-4000-8000-000000000001",
+   "madeUpList": [],
+   "madeUpOtherList": [],
+   "madeUpNumber": 1766100000000,
+   "madeUpText": "made up",
+   "madeUpFlag": false,
+   "changeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "displayName",
+      "newValue": "Countersign Reader"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [
+     {
+      "name": "timezone",
+      "oldValue": "made up"
+     }
+    ],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   },
+   "incrementalChangeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "displayName",
+      "newValue": "Countersign Reader"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [
+     {
+      "name": "timezone",
+      "oldValue": "made up"
+     }
+    ],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   }
   }
  },
  "whoami_person": {
@@ -56,7 +93,10 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive",
+   "Cache-Control": "private",
+   "X-Made-Up": "made up"
   },
   "body": {
    "id": "4b000000-0000-4000-8000-000000000002",
@@ -70,15 +110,47 @@
    "version": 0.1,
    "updatedAt": 1766100000000,
    "updatedBy": "admin-placeholder",
-   "roles": [
-    {
-     "id": "4b000000-0000-4000-8000-000000000010",
-     "type": "role",
-     "name": "CountersignReader",
-     "fullyQualifiedName": "CountersignReader",
-     "displayName": "Countersign Reader"
-    }
-   ]
+   "description": "Made up.",
+   "href": "http://localhost:8585/api/v1/users/4b000000-0000-4000-8000-000000000002",
+   "madeUpList": [],
+   "madeUpOtherList": [],
+   "madeUpNumber": 1766100000000,
+   "madeUpText": "made up",
+   "madeUpFlag": false,
+   "changeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "displayName",
+      "newValue": "Jordan Sample"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [
+     {
+      "name": "timezone",
+      "oldValue": "made up"
+     }
+    ],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   },
+   "incrementalChangeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "displayName",
+      "newValue": "Jordan Sample"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [
+     {
+      "name": "timezone",
+      "oldValue": "made up"
+     }
+    ],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   }
   }
  },
  "whoami_admin": {
@@ -86,7 +158,10 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive",
+   "Cache-Control": "private",
+   "X-Made-Up": "made up"
   },
   "body": {
    "id": "4b000000-0000-4000-8000-000000000001",
@@ -100,15 +175,47 @@
    "version": 0.1,
    "updatedAt": 1766100000000,
    "updatedBy": "admin-placeholder",
-   "roles": [
-    {
-     "id": "4b000000-0000-4000-8000-000000000010",
-     "type": "role",
-     "name": "CountersignReader",
-     "fullyQualifiedName": "CountersignReader",
-     "displayName": "Countersign Reader"
-    }
-   ]
+   "description": "Made up.",
+   "href": "http://localhost:8585/api/v1/users/4b000000-0000-4000-8000-000000000001",
+   "madeUpList": [],
+   "madeUpOtherList": [],
+   "madeUpNumber": 1766100000000,
+   "madeUpText": "made up",
+   "madeUpFlag": false,
+   "changeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "displayName",
+      "newValue": "Countersign Reader"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [
+     {
+      "name": "timezone",
+      "oldValue": "made up"
+     }
+    ],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   },
+   "incrementalChangeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "displayName",
+      "newValue": "Countersign Reader"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [
+     {
+      "name": "timezone",
+      "oldValue": "made up"
+     }
+    ],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   }
   }
  },
  "permissions_200": {
@@ -116,7 +223,8 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive"
   },
   "body": {
    "data": [
@@ -126,7 +234,17 @@
       {
        "operation": "ViewAll",
        "access": "allow",
-       "rule": "view-all",
+       "rule": {
+        "name": "view-all",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Countersign read only",
        "role": "Countersign Reader"
       },
@@ -146,7 +264,17 @@
       {
        "operation": "ViewAll",
        "access": "allow",
-       "rule": "view-all",
+       "rule": {
+        "name": "view-all",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Countersign read only",
        "role": "Countersign Reader"
       },
@@ -166,7 +294,17 @@
       {
        "operation": "ViewAll",
        "access": "allow",
-       "rule": "view-all",
+       "rule": {
+        "name": "view-all",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Countersign read only",
        "role": "Countersign Reader"
       },
@@ -180,10 +318,7 @@
       }
      ]
     }
-   ],
-   "paging": {
-    "total": 3
-   }
+   ]
   }
  },
  "permissions_edit": {
@@ -191,7 +326,8 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive"
   },
   "body": {
    "data": [
@@ -201,7 +337,17 @@
       {
        "operation": "ViewAll",
        "access": "allow",
-       "rule": "view-all",
+       "rule": {
+        "name": "view-all",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Countersign read only",
        "role": "Countersign Reader"
       },
@@ -212,7 +358,17 @@
       {
        "operation": "EditOwners",
        "access": "allow",
-       "rule": "owner-may-edit",
+       "rule": {
+        "name": "owner-may-edit",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Organization policy"
       }
      ]
@@ -223,7 +379,17 @@
       {
        "operation": "ViewAll",
        "access": "allow",
-       "rule": "view-all",
+       "rule": {
+        "name": "view-all",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Countersign read only",
        "role": "Countersign Reader"
       },
@@ -234,7 +400,17 @@
       {
        "operation": "EditOwners",
        "access": "allow",
-       "rule": "owner-may-edit",
+       "rule": {
+        "name": "owner-may-edit",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Organization policy"
       }
      ]
@@ -245,7 +421,17 @@
       {
        "operation": "ViewAll",
        "access": "allow",
-       "rule": "view-all",
+       "rule": {
+        "name": "view-all",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Countersign read only",
        "role": "Countersign Reader"
       },
@@ -256,15 +442,22 @@
       {
        "operation": "EditOwners",
        "access": "allow",
-       "rule": "owner-may-edit",
+       "rule": {
+        "name": "owner-may-edit",
+        "description": "Made up.",
+        "madeUpText": "made up",
+        "madeUpListA": [
+         "made up"
+        ],
+        "madeUpListB": [
+         "made up"
+        ]
+       },
        "policy": "Organization policy"
       }
      ]
     }
-   ],
-   "paging": {
-    "total": 3
-   }
+   ]
   }
  },
  "metricType_200": {
@@ -272,7 +465,10 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive",
+   "Cache-Control": "private",
+   "X-Made-Up": "made up"
   },
   "body": {
    "id": "0e000000-0000-4000-8000-000000000101",
@@ -289,7 +485,11 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     },
     {
@@ -299,7 +499,11 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     },
     {
@@ -309,7 +513,11 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     },
     {
@@ -319,7 +527,11 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     },
     {
@@ -329,7 +541,11 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     },
     {
@@ -339,7 +555,11 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     },
     {
@@ -349,7 +569,11 @@
       "id": "0e000000-0000-4000-8000-000000000002",
       "type": "type",
       "name": "enum",
-      "fullyQualifiedName": "enum"
+      "fullyQualifiedName": "enum",
+      "displayName": "enum",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000002"
      },
      "customPropertyConfig": {
       "config": {
@@ -363,7 +587,35 @@
     }
    ],
    "version": 0.3,
-   "updatedAt": 1766100000000
+   "updatedAt": 1766100000000,
+   "description": "Made up.",
+   "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000101",
+   "schema": "{}",
+   "updatedBy": "admin-placeholder",
+   "changeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "customProperties",
+      "newValue": "made up"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   },
+   "incrementalChangeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "customProperties",
+      "newValue": "made up"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   }
   }
  },
  "modelType_200": {
@@ -371,7 +623,10 @@
   "headers": {
    "Content-Type": "application/json",
    "Date": "Sat, 19 Dec 2026 10:00:00 GMT",
-   "Vary": "Accept-Encoding"
+   "Vary": "Accept-Encoding",
+   "Connection": "keep-alive",
+   "Cache-Control": "private",
+   "X-Made-Up": "made up"
   },
   "body": {
    "id": "0e000000-0000-4000-8000-000000000102",
@@ -388,12 +643,44 @@
       "id": "0e000000-0000-4000-8000-000000000001",
       "type": "type",
       "name": "string",
-      "fullyQualifiedName": "string"
+      "fullyQualifiedName": "string",
+      "displayName": "string",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000001"
      }
     }
    ],
    "version": 0.2,
-   "updatedAt": 1766100000000
+   "updatedAt": 1766100000000,
+   "description": "Made up.",
+   "href": "http://localhost:8585/api/v1/metadata/types/0e000000-0000-4000-8000-000000000102",
+   "schema": "{}",
+   "updatedBy": "admin-placeholder",
+   "changeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "customProperties",
+      "newValue": "made up"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   },
+   "incrementalChangeDescription": {
+    "fieldsAdded": [
+     {
+      "name": "customProperties",
+      "newValue": "made up"
+     }
+    ],
+    "fieldsUpdated": [],
+    "fieldsDeleted": [],
+    "previousVersion": 0.1,
+    "madeUpSummary": {}
+   }
   }
  },
  "error_401": {

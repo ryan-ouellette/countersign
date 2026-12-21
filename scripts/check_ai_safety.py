@@ -5738,7 +5738,7 @@ def _():
     fo = _fake_openmetadata()
     planted = ("Plantedperson Example", "planted.person" + "@" + "contoso.example", "A planted definition of revenue",
                "PLANTED-ID-0042", "plantedSecretProperty", "planted-after-cursor", fo.make_token(fo.NOW),
-               "planted-version-text")
+               "planted-version-text", "Planted.Tag", "planted old owner", "planted rule text")
     pages = copy.deepcopy(fo.list_pages("metrics"))
     for page in pages:
         page.setdefault("paging", {})
@@ -5748,7 +5748,13 @@ def _():
             item["extension"][planted[4]] = planted[6]
             item["owners"] = [{"id": "x", "type": "user", "name": planted[0], "displayName": planted[0],
                                "email": planted[1]}]
-    bodies = {"whoami": {**fo.RESPONSES["whoami_200"]["body"], "displayName": planted[0], "email": planted[1]},
+            item["tags"] = [{"tagFQN": planted[8], "name": planted[8], "source": planted[8]}]
+            item["changeDescription"] = {"fieldsUpdated": [{"name": "owners", "oldValue": planted[9],
+                                                            "newValue": planted[0]}]}
+    perms = copy.deepcopy(fo.RESPONSES["permissions_200"]["body"])
+    perms["data"][0]["permissions"][0]["rule"] = {"name": planted[10], "description": planted[10], planted[4]: planted[10]}
+    bodies = {"permissions": perms,
+              "whoami": {**fo.RESPONSES["whoami_200"]["body"], "displayName": planted[0], "email": planted[1]},
               "version": {"version": "2.1.2", "revision": planted[7]}}
     project = _om_project("om_compare")
     code, _, err = _om_cli(project, fo.FakeOpenMetadata(lists={"metrics": pages}, bodies=bodies), "--read", "--live")
@@ -5759,7 +5765,7 @@ def _():
     assert not shown, f"--compare-fixture printed {len(shown)} planted value(s)"
     assert "(unlisted key)" in out, "the planted extension key wasn't shown as unlisted"
     return (f"{len(planted)} planted values (a person's name and address, a definition, an ID, an extension key, a "
-            "paging cursor, a JWT-shaped string, a revision) are in the read's answers and none is printed; the unknown "
+            "paging cursor, a JWT-shaped string, a revision, a tag, an old owner, a rule) are in the read's answers and none is printed; the unknown "
             "key shows as (unlisted key)")
 
 
@@ -5771,7 +5777,7 @@ def _():
     from countersign_core import catalog_store
     fo = _fake_openmetadata()
     names = ("Plantedowner Person", "planted.owner" + "@" + "contoso.example", "Plantedreviewer Person", "Planted Team Name",
-             "planted-updater", "Planted Role Name", "Planted Policy Name")
+             "planted-updater", "Planted Role Name", "Planted Policy Name", "Plantedformer Owner", "Planted Rule Text")
     pages = copy.deepcopy(fo.list_pages("metrics"))
     for page in pages:
         for item in page["data"]:
@@ -5780,10 +5786,14 @@ def _():
             item["reviewers"] = [{"id": "planted-team-id", "type": "team", "name": "plantedteam",
                                   "displayName": names[3]}, {"id": "r", "type": "user", "displayName": names[2]}]
             item["updatedBy"] = names[4]
+            change = {"fieldsUpdated": [{"name": "owners", "oldValue": json.dumps([{"displayName": names[7]}]),
+                                         "newValue": json.dumps(item["owners"])}],
+                      "madeUpSummary": {"owners": {"madeUpBy": names[7]}}}
+            item["changeDescription"] = item["incrementalChangeDescription"] = change
     perms = copy.deepcopy(fo.RESPONSES["permissions_edit"]["body"])
     for item in perms["data"]:
         for permission in item["permissions"]:
-            permission.update(role=names[5], policy=names[6])
+            permission.update(role=names[5], policy=names[6], rule={"name": names[8], "description": names[8]})
     project = _om_project("om_people")
     code, out, err = _om_cli(project, fo.FakeOpenMetadata(lists={"metrics": pages}, bodies={"permissions": perms}),
                              "--read", "--live")
@@ -5798,7 +5808,7 @@ def _():
     assert set(saved["openmetadata"]["bot"]) == {"is_bot", "is_admin"}, "more than two values kept from whoami"
     assert saved["openmetadata"]["rights"] == {"view_only": False, "beyond_view": {"EditOwners": 3}}, \
         "more than operation names kept from permissions"
-    return (f"{len(names)} planted names, addresses, roles and policies in owners, reviewers, updatedBy and the "
+    return (f"{len(names)} planted names, addresses, roles, policies and rules in owners, reviewers, updatedBy, both change descriptions and the "
             f"permissions answer: none saved or printed; {len(refs)} people and teams kept as hashed refs; whoami kept as "
             "two true or false values, permissions as operation counts")
 

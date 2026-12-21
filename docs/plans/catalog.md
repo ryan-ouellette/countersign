@@ -165,7 +165,7 @@ What is already there for the catalog, all recorded only (nothing reads it):
 | Part | What it builds | What it proves | Days (mine) |
 |---|---|---|---|
 | **C8a** The adapter and reading, offline | The catalog interface with a capabilities record; settings (status map, attribute map, metric table, catalog level); the fixture catalog in OpenMetadata's and Collibra's answer shapes; `scan_catalog.py --read` and a saved snapshot in `scans/catalog/`; the catalog checks (R-061, R-060 1/2/4, R-059, R-053, R-063, unknown statuses) on the fixture and on FEC | One interface reads two catalogs' shapes into the same result; nothing from a read reaches AI or the ledger; anything the catalog can't answer is "not checked" | 4 to 5 |
-| **C8b** Your local OpenMetadata, read only | The read-only OpenMetadata client (localhost only, after your yes), the bot token in `.env`, a dry run, `--compare-fixture` (shapes only, as C2), `docs/setup/openmetadata-local.md`; then your run, and the fixture corrected to the real shapes | The fixture matches a real OpenMetadata, so C8c and C8d build on real shapes | 1.5, plus your setup (about an hour) |
+| **C8b** Your local OpenMetadata, read only | The read-only OpenMetadata client (localhost only, after your yes), the bot token in `.env`, a dry run, `--compare-fixture` (shapes only, as C2), `docs/setup/openmetadata-local.md`; then your run, and the fixture corrected to the real shapes. **Done 2026-12-21** (`docs/plans/catalog_openmetadata.md`) | The fixture matches a real OpenMetadata, so C8c and C8d build on real shapes | 1.5, plus your setup (about an hour) |
 | **C8c** The link and the metric ending | `pbi_link` items (signed through `sign.py`, you run it), the annotation, design B's ending in `status`, the Status screen and `apply_model.py` (write, undo, revoke); R-057's saved choice; R-060 check 3 (automatic part); catalog definitions as drafting evidence (R-024) | A rename keeps the link; a catalog rename makes only the ending out of date; no description signature is voided | 4 to 5 |
 | **C8d** Writing to the catalog | `apply_catalog.py`: dry-run diff, read-back before each write, write log, undo; signed definitions, Candidate shells, submit to the catalog's workflow, status read back; Collibra's write payloads on recorded answers; same-person-signed-and-approved record | Nothing reaches a catalog without a current signature; Countersign never sets a status except a new Candidate | 5 to 6 |
 | **C8e** Your real write | You run the writes against your local OpenMetadata; I commit the logs and pins | The whole loop on a real catalog, measure first (the R-050 decision: a metric created from a measure) | 1, plus your run |
@@ -755,6 +755,12 @@ On the fixture catalog and temporary copies of the made-up and FEC models; no ne
   **It never sets a status**, except creating a Candidate; it submits signed work to the catalog's workflow (where the
   capabilities say `workflow`) and reads the status back. Where a catalog has no workflow for metrics, it says
   "submit for approval in the catalog by hand".
+- **Found on a real OpenMetadata 2.1.2 (C8b, 2026-12-21; a note, nothing built).** A metric's status is **owned by the
+  catalog's workflow**. Its built-in MetricApprovalWorkflow marks a new metric with no reviewers Approved, refuses any
+  other status change with 403 while it is active, and approves again when resumed (`docs/catalog_checks.md`). So C8d's
+  writes never set a status, and the capabilities need a flag such as `status_writable`, false when a workflow owns the
+  status. **Open for C8d's plan:** "creating a Candidate" above may not hold there, since a metric created without
+  reviewers becomes Approved at once.
 - **Write log:** `governance/catalog_writes.jsonl` (committed), hashes and IDs only, never a definition for a non-public
   catalog, never a person. **Undo:** a write of the previous values (kept in a git-ignored backup), shown and typed like
   any write; never a delete of a created metric (it is retired through the catalog).

@@ -8,6 +8,10 @@ Status: **approved by the owner on 2026-12-19**, with questions 1 and 3 to 9 as 
    only supporting measures needs no metric table. Section 3.5's third row changes accordingly.
 2. **Question 4:** the setup doc's two PowerShell lines read the 1-day admin token with `Read-Host -AsSecureString`, so
    it never lands in PowerShell's history file, and the doc tells the owner to revoke that token right after.
+   *(Replaced on 2026-12-21: the console doesn't take a paste there, so two functions read it from the clipboard.)*
+
+**C8b is done** (commit 2, 2026-12-21). Where sections 3, 6 and 10 differ from `docs/setup/openmetadata-local.md`, the
+setup doc is right: it was rewritten after the owner's run.
 
 Parent plan: `docs/plans/catalog.md` (sections 3, 6.3, 6.4, 12, 13
 and 16, and its "as built" notes for C8a). Patterns copied from C1b (`service_scan_client.md`: a real read-only client
@@ -700,3 +704,172 @@ I won't run `--live`, `sign.py sign` or `revoke`, or anything against OpenMetada
    is the fixture correction and the record of your run.
 9. **New permissions and dependencies.** *Recommendation: none.* Standard library only (`urllib`, `json`, `base64`);
    one new `.env` key; no change to `.claude/settings.json`, which already denies reading `.env` and `scans/`.
+
+## Commit 2 plan
+
+Status: **approved by the owner on 2026-12-21 and built.** Question 1: yes. Question 2: not needed, the owner gave the
+lines. Written against `43c5f49`, from the owner's comparison file and prompt (both in the git-ignored
+`Requirements/`).
+
+In short: the live read worked and the parser needs no repair. Commit 2 makes the made-up catalog look like the real
+one, adds two small lines to the read (tags by source, names that differ only in case), records the status workflow,
+and rewrites the setup doc.
+
+### A. What I think is wrong or needs a decision
+
+**Corrections to the prompt, from the comparison file:**
+
+1. **The change descriptions aren't on every entity.** They are on `whoami`, both type answers and the metrics. The term
+   and the two model records have none, so the fixture gains them only where the real catalog had them.
+2. **They aren't "unknown fields" today.** The parser already knows `changeDescription` and
+   `incrementalChangeDescription` by name and deliberately keeps neither. They are dropped, but not counted among the 20.
+   The 20 are: `provider` on 5 metrics, 2 unlisted keys on each of 5 metrics, 1 unlisted key on the term, and 2 on each of
+   2 model records (5 + 10 + 1 + 4).
+3. **The terms don't fully match.** Every path the fixture has is there, but the real term has 11 more (`href`, `provider`,
+   `references`, `mutuallyExclusive`, `tags`, one unlisted key, and more about its glossary and owner).
+4. **The model records do have a `displayName`.** It is their columns that have none.
+5. **"Every metric has one tag" isn't certain.** The file shows 5 tags across 5 metrics, not how they are spread. The new
+   count says on how many metrics they sit.
+6. **The reader already handles a rule object.** It never looks at `rule`, `policy` or `role`; the verdict comes only from
+   `access` and `operation`. The same goes for `roles`: the bot check reads only `isBot` and `isAdmin`. So these need
+   tests, not code.
+
+**Things I found that the prompt doesn't mention:**
+
+7. **One real metric has no `exclusions`** (4 of 5 have it), and it is a required attribute. Only MET-0004 failed R-059, for its
+   denominator, so it is most likely MET-0005, where "Rejected" makes R-059 not checked and hides the gap. No code
+   change; worth a look if you meant to fill it in.
+8. **Approved may not mean a person approved it.** The demo counts Approved as accepted and certified
+   (`certified_by: status`). With no reviewers, MetricApprovalWorkflow approves a new metric by itself, so "2 certified"
+   can be the workflow's doing. I'll say so in `docs/catalog_checks.md`. No rule changes in this commit.
+9. **The C8d outline conflicts with your finding.** `catalog.md` section 15 says Countersign never sets a status "except
+   creating a Candidate". With this workflow on, a metric created without reviewers becomes Approved at once. The C8d
+   note will name this as open.
+10. **A missing coverage property reads as "nothing to check" (a gap from commit 1).** I tried it on the fake catalog: with
+    `models` not defined, the read shows 0 pairs, and "covered metric nothing links to" and the record-only R-061 line both
+    say nothing to check. It should be **not checked**, since Countersign can't tell. This is the mistake your
+    `modelkey` typo could have caused with `models`. **Question 1.**
+11. **A made-up address can't go in the setup doc.** The repo's own rule allows made-up addresses only under `fixtures/`
+    and `tests/`, and a safety check fails otherwise. The doc will spell it out: name `countersign-reader`, domain
+    `contoso.example`, joined by an at sign.
+12. **Clearing the clipboard may not clear its history.** If Windows clipboard history (Win+V) is on, the admin token
+    stays there, and may sync to other devices. The doc will say to turn it off first, and to revoke the token afterwards.
+13. **`git restore governance\organization.yml` throws away every uncommitted edit in that file,** not only the adapter line.
+    The doc will say to run `git diff governance\organization.yml` first.
+14. **I can't check the download addresses, the SHA-256 or the compose line numbers** (no network). They go in as you gave them.
+    The hash must be checked before the file is edited, and the line numbers count from the untouched file.
+
+### B. Fixture changes (made-up values only)
+
+| File | Change |
+|---|---|
+| `openmetadata/api/responses.json`, `permissions_200` and `permissions_edit` | `rule` becomes an object: `name`, `description` and three keys with plainly made-up names (one text, two lists). `paging` is removed. It stays at 3 resources, not 104: the shape matters, not the size |
+| the same file, the three `whoami` answers | `roles` removed; `href`, `description` and both change descriptions added (`fieldsAdded`, `fieldsUpdated`, `fieldsDeleted`, `previousVersion`, and one made-up key); five made-up top-level keys for the five unlisted ones |
+| the same file, `metricType_200` and `modelType_200` | `href`, `description`, `schema`, `updatedBy`, both change descriptions, and `deleted`, `description`, `displayName`, `href` on each property type |
+| the same file, headers | `Connection` on each 200 answer; `Cache-Control` and one made-up header on `whoami` and the types. `Content-Length` is left out: a recorded length would be wrong |
+| `openmetadata/metrics.json` | on every metric: `href`, `provider`, both change descriptions; on one, the change description's made-up key holds an `owners` object with a made-up person's name, and `newValue` and `oldValue` hold owner details. Owners gain `href` and `description`. The existing Glossary tag gains `name`, `displayName`, `description` and two made-up keys. **MET-0109 Distinct orders gains a Classification tag** |
+| `openmetadata/glossaryTerms.json` | `href`, `provider`, `references`, `mutuallyExclusive`, `tags`; the extra glossary and owner fields |
+| `openmetadata/datamodels.json` | `href`, `entityStatus`, `tags`; the extra service fields; on Contoso Finance's columns `dataTypeDisplay` and `tags`, no `displayName`, and an empty `children` list on each inner column, as the real one has |
+| `previous/openmetadata/` | the same additions, so what R-063 reports on the fixture doesn't change |
+| `collibra/` | nothing |
+| `field_names.json` | **no word added.** None of the unlisted keys can be named from the repo, so they stay unlisted: 5 on `whoami`; 3 on a permission rule; 1 in each change description, and 3 under its owners; 2 on a metric; 2 on a metric's tag; 1 on a term; 2 on a model record; and the unlisted header |
+
+The fixture keeps its own variety where the real catalog had none: domains, granularity, reviewers, notes, a denominator,
+model owners, two pages, and the error answers (a real read gave none, so those stay unconfirmed). The unlisted
+top-level keys on metrics, terms and models are **not** copied: they would only make the fixture's unknown-field count
+stop being zero. They stay "real only" in the next comparison, on purpose.
+
+### C. Reader changes
+
+| What | Change |
+|---|---|
+| Rule as an object | none needed; tests only (A6) |
+| Change descriptions | none needed. **Confirmed: neither is kept in the saved read.** The parser copies named fields only; `responses_seen` keeps paths, types and counts, never a value. A test and a safety check will hold it to that |
+| `provider` on a metric | becomes a known field that isn't kept, as it already is on terms. Your next live read should say 15 unknown fields, not 20 |
+| Metric tags by source | a new line: `Metric tags: 2 on 2 metrics (Classification 1, Glossary 1)`. Counts only. A source other than those two shows as "other", never its own word. Kept beside the saved counts and outside the content fingerprint, so it never shows as a catalog change. Collibra's shape and reads saved before this have no such line |
+| Names that differ only in case | under the custom properties line: `dataSource: not defined (a property "datasource" exists: names are case-sensitive)`, for metrics and model records; the same words in R-059's "not set up" reason. Only a name equal to the setting's own apart from case is ever shown |
+| Coverage property not defined (A10) | *if you say yes to question 1:* those lines become not checked, with the reason |
+
+### D. Tests and safety checks
+
+New tests, about 14 *(as built: 11, some covering two of these cases)*:
+
+- a rule as text and as an object give the same verdict; a rule whose words say "edit" doesn't change it; no `paging` is fine;
+- a bot whose `roles` name an admin role is still judged by `isBot` and `isAdmin` alone;
+- **a metric whose change descriptions hold a made-up person's name saves and prints nothing from them;**
+- tag counts by source; an unexpected source; no tag name printed; an older saved read; the Collibra shape;
+- the case line for a metric property and a model property; R-059's reason; no such line when no near match exists;
+- an inner column with an empty `children` list isn't a table;
+- *question 1:* `models` or `modelKey` not defined gives not checked, never nothing to check.
+
+Existing tests that compare the fake's shapes with the fixture change where they expect no unlisted keys. The safety
+checks stay at 163: "people stay restricted" and "`--compare-fixture` prints no value" gain planted change
+descriptions, rule objects and tags.
+
+### E. Doc changes
+
+| Doc | Change |
+|---|---|
+| `docs/setup/openmetadata-local.md` | rewritten as the prompt lists: a Field, What to enter, Why table for every form; Docker problems; the `.env` beside the compose file against Countersign's own; the Airflow variable; policy against rule; the bot's form; the metric form and what is set after saving; suspending the workflow and leaving it suspended; the five metrics in one table with owner and `exclusions`; `Set-MetricStatuses` and `Add-DataModels`; the commands one at a time; what a good read looks like; what each stop means |
+| `docs/catalog_checks.md` | a section on how a status is read and who owns it: the workflow, its 403, resuming approves again, Approved isn't proof of a person (A8); the tag count and the case line |
+| `docs/plans/catalog.md` | the C8d note: the catalog's workflow owns the status, C8d never sets it, a capability such as `status_writable` is false when a workflow owns it, and creating a Candidate is open (A9). No code |
+| this file | "Live result, Dec 21, 2026", counts only; sections 3.2 and 10 and question 4 marked as replaced by the setup doc |
+| `docs/plans/connectors.md`, `CLAUDE.md` | C8b done; C8c next |
+| `fixtures/catalog/contoso/README.md`, the fixtures' `_about` lines | checked against a real OpenMetadata 2.1.2 on 2026-12-21, and what stays different |
+
+**The two PowerShell functions** will read the token from the clipboard into a variable that exists only inside the
+function, print only its length, stop if it is empty, and clear the clipboard even when a call fails. I'll try them in
+Windows PowerShell with stand-ins for the clipboard and web commands, so no call is made and your clipboard isn't touched.
+
+### F. Expected numbers
+
+| | Now | After commit 2 |
+|---|---|---|
+| Unit tests | 1,517 | about 1,531 *(as built: 1,528)* |
+| Safety checks | 163 | 163 |
+| Rubric | 8/8 | 8/8 |
+| Policy fingerprint | `6b3e75fe035a4aeb` | the same |
+| FEC model checks | 59 / 0 / 0 | the same |
+| Ledger | 100 | 100 |
+| Fixture catalog checks (passed / failed / not checked / nothing) | 19 / 7 / 6 / 3 | **the same**, and no row of `expected_checks.json` moves |
+| Fixture read | 7 metrics, 4 pairs, 0 unknown fields | the same, plus the tag line |
+
+Section 7 expected the fixture read's content fingerprint to move once more. I now expect it to stay: everything added is
+something the parser doesn't keep. If it moves, I'll say why.
+
+One commit after the pipeline passes, named files only, without `governance/organization.yml`, `Requirements/` or your
+note in `service_scan.md`. No push.
+
+### G. Questions
+
+1. **A missing `models` or `modelKey` property: not checked instead of nothing to check (A10)?** *Recommendation: yes.* It is
+   small, it moves no pinned row, and "not checked never counts as passed" is a ground rule.
+2. **May I read `C:\OpenMetadata\2.1.2\docker-compose.yml`?** The doc should show the lines around `DB_PASSWORD` in the
+   ingestion service, and I haven't seen them. *Recommendation: yes, that one file only, never the `.env` beside it.*
+   Otherwise paste those few lines, or I'll describe the place in words.
+
+## Live result, Dec 21, 2026
+
+The owner's local OpenMetadata 2.1.2, every port on 127.0.0.1, run by hand. Counts only. The last of three reads: run
+`20261221T060130Z-openmetadata-d5d85c`.
+
+| | |
+|---|---|
+| Calls | 8, one of each |
+| Bot | a bot, not an admin; rights: view only; token expires 2027-01-20 |
+| Custom properties | Metric 7 of 7; Dashboard Data Model 1 of 1 |
+| Metrics | 5: accepted 2, in progress 2, not in the map 1 ("Rejected"); 5 with an ID; certified 2 |
+| Terms, model records | 1 term, linked to 1 metric; 2 records, 1 matching `model_source.folders` |
+| Coverage | 5 metric-to-model pairs |
+| People | 1 person and 1 team, counted only; 0 values withheld |
+| Unknown fields left out | 20 |
+| Changed since the last read | worked across the three reads: exactly the edits made in between |
+| Checks | **12 passed, 8 failed, 6 not checked, 2 nothing to check** |
+
+Every deliberate problem was caught, and nothing passed or failed unexpectedly: R-053 on MET-0003, R-059 on MET-0004,
+R-061 on `fec` and (from its record alone) on `fec-archive`, and R-060 check 1 on MET-0001 to MET-0004, which have no
+links until C8c. MET-0005's "Rejected" and `contoso-sales`, which that catalog doesn't know, are not checked.
+
+**What it settled:** the parser needed no repair; metrics carry the stage natively (`entityStatus`), so
+`catalog.status.from` stays `native`; a multi-select enum works for coverage; the reader role gives view only; and the
+status belongs to the catalog's own workflow (`docs/catalog_checks.md`, "The status belongs to the catalog").

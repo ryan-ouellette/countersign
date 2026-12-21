@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; not a recording. To be checked against the owner's local OpenMetadata 2.1.2 in C8b (scan_catalog.py --compare-fixture). Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension,columns&limit=100: the catalog's record of two Power BI models, each with Countersign's model key in a custom property.",
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; checked against the owner's local OpenMetadata 2.1.2 on 2026-12-21 (scan_catalog.py --compare-fixture: field paths and types only); not a recording, and every value is made up. Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension,columns&limit=100: the catalog's record of two Power BI models, each with Countersign's model key in a custom property.",
  "answers": [
   {
    "data": [
@@ -14,7 +14,11 @@
       "id": "2e1f0000-0000-4000-8000-0000000000a9",
       "type": "dashboardService",
       "name": "contoso_powerbi",
-      "fullyQualifiedName": "contoso_powerbi"
+      "fullyQualifiedName": "contoso_powerbi",
+      "displayName": "contoso_powerbi",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/services/dashboardServices/2e1f0000-0000-4000-8000-0000000000a9"
      },
      "serviceType": "PowerBI",
      "columns": [],
@@ -34,7 +38,10 @@
      "version": 0.3,
      "updatedAt": 1766400260000,
      "updatedBy": "sales-analytics",
-     "deleted": false
+     "deleted": false,
+     "tags": [],
+     "entityStatus": "Unprocessed",
+     "href": "http://localhost:8585/api/v1/dashboard/datamodels/7a1d0000-0000-4000-8000-0000000000b1"
     },
     {
      "id": "7a1d0000-0000-4000-8000-0000000000b2",
@@ -47,35 +54,43 @@
       "id": "2e1f0000-0000-4000-8000-0000000000a9",
       "type": "dashboardService",
       "name": "contoso_powerbi",
-      "fullyQualifiedName": "contoso_powerbi"
+      "fullyQualifiedName": "contoso_powerbi",
+      "displayName": "contoso_powerbi",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/services/dashboardServices/2e1f0000-0000-4000-8000-0000000000a9"
      },
      "serviceType": "PowerBI",
      "columns": [
       {
        "name": "Ledger",
-       "displayName": "Ledger",
        "dataType": "TABLE",
        "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger",
        "children": [
         {
          "name": "Account",
-         "displayName": "Account",
          "dataType": "STRING",
-         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Account"
+         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Account",
+         "tags": [],
+         "children": []
         },
         {
          "name": "Amount",
-         "displayName": "Amount",
          "dataType": "DECIMAL",
-         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Amount"
+         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Amount",
+         "tags": [],
+         "children": []
         },
         {
          "name": "Posting Date",
-         "displayName": "Posting Date",
          "dataType": "DATE",
-         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Posting Date"
+         "fullyQualifiedName": "contoso_powerbi.model.Contoso Finance.Ledger.Posting Date",
+         "tags": [],
+         "children": []
         }
-       ]
+       ],
+       "dataTypeDisplay": "table",
+       "tags": []
       }
      ],
      "owners": [
@@ -94,7 +109,10 @@
      "version": 0.1,
      "updatedAt": 1766400320000,
      "updatedBy": "taylor",
-     "deleted": false
+     "deleted": false,
+     "tags": [],
+     "entityStatus": "Unprocessed",
+     "href": "http://localhost:8585/api/v1/dashboard/datamodels/7a1d0000-0000-4000-8000-0000000000b2"
     }
    ],
    "paging": {

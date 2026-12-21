@@ -244,6 +244,8 @@ class CatalogRead:
     terms: list[Term] = field(default_factory=list)
     models: list[ModelRecord] = field(default_factory=list)
     unread_fields: int = 0                     # fields the parser doesn't know, left out (never shown)
+    metric_tags: dict[str, Any] | None = None  # C8b: tags on metrics, counted by where they come from (tag_counts);
+                                               # None: the catalog's shape doesn't say. Never a tag's name
 
     def as_dict(self) -> dict:
         data = asdict(self)
@@ -371,7 +373,7 @@ OM_METRIC_KEYS = frozenset({
     "unitOfMeasurement", "customUnitOfMeasurement", "granularity", "owners", "reviewers", "experts", "domains",
     "dataProducts", "tags", "certification", "entityStatus", "status", "extension", "relatedMetrics", "followers",
     "votes", "version", "updatedAt", "updatedBy", "href", "deleted", "changeDescription", "incrementalChangeDescription",
-    "lifeCycle", "style"})
+    "lifeCycle", "style", "provider"})
 OM_TERM_KEYS = frozenset({
     "id", "name", "fullyQualifiedName", "displayName", "description", "glossary", "parent", "children",
     "relatedTerms", "references", "synonyms", "owners", "reviewers", "experts", "domains", "tags", "entityStatus",
@@ -443,6 +445,23 @@ def _om_status(entity: Mapping, config: CatalogConfig | None = None) -> str | No
     return status.strip() if isinstance(status, str) and status.strip() else None
 
 
+TAG_SOURCES = ("Classification", "Glossary")
+
+
+def tag_counts(metrics_raw: Iterable[Mapping]) -> dict[str, Any]:
+    """The tags on metrics, counted: {"tags": all, "metrics": how many metrics have one, "by_source": {source: n}}.
+    The source is one of OpenMetadata's two words, or "other": a tag's name or any other word is never kept."""
+    by_source: dict[str, int] = {}
+    tagged = 0
+    for raw in metrics_raw:
+        tags = [t for t in raw.get("tags") or [] if isinstance(t, Mapping)] if isinstance(raw.get("tags"), list) else []
+        tagged += bool(tags)
+        for tag in tags:
+            source = tag.get("source") if tag.get("source") in TAG_SOURCES else "other"
+            by_source[source] = by_source.get(source, 0) + 1
+    return {"tags": sum(by_source.values()), "metrics": tagged, "by_source": dict(sorted(by_source.items()))}
+
+
 def _om_tables(columns: Any, w: "_Withheld") -> dict[str, list[str]] | None:
     """A model record's tables from its columns (C8b): a column with child columns is a table, and its children are
     its columns. None when the record lists no table. A name with a person inside it is left out, and the record
@@ -511,6 +530,7 @@ def parse_openmetadata(answers: Mapping[str, Any], config: CatalogConfig, catalo
         if record.model_key:
             models_by_key[record.model_key] = record
 
+    read.metric_tags = tag_counts(metrics_raw)
     for raw in metrics_raw:
         read.unread_fields += len(set(raw) - OM_METRIC_KEYS)
         metric = _om_metric(raw, config)

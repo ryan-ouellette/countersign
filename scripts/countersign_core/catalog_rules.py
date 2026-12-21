@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from . import catalog, catalog_store, rules
-from .catalog_openmetadata import missing_property_for
+from .catalog_openmetadata import case_words, coverage_gap, missing_property_for
 from .project import Project
 from .rubric import check_rule, load_rubric
 from .settings import load_setting
@@ -230,7 +230,9 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
                  + (f" ({parts[p]['why']})" if (parts.get(p) or {}).get("why") else "")
                  for p in ("metrics", "models") if (parts.get(p) or {}).get("state") != catalog_store.PRESENT]
     record = next((r for r in read.get("models") or [] if r.get("model_key") == model.key), None)
+    gap = coverage_gap(saved, block)                 # C8b: the property that says what a model covers isn't there
     why = ("; ".join(bad_parts) if bad_parts
+           else gap if gap
            else None if record else f"the catalog has no record for model {model.key}")
     if why:
         for rule_id in (UNLINKED, UNKNOWN, TWO):
@@ -350,6 +352,9 @@ def _model_shell(record: Mapping[str, Any], key: str, group: str, block: Mapping
                        [f"no metric table, and part metrics is {part.get('state', 'missing')}, so whether the model "
                         "covers metrics can't be told"])
     covered = len(record.get("metrics") or [])
+    gap = None if covered else coverage_gap(saved, block)
+    if gap:
+        return Finding(MODEL_SHELL, group, key, rules.NOT_CHECKED, [f"no metric table, and {gap}"])
     if not covered:
         return Finding(MODEL_SHELL, group, key, NOTHING, [], [NO_METRICS_NOTE])
     named = f" named {spec['name']}" if spec.get("name") else ""
@@ -404,7 +409,9 @@ def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: M
                 if needed and not _present(attrs.get(name)) and name not in withheld:
                     prop = missing_property_for(saved, entry["name"])      # C8b: a property the catalog doesn't have
                     if prop:
-                        undefined.append(f"{name} (the catalog has no {prop} custom property on metrics)")
+                        hint = case_words(saved, "metric", prop)
+                        undefined.append(f"{name} (the catalog has no {prop} custom property on metrics"
+                                         + (f"; {hint}" if hint else "") + ")")
                     else:
                         missing.append(name + (" (a ratio)" if entry["rule"] == "required_for_ratios" else ""))
             if missing:

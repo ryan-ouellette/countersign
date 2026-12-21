@@ -197,7 +197,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8a done; C8b commit 1 built
+## Current work: Connectors phase, step C8 (the catalog), C8a and C8b done; C8c next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -394,8 +394,14 @@ that fails is missing or partial with why; each answer's shape recorded, never a
 record lists metrics and no table with the ID column; no table and no metrics is a note), R-059's "not set up" for a
 custom property the catalog doesn't have, the fixture's recorded answers (`openmetadata/api/responses.json`,
 `fixtures/catalog/field_names.json`), `tests/fake_openmetadata.py`, and `docs/setup/openmetadata-local.md`. The catalog
-checks are 19 passed, 7 failed, 6 not checked, 3 nothing to check. Next: the owner's setup and first `--live` read, then
-the fixture corrected to the real shapes.
+checks are 19 passed, 7 failed, 6 not checked, 3 nothing to check. **Commit 2 is built:** the owner's first live read
+(2026-12-21; counts in the plan) needed no parser repair. The fixture has the real shapes (rule objects, no `roles` on
+`whoami`, change descriptions, tags; stand-ins for keys that can't be named start with `madeUp`); change descriptions
+are never kept; the read counts metric tags by source (`metric_tags`, outside the content fingerprint) and points out a
+custom property that differs only in case; a missing coverage property (`models`, `modelKey`) makes the checks that need it
+not checked (`catalog_openmetadata.coverage_gap`); and the setup doc is rewritten. A metric's status is owned by the
+catalog's workflow (`docs/catalog_checks.md`): Countersign never sets it, and Approved may be the workflow's doing. C8b is
+done; next is C8c, the link and the metric ending.
 
 ## Earlier: step 2, the review app
 

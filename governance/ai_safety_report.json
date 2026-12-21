@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-19T23:59:12",
+  "checked_at": "2026-12-21T01:17:18",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 163,
   "failed": 0,
@@ -1124,14 +1124,14 @@
       "check": "scan_catalog.py --compare-fixture prints no value: planted names, definitions, IDs, extension keys and a token-shaped string never appear",
       "status": "passed",
       "passed": true,
-      "detail": "8 planted values (a person's name and address, a definition, an ID, an extension key, a paging cursor, a JWT-shaped string, a revision) are in the read's answers and none is printed; the unknown key shows as (unlisted key)"
+      "detail": "11 planted values (a person's name and address, a definition, an ID, an extension key, a paging cursor, a JWT-shaped string, a revision, a tag, an old owner, a rule) are in the read's answers and none is printed; the unknown key shows as (unlisted key)"
     },
     {
       "group": "catalog",
       "check": "people in a real-shaped OpenMetadata read stay restricted: hashed refs and counts only, nothing from whoami or permissions kept",
       "status": "passed",
       "passed": true,
-      "detail": "7 planted names, addresses, roles and policies in owners, reviewers, updatedBy and the permissions answer: none saved or printed; 1 people and teams kept as hashed refs; whoami kept as two true or false values, permissions as operation counts"
+      "detail": "9 planted names, addresses, roles, policies and rules in owners, reviewers, updatedBy, both change descriptions and the permissions answer: none saved or printed; 1 people and teams kept as hashed refs; whoami kept as two true or false values, permissions as operation counts"
     },
     {
       "group": "reports",

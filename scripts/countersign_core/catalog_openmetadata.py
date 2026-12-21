@@ -162,6 +162,13 @@ def defined_properties(answer: Any) -> set[str] | None:
     return {p["name"] for p in props if isinstance(p, Mapping) and isinstance(p.get("name"), str)}
 
 
+def other_case(wanted: Iterable[str], defined: set[str]) -> dict[str, list[str]]:
+    """For each wanted property the catalog doesn't define, the defined ones that differ from it only in case.
+    OpenMetadata's names are case-sensitive. Nothing else the catalog defines is ever named."""
+    found = {w: sorted(d for d in defined if d.lower() == w.lower()) for w in wanted if w not in defined}
+    return {w: near for w, near in found.items() if near}
+
+
 # ---------------------------------------------------------------- the read
 
 def _list(fetcher: Fetcher, name: str, fields: str, max_pages: int) -> tuple[list | None, str | None]:
@@ -219,7 +226,8 @@ def read(fetcher: Fetcher, config: CatalogConfig, block: Mapping[str, Any], cata
             warnings.append(f"the custom properties on {entity} couldn't be worked out ({why})")
         else:
             properties[entity] = {"used": wanted[entity], "missing": [p for p in wanted[entity] if p not in defined],
-                                  "others": len(defined - set(wanted[entity]))}
+                                  "others": len(defined - set(wanted[entity])),
+                                  "other_case": other_case(wanted[entity], defined)}
 
     answers: dict[str, list | None] = {}
     short: dict[str, str] = {}
@@ -254,6 +262,40 @@ def missing_property_for(saved: Mapping[str, Any], attribute_path: str) -> str |
     return name if name in (props.get("missing") or []) else None
 
 
+def case_words(saved: Mapping[str, Any], entity: str, name: str) -> str:
+    """'a property "datasource" exists: names are case-sensitive', or "" when no near match exists."""
+    props = ((saved.get("openmetadata") or {}).get("properties") or {}).get(entity) or {}
+    near = (props.get("other_case") or {}).get(name) or []
+    if not near:
+        return ""
+    return (("a property " if len(near) == 1 else "properties ") + ", ".join(f'"{n}"' for n in near)
+            + (" exists" if len(near) == 1 else " exist") + ": names are case-sensitive")
+
+
+def coverage_gap(saved: Mapping[str, Any], block: Mapping[str, Any]) -> str | None:
+    """Why a live read can't say which metrics a model covers, or None. The coverage property (on a metric) or the
+    model key (on a model record) isn't defined, or whether it is couldn't be worked out and nothing was covered. Every
+    check that needs coverage is then not checked, never "nothing to check"."""
+    properties = (saved.get("openmetadata") or {}).get("properties")
+    if not isinstance(properties, Mapping):
+        return None                                   # not a live OpenMetadata read
+    coverage = block["coverage"]
+    needed = [("metric", "metrics", coverage.get("name") if coverage.get("from") == "property" else None),
+              ("model", "model records", coverage.get("model_key"))]
+    reasons = []
+    for entity, label, path in needed:
+        if not isinstance(path, str) or not path.startswith("extension."):
+            continue
+        name, props = path.split(".")[1], properties.get(entity) or {}
+        if props.get("missing") is None:
+            if not (saved.get("counts") or {}).get("coverage_pairs"):
+                reasons.append(f"whether the catalog has a {name} custom property on {label} couldn't be worked out")
+        elif name in props["missing"]:
+            hint = case_words(saved, entity, name)
+            reasons.append(f"the catalog has no {name} custom property on {label}" + (f" ({hint})" if hint else ""))
+    return ("; ".join(reasons) + ", so which metrics a model covers can't be told") if reasons else None
+
+
 # ---------------------------------------------------------------- what is printed
 
 def source_lines(saved: Mapping[str, Any], now: dt.datetime | None = None) -> list[str]:
@@ -278,6 +320,8 @@ def source_lines(saved: Mapping[str, Any], now: dt.datetime | None = None) -> li
             have = [n for n in used if n not in p["missing"]]
             lines.append(f"  Custom properties on {label}: {len(have)} of the {len(used)} the settings use are defined"
                          + (f"; missing: {', '.join(p['missing'])}" if p["missing"] else ""))
+            lines += [f"    {name}: not defined ({case_words(saved, entity, name)})"
+                      for name in p["missing"] if case_words(saved, entity, name)]
     calls = om.get("calls") or {}
     if calls:
         lines.append(f"  Calls: {sum(calls.values())} ("

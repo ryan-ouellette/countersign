@@ -24,16 +24,26 @@ safety check compare them). `catalog.fixture_shape` picks the shape; the demo re
 | `collibra_settings.json` | the catalog settings an organization on Collibra would set for these made-up field names, laid over the demo's block when the fixture answers in Collibra's shape |
 
 The OpenMetadata shapes follow OpenMetadata 2.1's documentation as Countersign reads it, and the Collibra shapes
-Collibra's REST 2.0 documentation; neither is a recording. C8b compares the OpenMetadata ones with the owner's local
-OpenMetadata 2.1.2 (`scan_catalog.py --compare-fixture`) and corrects them, as C2 did for the Service fixture. The
-words a comparison may print are in `fixtures/catalog/field_names.json`; anything else shows as unlisted.
+Collibra's REST 2.0 documentation; neither is a recording. The OpenMetadata ones were compared with the owner's local
+OpenMetadata 2.1.2 on 2026-12-21 (`scan_catalog.py --compare-fixture`: field paths and types only) and corrected, as C2
+did for the Service fixture. The words a comparison may print are in `fixtures/catalog/field_names.json`; anything else
+shows as unlisted.
+
+What stays different from that catalog, on purpose:
+
+- **Keys that can't be named from this repo stay unlisted.** Where one matters to a test (inside a change description, a
+  permission rule, a tag, `whoami`), the fixture has a stand-in whose name starts with `madeUp`. The top-level ones on
+  metrics, terms and model records are left out, so the fixture's read still has 0 unknown fields.
+- **The fixture has more variety:** domains, granularity, reviewers, notes, a denominator, model owners, two pages of
+  metrics, a bot with edit rights, and the error answers (the real read had none, so those are still unconfirmed).
+- **It is smaller:** 3 resources in the permissions answer, not 104, and no `Content-Length` header, which would be wrong.
 
 What it carries, each a case a check catches (`scan_catalog.py --checks`, `docs/catalog_checks.md`):
 
 | Metric | Case |
 |---|---|
 | MET-0101 Net revenue | accepted and certified; covered by Contoso Sales; linked to the term Net Revenue; its notes hold an address, so they are withheld (R-037); linked from two measures, `Net Revenue` and `Margin %` (R-060 check 4); its description changed since `previous/` (R-063) |
-| MET-0109 Distinct orders | accepted; covered by no model, yet `Order Count` links it (R-060 check 2) |
+| MET-0109 Distinct orders | accepted; carries a Classification tag, not a glossary term (tags are counted by source); covered by no model, yet `Order Count` links it (R-060 check 2) |
 | MET-0103 Average order value | in progress; covered by Contoso Sales but linked from no measure (R-060 check 1); a weak description, "Average order." (R-053); owned by a team |
 | MET-0104 Gross margin | a status not in the map (Rejected in OpenMetadata, Under Legal Review in Collibra): not checked |
 | (no ID) Repeat customer rate | a Candidate with no metric ID yet: its attributes have nothing to check yet; added since `previous/` |

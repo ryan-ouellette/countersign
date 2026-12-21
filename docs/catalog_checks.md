@@ -74,6 +74,10 @@ built". It is left out of the totals, and the totals line says so.
 **One metric, two measures** (`catalog.coverage.one_metric_two_measures`, R-060 check 4). A metric should be linked
 from one measure only. The finding names both measures.
 
+When a real catalog doesn't have the custom property that says what a model covers (the demo's `models` on a metric, or
+`modelKey` on a model record), these coverage checks and the record-only metric table line are not checked, with the
+property's name. They never say "nothing to check", because Countersign can't tell what is covered.
+
 A model with no record in the catalog has these coverage checks not checked. A catalog record for a model that isn't in
 `model_source.folders` has its coverage checks not checked too: Countersign has no model files to compare it with (only
 the record-only metric table line above is judged).
@@ -82,7 +86,8 @@ the record-only metric table line above is judged).
 
 **Status** (`catalog.metric.status`, R-052). Each catalog status means one of four things to Countersign: candidate, in
 progress, accepted or retired. `catalog.statuses` lists your catalog's words for them. A status that isn't listed is
-not checked, with the word, so you can add it to the list.
+not checked, with the word, so you can add it to the list. Who owns the status, and what "Approved" does and doesn't
+prove, is below ("The status belongs to the catalog").
 
 **Required attributes** (`catalog.metric.required_attributes`, R-059). Every attribute marked `required` in
 `catalog.attribute_map` should be filled in; one marked `required_for_ratios` only when the metric's calculation type
@@ -108,7 +113,13 @@ the made-up one. A few things are only known from a real read:
 
 - **A custom property the catalog doesn't have.** If a required attribute (R-059) is read from a custom property
   (`extension.X`) that isn't defined on metrics, the line says "not set up" and the check is not checked: an empty value
-  and a missing property are different things.
+  and a missing property are different things. Names are case-sensitive in OpenMetadata, so when one with the same name in
+  another case exists, the read and the check say so: `dataSource: not defined (a property "datasource" exists: names are
+  case-sensitive)`. No other property the catalog has is ever named.
+- **Metric tags.** The read counts the tags on metrics by where they come from (Classification, Glossary, or other), so you
+  can see what the catalog added on its own. Counts only, never a tag's name.
+- **Fields left out.** A field the reader doesn't know is counted and dropped. A metric's change descriptions (what its last
+  edit changed, which can carry an owner's details) are known to the reader and dropped on purpose.
 - **The bot's rights.** The read asks which operations the bot may do. Anything beyond viewing is a warning on the read
   and on the Status screen; it never stops the read, since Countersign only reads.
 - **The token's expiry.** A token within 7 days of expiring is a warning; an expired one stops before any call.
@@ -117,6 +128,22 @@ the made-up one. A few things are only known from a real read:
 
 `--compare-fixture` prints the saved read's shape (field paths, types and counts, never a value) beside the made-up
 answers, so the owner can see where the fixture differs from their catalog. Setup: `docs/setup/openmetadata-local.md`.
+
+## The status belongs to the catalog
+
+Countersign reads a metric's status and never sets it. On OpenMetadata it is the metric's `entityStatus`. Seen on the
+owner's local OpenMetadata 2.1.2 (2026-12-21):
+
+- A built-in workflow, **MetricApprovalWorkflow**, owns every metric's status. With no reviewers on a metric, it marks the
+  new metric **Approved** by itself.
+- While it is active, setting the status any other way is refused (403: the stage "is managed by the workflow
+  'MetricApprovalWorkflow' and changes only through it").
+- Resuming the workflow after suspending it approved the metrics again. For the demo it is suspended and stays so.
+
+**So "Approved" may not mean that a person approved it.** The demo's status map reads Approved as accepted, and
+`certified_by: status` counts accepted as certified, so a metric the workflow approved by itself counts as certified in
+the catalog's numbers. In a real catalog, give metrics reviewers, or use `certified_by: attribute`. This never touches
+Countersign's own sign-off: only a named person's signature in the ledger counts there.
 
 ## On the made-up catalog
 

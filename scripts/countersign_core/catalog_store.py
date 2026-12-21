@@ -86,6 +86,8 @@ def record_of(read: CatalogRead, started_at: str, finished_at: str, settings: Ma
         "read": {k: data[k] for k in ("capabilities", "metrics", "terms", "models", "unread_fields")},
         "fingerprints": item_fingerprints(data),
     }
+    if read.metric_tags is not None:                # beside the counts: never part of "changed since the last read"
+        record["metric_tags"] = read.metric_tags
     if fixture_copy:
         record["fixture_copy"] = fixture_copy
     record["content_fingerprint"] = content_fingerprint(record)
@@ -291,6 +293,11 @@ def summary_lines(saved: Mapping[str, Any], model_keys: set[str] | None = None, 
                  f"{c.get('metrics_status_not_in_map', 0)}; no status {c.get('metrics_no_status', 0)}; certified "
                  f"{c.get('metrics_certified', 0)})")
     lines.append(f"           {c.get('metrics_with_id', 0)} with an ID, {c.get('metrics_without_id', 0)} with no ID yet")
+    tags = saved.get("metric_tags")
+    if isinstance(tags, Mapping):                 # none: a read saved before C8b commit 2, or Collibra's shape
+        by_source = ", ".join(f"{source} {n}" for source, n in (tags.get("by_source") or {}).items())
+        lines.append(f"  Metric tags: {tags.get('tags', 0)} on {_plural(tags.get('metrics', 0), 'metric')}"
+                     + (f" ({by_source})" if by_source else ""))
     lines.append(f"  Terms: {c.get('terms', 0)} (kept apart from metrics; {c.get('terms_linked', 0)} linked to a metric)")
     records = [m.get("model_key") for m in (saved.get("read") or {}).get("models") or []]
     if model_keys is None:

@@ -19,7 +19,9 @@
        "name": "jordan",
        "fullyQualifiedName": "jordan",
        "displayName": "Jordan Sample",
-       "deleted": false
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/users/9d0c0000-0000-4000-8000-0000000000e1"
       }
      ],
      "reviewers": [
@@ -46,7 +48,12 @@
        "tagFQN": "Sales.Net Revenue",
        "source": "Glossary",
        "labelType": "Manual",
-       "state": "Confirmed"
+       "state": "Confirmed",
+       "name": "Net Revenue",
+       "displayName": "Net Revenue",
+       "description": "Money the business keeps from completed sales after returns, before costs.",
+       "madeUpText": "made up",
+       "madeUpOther": "made up"
       }
      ],
      "entityStatus": "Approved",
@@ -66,6 +73,56 @@
      "metricExpression": {
       "language": "SQL",
       "code": "SUM(amount) - SUM(return_amount)"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/3f2b6c1e-0000-4000-8000-0000000000a1",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "reviewers",
+        "newValue": "[{\"id\": \"9d0c0000-0000-4000-8000-0000000000e2\", \"type\": \"user\", \"name\": \"alex\", \"displayName\": \"Alex Example\"}]"
+       }
+      ],
+      "fieldsUpdated": [
+       {
+        "name": "owners",
+        "oldValue": "[{\"id\": \"9d0c0000-0000-4000-8000-0000000000e2\", \"type\": \"user\", \"name\": \"alex\", \"displayName\": \"Alex Example\"}]",
+        "newValue": "[{\"id\": \"9d0c0000-0000-4000-8000-0000000000e1\", \"type\": \"user\", \"name\": \"jordan\", \"displayName\": \"Jordan Sample\"}]"
+       }
+      ],
+      "fieldsDeleted": [],
+      "previousVersion": 0.3,
+      "madeUpSummary": {
+       "owners": {
+        "madeUpBy": "Jordan Sample",
+        "madeUpFrom": "Manual",
+        "madeUpAt": 1766400060000
+       }
+      }
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "reviewers",
+        "newValue": "[{\"id\": \"9d0c0000-0000-4000-8000-0000000000e2\", \"type\": \"user\", \"name\": \"alex\", \"displayName\": \"Alex Example\"}]"
+       }
+      ],
+      "fieldsUpdated": [
+       {
+        "name": "owners",
+        "oldValue": "[{\"id\": \"9d0c0000-0000-4000-8000-0000000000e2\", \"type\": \"user\", \"name\": \"alex\", \"displayName\": \"Alex Example\"}]",
+        "newValue": "[{\"id\": \"9d0c0000-0000-4000-8000-0000000000e1\", \"type\": \"user\", \"name\": \"jordan\", \"displayName\": \"Jordan Sample\"}]"
+       }
+      ],
+      "fieldsDeleted": [],
+      "previousVersion": 0.3,
+      "madeUpSummary": {
+       "owners": {
+        "madeUpBy": "Jordan Sample",
+        "madeUpFrom": "Manual",
+        "madeUpAt": 1766400060000
+       }
+      }
      }
     },
     {
@@ -84,7 +141,9 @@
        "name": "jordan",
        "fullyQualifiedName": "jordan",
        "displayName": "Jordan Sample",
-       "deleted": false
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/users/9d0c0000-0000-4000-8000-0000000000e1"
       }
      ],
      "reviewers": [],
@@ -97,7 +156,19 @@
        "displayName": "Sales"
       }
      ],
-     "tags": [],
+     "tags": [
+      {
+       "tagFQN": "Reporting.Weekly",
+       "name": "Weekly",
+       "displayName": "Weekly",
+       "description": "Made up: used in a weekly report.",
+       "source": "Classification",
+       "labelType": "Manual",
+       "state": "Confirmed",
+       "madeUpText": "made up",
+       "madeUpOther": "made up"
+      }
+     ],
      "entityStatus": "Approved",
      "extension": {
       "models": [],
@@ -112,6 +183,32 @@
      "metricExpression": {
       "language": "SQL",
       "code": "COUNT(DISTINCT order_id)"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/3f2b6c1e-0000-4000-8000-0000000000a2",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
      }
     },
     {
@@ -130,7 +227,9 @@
        "name": "sales-analytics",
        "fullyQualifiedName": "sales-analytics",
        "displayName": "Sales Analytics",
-       "deleted": false
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/teams/9d0c0000-0000-4000-8000-0000000000e3"
       }
      ],
      "reviewers": [],
@@ -160,6 +259,32 @@
      "metricExpression": {
       "language": "SQL",
       "code": "SUM(amount) / COUNT(DISTINCT order_id)"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/3f2b6c1e-0000-4000-8000-0000000000a3",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
      }
     },
     {
@@ -178,7 +303,9 @@
        "name": "taylor",
        "fullyQualifiedName": "taylor",
        "displayName": "Taylor Placeholder",
-       "deleted": false
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/users/9d0c0000-0000-4000-8000-0000000000e4"
       }
      ],
      "reviewers": [],
@@ -210,6 +337,32 @@
      "metricExpression": {
       "language": "SQL",
       "code": "(SUM(amount) - SUM(cost)) / SUM(amount)"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/3f2b6c1e-0000-4000-8000-0000000000a4",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
      }
     }
    ],
@@ -236,7 +389,9 @@
        "name": "jordan",
        "fullyQualifiedName": "jordan",
        "displayName": "Jordan Sample",
-       "deleted": false
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/users/9d0c0000-0000-4000-8000-0000000000e1"
       }
      ],
      "reviewers": [],
@@ -267,6 +422,32 @@
      "metricExpression": {
       "language": "SQL",
       "code": "COUNT(returned_order_id) / COUNT(order_id)"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/3f2b6c1e-0000-4000-8000-0000000000a6",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
      }
     },
     {
@@ -285,7 +466,9 @@
        "name": "alex",
        "fullyQualifiedName": "alex",
        "displayName": "Alex Example",
-       "deleted": false
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/users/9d0c0000-0000-4000-8000-0000000000e2"
       }
      ],
      "reviewers": [],
@@ -313,6 +496,32 @@
      "metricExpression": {
       "language": "SQL",
       "code": "COUNT(late_order_id)"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/3f2b6c1e-0000-4000-8000-0000000000a7",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
      }
     }
    ],

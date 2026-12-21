@@ -6,6 +6,7 @@ tests/fake_openmetadata.py with the network blocked: no real call, ever."""
 from __future__ import annotations
 
 import contextlib
+import copy
 import datetime as dt
 import io
 import json
@@ -311,7 +312,8 @@ class ReadTest(ScanProject):
         self.assertEqual(info["bot"], {"is_bot": True, "is_admin": False})
         self.assertEqual(info["rights"], {"view_only": True, "beyond_view": {}})
         self.assertEqual(info["properties"]["metric"]["missing"], [])
-        self.assertEqual(info["properties"]["model"], {"used": ["modelKey"], "missing": [], "others": 0})
+        self.assertEqual(info["properties"]["model"], {"used": ["modelKey"], "missing": [], "others": 0,
+                                                       "other_case": {}})
         self.assertEqual(info["warnings"], [])
 
     def test_another_patch_warns_and_another_minor_release_stops(self):
@@ -506,7 +508,7 @@ class CommandTest(ScanProject):
         self.assertIn("Types differ on 0 paths.", out)
         paths = [line for line in out.splitlines() if line.strip().startswith("Paths:")]
         self.assertEqual(len(paths), 9)                     # the eight calls, then the recorded error answers
-        self.assertTrue(all("0 real only, 0 fixture only, 0 unlisted" in line for line in paths[:8]), paths)
+        self.assertTrue(all("0 real only, 0 fixture only" in line for line in paths[:8]), paths)
         self.assertIn("0 in both, 0 real only, 2 fixture only", paths[8])        # code and message
         for value in (*PEOPLE_TEXT, "MET-0101", "net_revenue", "Net revenue", "Approved", "2.1.2 expected", FAKE_TOKEN):
             self.assertNotIn(value, out.split("\n", 1)[1])
@@ -519,6 +521,161 @@ class CommandTest(ScanProject):
         self.assertIn("Bot: a bot, not an admin; rights: view only.", joined)
         self.assertIn("Token expires 2027-01-18", joined)
         self.assertNotIn(FAKE_TOKEN, joined)
+
+
+class RealShapeTest(ScanProject):
+    """What the owner's OpenMetadata 2.1.2 showed on 2026-12-21 (C8b commit 2)."""
+
+    def setUp(self):
+        super().setUp()
+        settings_edit.set_value(self.project.settings, "adapters.governance_catalog", "openmetadata")
+        self.block = load_setting(self.project, "catalog")
+
+    run_cli = CommandTest.run_cli
+    saved_text = CommandTest.saved_text
+
+    def test_a_rule_is_never_read_whether_text_or_an_object(self):
+        def answer(rule):
+            return {"data": [{"resource": "metric", "permissions": [
+                {"operation": "ViewAll", "access": "allow", "rule": rule, "policy": "EditAll", "role": "Admin"},
+                {"operation": "EditAll", "access": "notAllow", "rule": rule}]}]}
+        for rule in ("EditAll allow", {"name": "EditAll", "description": "allow", "operations": ["EditAll"],
+                                       "access": "allow", "operation": "EditAll"}, None):
+            self.assertEqual(OM.rights_of(answer(rule)), {"view_only": True, "beyond_view": {}})
+        for name in ("permissions_200", "permissions_edit"):               # the recorded answers: rule objects, no paging
+            body = RESPONSES[name]["body"]
+            self.assertNotIn("paging", body)
+            self.assertIsInstance(body["data"][0]["permissions"][0]["rule"], dict)
+
+    def test_the_bot_check_never_looks_at_roles(self):
+        body = RESPONSES["whoami_200"]["body"]
+        self.assertNotIn("roles", body)
+        roles = [{"id": "x", "type": "role", "name": "Admin", "displayName": "Admin"}]
+        self.assertEqual(OM.bot_check({**body, "roles": roles}), {"is_bot": True, "is_admin": False})
+        with self.assertRaises(OM.ReadStopped):
+            OM.bot_check({**body, "isAdmin": True, "roles": []})
+
+    def test_nothing_from_a_change_description_is_kept(self):
+        planted = ("Plantedchange Person", "planted.change@contoso.example", "plantedchangename")
+        text = json.dumps([{"type": "user", "displayName": planted[0], "email": planted[1]}])
+        change = {"fieldsAdded": [{"name": planted[2], "newValue": text}],
+                  "fieldsUpdated": [{"name": "owners", "oldValue": text, "newValue": text}],
+                  "fieldsDeleted": [{"name": "owners", "oldValue": text}], "previousVersion": 0.1,
+                  "madeUpSummary": {"owners": {"madeUpBy": planted[0]}}}
+        lists = {part: copy.deepcopy(list_pages(part)) for part in ("metrics", "terms", "models")}
+        for pages in lists.values():
+            for page in pages:
+                for item in page["data"]:
+                    item["changeDescription"] = item["incrementalChangeDescription"] = change
+        bodies = {"whoami": {**RESPONSES["whoami_200"]["body"], "changeDescription": change},
+                  "metricType": {**RESPONSES["metricType_200"]["body"], "changeDescription": change}}
+        code, out, err = self.run_cli("--read", "--live", fake=FakeOpenMetadata(lists=lists, bodies=bodies))
+        self.assertEqual(code, 0, err)
+        text = out + err + self.saved_text() + self.run_cli("--compare-fixture")[1]
+        for value in planted:
+            self.assertNotIn(value, text)
+        self.assertIn("0 unknown fields left out", out)               # known, and dropped on purpose
+        self.assertNotIn("changeDescription", json.dumps(S.latest_for(self.project, "openmetadata")["read"]))
+
+    def test_tags_are_counted_by_source_and_never_named(self):
+        pages = copy.deepcopy(list_pages("metrics"))
+        pages[0]["data"][2]["tags"] = [{"tagFQN": "Planted.Tag", "source": "PlantedSource"}, {"source": "Classification"},
+                                       "not a tag"]
+        _, out, _ = self.run_cli("--read", "--live", fake=FakeOpenMetadata(lists={"metrics": pages}))
+        self.assertIn("Metric tags: 4 on 3 metrics (Classification 2, Glossary 1, other 1)", out)
+        saved = S.latest_for(self.project, "openmetadata")
+        self.assertEqual(saved["metric_tags"], {"tags": 4, "metrics": 3,
+                                                "by_source": {"Classification": 2, "Glossary": 1, "other": 1}})
+        for word in ("Planted", "Reporting.Weekly"):
+            self.assertNotIn(word, out + self.saved_text())
+        self.assertEqual(C.tag_counts([{"tags": "x"}, {"tags": None}, {}]), {"tags": 0, "metrics": 0, "by_source": {}})
+
+    def test_the_tag_line_is_left_out_when_the_read_doesnt_say(self):
+        self.run_cli("--read", "--live")
+        saved = S.latest_for(self.project, "openmetadata")
+        self.assertTrue(any("Metric tags: 2 on 2 metrics (Classification 1, Glossary 1)" in x for x in S.summary_lines(saved)))
+        saved.pop("metric_tags")                                       # a read saved before commit 2
+        self.assertFalse(any("Metric tags" in x for x in S.summary_lines(saved)))
+        block = {**self.block, **F.collibra_settings(ROOT)}
+        config = C.config_from({**block, "fixture_shape": "collibra"}, "fixture", C.identity_patterns_for(self.project))
+        self.assertIsNone(F.FixtureCatalog(ROOT / F.FIXTURE_DIR, config).read().metric_tags)
+
+    def renamed(self, call: str, name: str, to: str | None) -> dict:
+        """The type answer with one property under another name, or without it."""
+        body = copy.deepcopy(RESPONSES[f"{call}_200"]["body"])
+        body["customProperties"] = [{**p, "name": to if p["name"] == name else p["name"]}
+                                    for p in body["customProperties"] if to or p["name"] != name]
+        return {call: body}
+
+    def without(self, part: str, name: str) -> dict:
+        pages = copy.deepcopy(list_pages(part))
+        for page in pages:
+            for item in page["data"]:
+                item["extension"].pop(name, None)
+        return {part: pages}
+
+    def test_a_property_in_another_case_is_said_so(self):
+        _, out, _ = self.run_cli("--read", "--live", fake=FakeOpenMetadata(
+            bodies={**self.renamed("metricType", "dataSource", "datasource"), **self.renamed("modelType", "modelKey", "modelkey")},
+            lists={**self.without("metrics", "dataSource"), **self.without("models", "modelKey")}))
+        self.assertIn('dataSource: not defined (a property "datasource" exists: names are case-sensitive)', out)
+        self.assertIn('modelKey: not defined (a property "modelkey" exists: names are case-sensitive)', out)
+        _, out, _ = self.run_cli("--checks")
+        self.assertIn('data_source (the catalog has no dataSource custom property on metrics; a property "datasource" exists: '
+                      "names are case-sensitive)", out)
+
+    def test_only_a_near_match_is_ever_named(self):
+        self.assertEqual(OM.other_case(["dataSource", "notes"], {"DATASOURCE", "datasource", "secretThing", "notes"}),
+                         {"dataSource": ["DATASOURCE", "datasource"]})
+        body = self.renamed("metricType", "dataSource", "secretThing")
+        _, out, _ = self.run_cli("--read", "--live", fake=FakeOpenMetadata(bodies=body))
+        self.assertIn("missing: dataSource", out)
+        self.assertNotIn("not defined (", out)
+        self.assertNotIn("secretThing", out + self.saved_text())
+
+    def test_a_missing_coverage_property_is_not_checked_never_nothing_to_check(self):
+        for part, call, name, label in (("metrics", "metricType", "models", "metrics"),
+                                        ("models", "modelType", "modelKey", "model records")):
+            for to in (None, name.upper()):
+                self.run_cli("--read", "--live", fake=FakeOpenMetadata(bodies=self.renamed(call, name, to),
+                                                                      lists=self.without(part, name)))
+                saved = S.latest_for(self.project, "openmetadata")
+                gap = OM.coverage_gap(saved, self.block)
+                self.assertTrue(gap.startswith(f"the catalog has no {name} custom property on {label}"), gap)
+                self.assertEqual("names are case-sensitive" in gap, to is not None)
+                self.check_coverage(saved, gap)
+
+    def test_types_that_cant_be_read_and_no_coverage_is_not_checked(self):
+        self.run_cli("--read", "--live", fake=FakeOpenMetadata({"metricType": ["error_403"]}, lists=self.without("metrics", "models")))
+        saved = S.latest_for(self.project, "openmetadata")
+        gap = OM.coverage_gap(saved, self.block)
+        self.assertIn("couldn't be worked out", gap)
+        self.check_coverage(saved, gap)
+        self.run_cli("--read", "--live", fake=FakeOpenMetadata({"metricType": ["error_403"]}))   # covered, so it is there
+        self.assertIsNone(OM.coverage_gap(S.latest_for(self.project, "openmetadata"), self.block))
+
+    def check_coverage(self, saved: dict, gap: str) -> None:
+        finance = next(m for m in saved["read"]["models"] if m["name"] == "Contoso Finance")
+        shell = R._model_shell(finance, "k", "model k", self.block, saved, self.block["checks"])
+        self.assertEqual((shell.status, shell.reasons), (rules.NOT_CHECKED, [f"no metric table, and {gap}"]))
+        _, out, _ = self.run_cli("--checks")
+        sales = out.split("Model contoso-sales", 1)[1].split("Model ", 1)[0]
+        for rule_id in (R.UNLINKED, R.UNKNOWN, R.TWO):
+            self.assertIn(f"[NOT CHECKED] {rule_id}  contoso-sales: {gap}", sales)
+        self.assertNotIn("nothing to check", sales)
+
+    def test_a_defined_property_nobody_filled_in_is_still_nothing_to_check(self):
+        self.run_cli("--read", "--live", fake=FakeOpenMetadata(lists=self.without("metrics", "models")))
+        saved = S.latest_for(self.project, "openmetadata")
+        self.assertIsNone(OM.coverage_gap(saved, self.block))
+        self.assertIsNone(OM.coverage_gap({"counts": {}}, self.block))        # the made-up catalog: no properties record
+
+    def test_a_column_with_an_empty_list_of_children_is_not_a_table(self):
+        w = C._Withheld(C.identity_patterns_for(self.project))
+        leaf = {"name": "Amount", "dataType": "DECIMAL", "children": []}
+        self.assertIsNone(C._om_tables([leaf], w))
+        self.assertEqual(C._om_tables([leaf, {"name": "Ledger", "displayName": "The ledger", "children": [leaf]}], w),
+                         {"The ledger": ["Amount"]})
 
 
 class ModelShellTest(ScanProject):
