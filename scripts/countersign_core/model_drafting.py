@@ -30,7 +30,7 @@ from typing import Any, NamedTuple
 
 import yaml
 
-from . import model_rules, rules
+from . import metric_ending, model_rules, rules
 from .dbt_state import dbt_access
 from .drafts import FoldedDumper, log_draft_event
 from .model_levels import ModelLevel, dbt_models_by_name, levels
@@ -227,7 +227,8 @@ def load_models(project: Project, where: str | None = None, *, drafting: bool = 
     if where and not folders:
         return [], f"no configured model folder is named {where}"
     patterns = identity_patterns_for(project)
-    models = {c: read_model(c, f, plan.max_bytes, patterns, max_depth=lineage["max_reference_depth"]) for c, f in folders}
+    models = {c: read_model(c, f, plan.max_bytes, patterns, max_depth=lineage["max_reference_depth"], ending_rule=plan.ending_rule)
+              for c, f in folders}
     plan.folders = folders
     runs = []
     for (configured, folder), level in zip(folders, levels(project, plan, models).values()):
@@ -588,6 +589,8 @@ def check_text(ctx: Context, target: Target, text: str, excerpts: list[str]) -> 
     for figure in unsupported_figures(text, excerpts, [target.item.name, target.table.name]):
         problems.append(Problem("figure", f"states a figure ({figure}) that isn't in its cited evidence; numbers come from "
                                           "queries, never from AI"))
+    if ctx.model.ending_rule.ends_like(text):
+        problems.append(Problem("metric_ending", metric_ending.REFUSED))
     limits = ctx.settings["description"]
     if len(text) > limits["max_chars"]:
         problems.append(Problem("length", f"the description has {len(text)} characters; at most {limits['max_chars']}"))

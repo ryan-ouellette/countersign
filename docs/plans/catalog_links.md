@@ -3,7 +3,18 @@
 **Status: approved by the owner on 2026-12-21, with all ten recommendations (section 16).** **Commit 1 is built** (the link and its
 signature). Three small things came out differently from the text below: `status`, `verify` and the checks show a link on its own lines
 and never mix it into a description's status; a batch signs links only with `--kind link`, never along with descriptions; and a measure
-with a signed link is never offered another one in a batch. The plan builds on `docs/plans/catalog.md` sections 4
+with a signed link is never offered another one in a batch. **Commit 2 is built** (the ending, its statuses, the writer and
+undo). What came out differently:
+
+- the model reader itself splits the ending off (`metric_ending.py`), so nothing else can forget to;
+- a description that isn't signed or in the model yet has its own ending status, "waits for the signed description";
+- after the template or the ID pattern changes, an ending is known by its hash in the write log, so it is out of date and voids nothing;
+- a link signed again as another metric is "not in model yet" while the model still holds the one signed before, so the writer
+  replaces it without `--include`;
+- names and IDs are written only from a catalog whose level is public, because the model's files are in git;
+- one `--include` does one thing: it puts back a description that was taken out first, and an unsigned note on the next run.
+
+The plan builds on `docs/plans/catalog.md` sections 4
 (the ending, design B), 5 (the link and its signature) and 9 (catalog definitions as evidence), all approved
 2026-12-17, and on C8b (`docs/plans/catalog_openmetadata.md`).
 

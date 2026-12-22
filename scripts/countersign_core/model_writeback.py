@@ -1,4 +1,4 @@
-"""Write signed descriptions into Power BI model files, and undo it (Connectors C7, R-048). Only a person's side loads this:
+"""Write signed descriptions, metric endings and metric links into Power BI model files, and undo it (Connectors C7 and C8c, R-048). Only a person's side loads this:
 no AI, no network, and no AI-side script, MCP server or review app can reach it (safety checks).
 
     plan_write(project, model, ...)   what would be written: the items, the new files (in memory), what is left out and why
@@ -6,14 +6,19 @@ no AI, no network, and no AI-side script, MCP server or review app can reach it 
     write_plan(plan, count)           checks everything again, backs up, writes file by file, logs
     backups(project)                  what can be undone
 
-Only /// description lines change. A write takes only items whose signature stands under the current rubric and whose text
-isn't in the file yet; a description someone else wrote there is never overwritten. The work is done on bytes, and before
-anything is written the new version of every file is checked in memory (new_files): with the changed description lines left
-out it is identical to the old one; the model reads back with exactly the wanted texts and nothing else changed; it is under
-model_source.max_file_kb.
+Only /// description lines and a measure's one Countersign_MetricLink annotation change. A write takes only items whose
+signature stands under the current rubric and whose text isn't in the file yet; a description someone else wrote there is never
+overwritten. The work is done on bytes, and before anything is written the new version of every file is checked in memory
+(new_files): with the changed description lines and annotations left out it is identical to the old one; the model reads back
+with exactly the wanted texts, endings and links, and nothing else changed; it is under model_source.max_file_kb.
+
+For a measure (C8c): a signed link or supporting choice puts the annotation in; a signed link also puts the metric ending under
+a signed description. Both are replaced when the catalog's name or ID changed, and taken out when the link is revoked. An
+annotation or ending nobody signed is only touched with include. Nothing is written from a missing, old, incomplete or made-up
+catalog read: endings and links are then left as they are, and descriptions still go in.
 
 Files: backups/model/<model>/<backup ID>/ (git-ignored: exact copies and manifest.json) and governance/model_writes.jsonl
-(committed; hashes, never a description). Model files are opened only by model_files.read_model_bytes and replaced only by
+(committed; hashes, never a description, an ending or a link). Model files are opened only by model_files.read_model_bytes and replaced only by
 _replace_model_file, both limited to definition/**/*.tmdl here. The ledger is only read.
 """
 
@@ -33,13 +38,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ledger, model_rules, pbi_items, runtime, tmdl
+from . import ledger, metric_ending, metric_link, model_rules, pbi_items, pbi_links, runtime, snapshots, tmdl
 from .identity import Acting, Identity, acting
 from .ledger_store import ledger_store
 from .model_files import ModelFileRefused, checked_path, read_model_bytes
 from .model_pieces import model_items
 from .model_write_log import LEFT_OUT, REFUSED, UNDONE, WRITTEN, read_log
-from .pbip_model import Model, read_model
+from .pbip_model import LINK_ANNOTATION, Measure, Model, parse_link, read_model
 from .project import DEFAULT_ROOT, Project
 from .rubric import load_rubric, rubric_version
 from .settings import load_setting
@@ -58,7 +63,10 @@ NOT_THE_SIGNED_TEXT = ("its description in the model isn't the signed text. Neve
 LEFT_OUT_WORDS = {"unsigned": "not signed", "edited": "edited since signing", "changed": "changed in model", "revoked": "revoked",
                   "older_rubric": "signed under an older rubric", "fails_rules": "failing the rules", "not_checked": "not checked",
                   "taken_out": "taken out since it was written", "person": "with a person inside", "file": "in a refused file",
-                  "gone": "not in the model any more", "not_ours": "not what that write put there"}
+                  "gone": "not in the model any more", "not_ours": "not what that write put there",
+                  "link_not_checked": "metric link or ending not checked", "link_changed": "metric link changed in model",
+                  "link_unsigned": "metric link not signed", "ending_unsigned": "metric ending without a signed link",
+                  "ending_waits": "metric ending waiting for a signed description"}
 
 
 class WritebackError(Exception):
@@ -79,11 +87,21 @@ class LeftOut:
 
 
 @dataclass(frozen=True)
+class Link:
+    """What the Countersign_MetricLink annotation should hold. raw: from a backup, the annotation's own lines and, with the line
+    breaks before them, all that leaving it out would remove."""
+    value: str | None                           # one line of JSON. None: no annotation
+    raw: tuple[bytes, bytes] | None = None
+
+
+@dataclass(frozen=True)
 class Block:
-    """The /// lines to put above an item. raw: exact bytes from a backup, used when the file still has the same indent and
-    line endings."""
-    text: str | None                            # None: no description
+    """What to put at an item: the /// lines above it, and a measure's link annotation. raw: exact bytes from a backup, used when
+    the file still has the same indent and line endings."""
+    text: str | None                            # the whole description, metric ending included. None: no description
     raw: bytes | None = None
+    keep: bool = False                          # leave the /// lines as they are; text is what they say
+    link: Link | None = None                    # None: leave the annotation as it is
 
 
 @dataclass(frozen=True)
@@ -91,8 +109,26 @@ class Edit:
     key: str
     line: int                                   # 1-based line of the item's declaration, in the file as it is
     old_lines: tuple[int, int] | None           # its /// block now
-    old_text: str | None
+    old_text: str | None                        # the whole description, metric ending included
     new_text: str | None
+    keep: bool = False                          # the /// lines don't change
+    end_line: int = 0                           # the last line of the item
+    old_body: str | None = None                 # the texts without their metric endings, and the endings
+    new_body: str | None = None
+    old_ending: str | None = None
+    new_ending: str | None = None
+    links: bool = False                         # the annotation changes, from old_link to new_link
+    old_link: str | None = None
+    new_link: str | None = None
+    link_lines: tuple[int, int] | None = None   # where the annotation is now
+
+    @property
+    def body_changes(self) -> bool:
+        return not self.keep and pbi_items.text_sha(self.old_body) != pbi_items.text_sha(self.new_body)
+
+    @property
+    def ending_changes(self) -> bool:
+        return not self.keep and pbi_items.text_sha(self.old_ending) != pbi_items.text_sha(self.new_ending)
 
 
 @dataclass
@@ -137,6 +173,7 @@ class Plan:
     already: int = 0                            # signed, and the file holds the text
     over_limit: int = 0
     signed: dict[str, Signed] = field(default_factory=dict)
+    signed_links: dict[str, Signed] = field(default_factory=dict)       # item key -> the signature of its link or choice
     ledger_head: str | None = None
     undoes: str | None = None
     folder: Path | None = None
@@ -155,6 +192,17 @@ class Plan:
     @property
     def count(self) -> int:
         return len(self.edits)
+
+    @property
+    def has_links(self) -> bool:
+        return any(e.links or e.ending_changes for e in self.edits)
+
+    @property
+    def noun(self) -> str:
+        """What the count counts."""
+        if not self.has_links:
+            return "description"
+        return "measure" if all(e.key.split(":")[2] == "measure" for e in self.edits) else "item"
 
     def shown(self, text: str, instead: str = "(file name not shown)") -> str:
         return instead if self.hides(text) else text
@@ -188,8 +236,23 @@ def _indent(line: bytes) -> bytes:
     return line[:len(line) - len(line.lstrip(b"\t"))]
 
 
-def _lines_for(block: Block, declaration: bytes, fallback: bytes) -> list[bytes]:
-    """The /// lines for a description, indented like the declaration below them and with its line ending."""
+def _offsets(lines: list[bytes]) -> list[int]:
+    """Where each line starts, and where the last one ends."""
+    found = [0]
+    for line in lines:
+        found.append(found[-1] + len(line))
+    return found
+
+
+def _said(line: bytes) -> str:
+    """The text of one /// line, as the reader reads it."""
+    text = line.strip().decode("utf-8")[3:]
+    return text[1:] if text.startswith(" ") else text
+
+
+def _lines_for(block: Block, declaration: bytes, fallback: bytes, now: list[bytes]) -> list[bytes]:
+    """The /// lines for a description, indented like the declaration below them and with its line ending. now: the lines there
+    now; one that already says the right thing stays byte for byte."""
     end, indent = _ending(declaration) or fallback, _indent(declaration)
     if block.raw is not None:
         raw = LINE.findall(block.raw)
@@ -197,26 +260,88 @@ def _lines_for(block: Block, declaration: bytes, fallback: bytes) -> list[bytes]
             return raw
     if not block.text:
         return []
-    return [indent + b"///" + (b" " + x.encode("utf-8") if x else b"") + end for x in block.text.split("\n")]
+    return [now[n] if n < len(now) and _ending(now[n]) == end and _said(now[n]) == x.rstrip()
+            else indent + b"///" + (b" " + x.encode("utf-8") if x else b"") + end for n, x in enumerate(block.text.split("\n"))]
+
+
+def _content_end(lines: list[bytes], at: list[int], n: int) -> int:
+    """Where line n (0-based) ends, before its line break."""
+    return at[n] + len(lines[n].rstrip(b"\r\n"))
+
+
+def _link_span(lines: list[bytes], at: list[int], where: tuple[int, int]) -> tuple[int, int, int]:
+    """An annotation at 1-based lines where: (the start with the line break and one blank line before it, the start of its own
+    line, its end). Leaving out the first to the last takes the annotation out and touches nothing else."""
+    first, last = where[0] - 1, where[1] - 1
+    before = first - 2 if first >= 2 and not lines[first - 1].strip() else first - 1
+    return _content_end(lines, at, before), at[first], _content_end(lines, at, last)
+
+
+def _link_change(lines: list[bytes], at: list[int], edit: Edit, link: Link, fallback: bytes) -> tuple[int, int, bytes]:
+    """(from, to, the new bytes) for the one annotation. A new one goes after a blank line at the end of the measure, where
+    Desktop puts its own."""
+    declaration = lines[edit.line - 1]
+    end, indent = _ending(declaration) or fallback, _indent(declaration) + b"\t"
+    own = b"" if link.value is None else indent + f"annotation {LINK_ANNOTATION} = {link.value}".encode("utf-8")
+    lead = end + end
+    if link.raw is not None:
+        raw_lead, raw_own = link.raw
+        if raw_own.startswith(indent) and set(re.findall(rb"\r\n|\r|\n", raw_lead + raw_own)) == {end}:
+            lead, own = raw_lead, raw_own
+    if edit.link_lines is None:
+        where = _content_end(lines, at, edit.end_line - 1)
+        return where, where, lead + own if own else b""
+    start, line, stop = _link_span(lines, at, edit.link_lines)
+    return (line, stop, own) if own else (start, stop, b"")
+
+
+def _replaced(data: bytes, changes: list[tuple[int, int, bytes]]) -> bytes:
+    for start, stop, new in sorted(changes, key=lambda c: -c[0]):         # from the bottom, so positions stay true
+        data = data[:start] + new + data[stop:]
+    return data
 
 
 def _edited(data: bytes, edits: list[tuple[Edit, Block]]) -> bytes:
     mark, lines = _split(data)
+    at = _offsets(lines)
     fallback = next((_ending(x) for x in lines if _ending(x)), b"\n")
-    for edit, block in sorted(edits, key=lambda e: -e[0].line):           # from the bottom, so line numbers stay true
+    changes = []
+    for edit, block in edits:
         declaration = edit.line - 1
-        start = edit.old_lines[0] - 1 if edit.old_lines else declaration
-        lines[start:declaration] = _lines_for(block, lines[declaration], fallback)
-    return mark + b"".join(lines)
+        if not edit.keep:
+            start = edit.old_lines[0] - 1 if edit.old_lines else declaration
+            new = _lines_for(block, lines[declaration], fallback, lines[start:declaration])
+            changes.append((at[start], at[declaration], b"".join(new)))
+        if block.link is not None:
+            changes.append(_link_change(lines, at, edit, block.link, fallback))
+    return mark + _replaced(b"".join(lines), changes)
 
 
-def _without(data: bytes, blocks: list[tuple[int, int] | None]) -> bytes | None:
-    """The file with some /// blocks left out. None when one of them isn't only /// lines."""
+def _without(data: bytes, blocks: list[tuple[int, int] | None], links: list[tuple[int, int] | None] = ()) -> bytes | None:
+    """The file with some /// blocks and link annotations left out. None when one of them holds anything else."""
     mark, lines = _split(data)
-    gone = {n for b in blocks if b for n in range(b[0] - 1, b[1])}
-    if not all(lines[n].lstrip(b"\t").startswith(b"///") for n in gone):
-        return None
-    return mark + b"".join(x for n, x in enumerate(lines) if n not in gone)
+    at, cuts = _offsets(lines), []
+    for block in filter(None, blocks):
+        if not all(x.lstrip(b"\t").startswith(b"///") for x in lines[block[0] - 1:block[1]]):
+            return None
+        cuts.append((at[block[0] - 1], at[block[1]], b""))
+    for where in filter(None, links):
+        if where[0] != where[1] or not lines[where[0] - 1].lstrip(b"\t").startswith(f"annotation {LINK_ANNOTATION} ".encode()):
+            return None
+        start, _, stop = _link_span(lines, at, where)
+        cuts.append((start, stop, b""))
+    return mark + _replaced(b"".join(lines), cuts)
+
+
+def link_lines(node: tmdl.Node) -> tuple[int, int] | None:
+    """Where a measure's one link annotation is. The reader refuses two."""
+    found = [a for a in node.child("annotation") if a.name == LINK_ANNOTATION]
+    return (found[0].line, found[0].end_line) if found else None
+
+
+def whole_text(item: Any) -> str | None:
+    """A description as the file holds it, metric ending included."""
+    return item.full_description if isinstance(item, Measure) else item.description
 
 
 def described(data: bytes, rel: str, model_key: str) -> dict[str, list[tmdl.Node]]:
@@ -233,16 +358,43 @@ def described(data: bytes, rel: str, model_key: str) -> dict[str, list[tmdl.Node
 
 
 def _apart_from_texts(model: Model, changed: set[str]) -> dict:
-    """Everything the reader knows about a model, without where things sit and without the changed descriptions."""
+    """Everything the reader knows about a model, without where things sit, the changed descriptions and the links."""
     def item(x: Any) -> dict:
         kept = {f.name: getattr(x, f.name) for f in dataclasses.fields(x)
                 if f.name not in ("place", "fingerprint", "columns", "measures")}
-        if x.key in changed:
-            kept.pop("description")
+        if x.key in changed:                     # each of these is compared on its own
+            for name in ("description", "full_description", "ending", "metric_link"):
+                kept.pop(name, None)
         return kept
 
     whole = {f.name: getattr(model, f.name) for f in dataclasses.fields(model) if f.name not in ("tables", "content_fingerprint")}
     return {**whole, "items": [item(x) for _, x in model_items(model)]}
+
+
+def _edit_for(model: Model, item: Any, block: Block, nodes: dict[str, list[tmdl.Node]]) -> Edit:
+    split = model.ending_rule.split if isinstance(item, Measure) else (lambda text: (text, None))
+    old = whole_text(item)
+    new = old if block.keep else block.text or None
+    (old_body, old_ending), (new_body, new_ending) = split(old), split(new)
+    place, link = item.place, {}
+    if block.link is not None:
+        where = link_lines(nodes[item.key][0])
+        link = {"links": True, "old_link": _value(item.metric_link) if where else None, "new_link": block.link.value, "link_lines": where}
+    return Edit(item.key, place.line, place.description_lines, old, new, block.keep, place.end_line, old_body, new_body, old_ending,
+                new_ending, **link)
+
+
+def _value(link: dict | None) -> str | None:
+    """A link as the annotation's one line of JSON."""
+    if link is None:
+        return None
+    if link["classification"] == metric_link.SUPPORTING:
+        return _json({"v": 1, "classification": metric_link.SUPPORTING, "signed": link["signed"]})
+    return _json({"v": 1, **{k: link[k] for k in ("catalog", "metric", "id", "signed")}})
+
+
+def _json(value: dict) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
 def new_files(model: Model, patterns: Any, max_bytes: int, max_depth: int, texts: dict[str, Block]) -> list[FileChange]:
@@ -251,12 +403,15 @@ def new_files(model: Model, patterns: Any, max_bytes: int, max_depth: int, texts
     wanted: dict[str, list[tuple[Edit, Block]]] = {}
     for _, item in model_items(model):
         if item.key in texts:
-            edit = Edit(item.key, item.place.line, item.place.description_lines, item.description, texts[item.key].text)
-            wanted.setdefault(item.place.file, []).append((edit, texts[item.key]))
+            wanted.setdefault(item.place.file, []).append((item, texts[item.key]))
     changes = []
-    for rel, edits in wanted.items():
-        edits.sort(key=lambda e: e[0].line)                                  # shown from the top of the file down
+    for rel, items in wanted.items():
+        items.sort(key=lambda i: i[0].place.line)                            # shown from the top of the file down
         before = read_model_bytes(model.folder, _only_tmdl(rel), max_bytes)
+        try:
+            edits = [(_edit_for(model, item, block, described(before, rel, model.key)), block) for item, block in items]
+        except (tmdl.TmdlError, UnicodeDecodeError, KeyError):
+            raise WritebackError(f"{rel} changed while it was read, so nothing was written: run this again") from None
         changes.append(FileChange(rel, before, _edited(before, edits), [e for e, _ in edits]))
 
     def failed(rel: str, why: str) -> WritebackError:
@@ -268,20 +423,27 @@ def new_files(model: Model, patterns: Any, max_bytes: int, max_depth: int, texts
                                  "written")
         try:
             now = described(c.after, c.file, model.key)
-            old = _without(c.before, [e.old_lines for e in c.edits])
-            new = _without(c.after, [now[e.key][0].description_lines for e in c.edits])
+            old = _without(c.before, [e.old_lines for e in c.edits if not e.keep], [e.link_lines for e in c.edits if e.links])
+            new = _without(c.after, [now[e.key][0].description_lines for e in c.edits if not e.keep],
+                           [link_lines(now[e.key][0]) for e in c.edits if e.links])
         except (tmdl.TmdlError, UnicodeDecodeError, KeyError, IndexError):
             raise failed(c.file, "it doesn't read back") from None
         if old is None or old != new:
             raise failed(c.file, "another line changed")
     again = read_model(model.configured, model.folder, max_bytes, patterns, max_depth,
-                       {c.file: c.after.decode("utf-8-sig") for c in changes})
-    held = {item.key: item.description for _, item in model_items(again)}
+                       {c.file: c.after.decode("utf-8-sig") for c in changes}, model.ending_rule)
+    was, held = ({item.key: item for _, item in model_items(m)} for m in (model, again))
     for c in changes:
-        if any((held.get(e.key) or None) != (e.new_text or None) for e in c.edits):
-            raise failed(c.file, "a description doesn't read back as it should")
+        for e in c.edits:
+            item = held.get(e.key)
+            if item is None or (whole_text(item) or None) != (e.new_text or None):
+                raise failed(c.file, "a description doesn't read back as it should")
+            if isinstance(item, Measure):
+                link = was[e.key].metric_link if not e.links else parse_link(e.new_link)[0] if e.new_link else None
+                if (item.description, item.ending, item.metric_link) != (e.new_body, e.new_ending, link) or (e.links and item.link_problem):
+                    raise failed(c.file, "a metric ending or link doesn't read back as it should")
     if _apart_from_texts(model, set(texts)) != _apart_from_texts(again, set(texts)):
-        raise WritebackError("the model would read differently in more than the descriptions, so nothing was written")
+        raise WritebackError("the model would read differently in more than the descriptions and links, so nothing was written")
     return changes
 
 
@@ -385,7 +547,7 @@ def _make_files(plan: Plan, run: Any, texts: dict[str, Block]) -> None:
 def _last_written(entries: list[dict], key: str, text_sha: str) -> str | None:
     """The date this very text was last written to the item, from the write log."""
     dates = [e["at"][:10] for e in entries if e["event"] == WRITTEN
-             for i in e.get("items", []) if i.get("item") == key and i.get("after") == text_sha]
+             for i in e.get("items", []) if i.get("item") == key and i.get("after") == text_sha != i.get("before")]
     return dates[-1] if dates else None
 
 
@@ -415,6 +577,102 @@ def _why_not(run: Any, target: Any, s: pbi_items.PbiStatus, version: int) -> tup
     return None
 
 
+@dataclass
+class _Wanted:
+    """What a measure's link asks for. A tuple holds the new value; None in it means "take it out"."""
+    ending: tuple[str | None] | None = None      # None: leave the ending as it is
+    link: tuple[str | None] | None = None        # None: leave the annotation as it is
+    signed: Signed | None = None
+    left: list[tuple[str, str]] = field(default_factory=list)
+    included: bool = False                       # --include is what lets it be changed
+
+
+def _measure_link(project: Project, run: Any, target: Any, catalog: pbi_links.Catalog, blocked: str | None,
+                  links: list[pbi_links.LinkStatus], body: pbi_items.PbiStatus, body_ready: bool, include: bool) -> _Wanted:
+    """What to do with a measure's ending and annotation. blocked: why nothing may be written from the catalog. body_ready: the
+    signed description is in the model, or goes in with this write."""
+    want, measure = _Wanted(), target.item
+    link = pbi_links.link_of(links, run, target.key, measure)
+    if link is None and not measure.ending:
+        return want
+    if link is not None and link.status == pbi_links.NOT_CHECKED and (link.measure is None or measure.link_problem or (
+            link.entry is not None and link.definition is None) or not link.item):
+        want.left.append(("link_not_checked", f"its metric link is not checked, so link and ending are left alone: {link.reason}"))
+        return want
+    before = pbi_links.signed_before(project, link.item) if link is not None and link.item else set()
+    held, ours = measure.metric_link, False
+    if held is not None:
+        ours = pbi_links.fingerprint_of(held, link.item) in before
+    signed = link.definition if link is not None else None
+
+    def take_out(what: str, code: str, was_ours: bool) -> None:
+        if was_ours or include:
+            setattr(want, what, (None,))
+            want.included |= not was_ours
+        else:
+            named = {"link": "metric link", "ending": "metric ending"}[what]
+            want.left.append((code, f"its {named} in the model isn't from a signed link: sign the link, or take the {named} out "
+                                    "with --include"))
+
+    # An ending under a measure that has, or had, a signed metric is the one Countersign writes. Any other is a person's.
+    linked_before = any(e is not None and e.get("metric") for e in _definitions(project, before))
+    if signed is None:                           # nobody signed it, or the signature was revoked
+        if held is not None:
+            take_out("link", "link_unsigned", ours)
+        if measure.ending:
+            take_out("ending", "ending_unsigned", linked_before)
+        return want
+    if body.status in (pbi_items.CHANGED_IN_MODEL, pbi_items.NOT_CHECKED):
+        return want                              # the description's own line says why nothing changes here
+    want.signed = Signed(link.entry["fingerprint"], link.entry["signer"])
+    supporting = signed["classification"] == metric_link.SUPPORTING
+    ending = None
+    if not supporting:
+        if blocked:
+            want.left.append(("link_not_checked", f"its metric link and ending are left alone: {blocked}"))
+            return want
+        ending, why = pbi_links.expected_ending(catalog, signed, run.context.model.ending_rule)
+        if catalog.key != signed["catalog"] or signed["metric"] not in catalog.metrics:
+            want.left.append(("link_not_checked", f"its metric link and ending are left alone: {why}"))
+            return want
+    if held is not None and not ours and not metric_link.same_target(held, signed):
+        if not include:
+            want.left.append(("link_changed", "the metric link in the model isn't the signed one. Never overwritten: sign the new "
+                                              "one, or put the signed one back with --include"))
+            return want
+        want.included = True
+    value = pbi_links.annotation_for(signed, link.entry, catalog)
+    if held != parse_link(_json(value))[0]:
+        want.link = (_json(value),)
+    if supporting:
+        if measure.ending:
+            take_out("ending", "ending_unsigned", linked_before)
+    elif ending is None or run.context.patterns.found_in(ending):
+        want.left.append(("link_not_checked", f"its metric ending is left alone: {why or 'a person is inside it'}"))
+    elif not body_ready:
+        want.left.append(("ending_waits", "its metric ending waits until the model holds a signed description"))
+    elif metric_ending.one_line(measure.ending or "") != ending:
+        want.ending = (ending,)
+    return want
+
+
+def _definitions(project: Project, fingerprints: set[str]) -> list[dict | None]:
+    found = []
+    for fp in fingerprints:
+        try:
+            found.append(snapshots.read_snapshot(project, fp))
+        except snapshots.SnapshotError:
+            found.append(None)
+    return found
+
+
+def _held_body(measure: Measure, signed_text: str | None) -> str | None:
+    """The body to keep above a new ending: as the file has it, unless Desktop joined the ending onto its last line."""
+    if measure.ending and not (measure.full_description or "").endswith("\n" + measure.ending) and signed_text:
+        return signed_text
+    return measure.description
+
+
 def plan_write(project: Project, model: str, filters: Filters | None = None, include: tuple[str, ...] = (), *,
                identity: Identity | None = None, desktop: Callable[[], str] | None = None) -> Plan:
     """What would be written into one model. Writes nothing. identity and desktop: tests only."""
@@ -440,11 +698,14 @@ def plan_write(project: Project, model: str, filters: Filters | None = None, inc
         return plan
 
     version = rubric_version(load_rubric(project))
+    catalog = pbi_links.load_catalog(project)
+    blocked, links = pbi_links.cannot_write_from(project, catalog), pbi_links.statuses(project, models, catalog)
     mine = {k: t for k, (r, t) in models.items.items() if r is run}
     unknown = [i for i in (*filters.items, *include) if i not in mine]
     if unknown:
         raise WritebackError(f"{run.key} has no item {', '.join(unknown)}")
     texts: dict[str, Block] = {}
+    changed_by_include: set[str] = set()
     for key, s in pbi_items.statuses(project, models).items():
         target = mine.get(key)
         if target is None:                       # signed once, and not in the model any more
@@ -456,26 +717,44 @@ def plan_write(project: Project, model: str, filters: Filters | None = None, inc
         if pbi_items.person_inside(run.context, target):
             plan.left_out.append(LeftOut(HIDDEN_ITEM, "person", "a person is inside its name or text"))
             continue
-        if s.status == ledger.SIGNED:
-            plan.already += 1
-            continue
-        why = _why_not(run, target, s, version)
-        if why is not None:
-            plan.left_out.append(LeftOut(key, *why))
-            continue
-        text = s.definition["description"]
-        date = _last_written(log, key, pbi_items.text_sha(text))
-        if date and key not in include:
-            plan.left_out.append(LeftOut(key, "taken_out", f"written on {date} and taken out since: add it back with --include"))
+        in_model, why, put_back = s.status == ledger.SIGNED, None, False
+        if not in_model:
+            why = _why_not(run, target, s, version)
+            if why is None:
+                date = _last_written(log, key, pbi_items.text_sha(s.definition["description"]))
+                put_back = bool(date) and key in include         # --include is then used up on the description
+                if date and not put_back:
+                    why = "taken_out", f"written on {date} and taken out since: add it back with --include"
+            if why is not None:
+                plan.left_out.append(LeftOut(key, *why))
+        want = _Wanted()
+        if isinstance(target.item, Measure):
+            want = _measure_link(project, run, target, catalog, blocked, links, s, in_model or why is None,
+                                 key in include and not put_back)
+            plan.left_out += [LeftOut(key, *left) for left in want.left]
+        new_body = not in_model and why is None
+        if not new_body and want.ending is None and want.link is None:
+            plan.already += in_model
             continue
         if filters.limit is not None and len(texts) >= filters.limit:
             plan.over_limit += 1
             continue
-        texts[key] = Block(text)
-        plan.signed[key] = Signed(s.entry["fingerprint"], s.entry["signer"])
+        link = Link(*want.link) if want.link is not None else None
+        if new_body or want.ending is not None:
+            ending = want.ending[0] if want.ending is not None else getattr(target.item, "ending", None)
+            text = s.definition["description"] if s.definition else None
+            body = text if new_body else _held_body(target.item, text)
+            texts[key] = Block(metric_ending.add_to(body, ending), link=link)
+        else:
+            texts[key] = Block(whole_text(target.item), keep=True, link=link)
+        if new_body or in_model:
+            plan.signed[key] = Signed(s.entry["fingerprint"], s.entry["signer"])
+        if want.signed is not None:
+            plan.signed_links[key] = want.signed
+        changed_by_include |= {key} if want.included or put_back else set()
     refused = {o.item: o.text for o in plan.left_out}
     for key in include:
-        if key in refused:
+        if key in refused and key not in changed_by_include:
             raise WritebackError(f"{key} can't be added back: {refused[key]}")
     _make_files(plan, run, texts)
     return plan
@@ -526,6 +805,19 @@ def _read_backup(folder: Path) -> tuple[dict, dict[str, bytes]]:
         raise damaged from None
 
 
+def _has_link(item: dict) -> bool:
+    return any(k.startswith(("link_", "ending_")) for k in item)
+
+
+def _annotation(node: tmdl.Node) -> str | None:
+    return next((a.value for a in node.child("annotation") if a.name == LINK_ANNOTATION), None)
+
+
+def link_sha(link: dict | None) -> str | None:
+    """The hash of what an annotation says, however its JSON is spaced."""
+    return _sha(json.dumps(link, sort_keys=True, ensure_ascii=False).encode("utf-8")) if link else None
+
+
 @dataclass(frozen=True)
 class BackupInfo:
     backup_id: str
@@ -543,7 +835,8 @@ def backups(project: Project, model: str | None = None) -> list[BackupInfo]:
             manifest, files = _read_backup(folder)
             count = sum(len(f["items"]) for f in manifest["files"])
             what = "a write" if manifest["made_for"] == WRITTEN else f"the undo of {manifest.get('undoes')}"
-            line = f"before {what} by {manifest.get('run_by')}: {count} description(s) in {len(files)} file(s)"
+            word = "item" if any(_has_link(i) for f in manifest["files"] for i in f["items"]) else "description"
+            line = f"before {what} by {manifest.get('run_by')}: {count} {word}(s) in {len(files)} file(s)"
         except WritebackError as e:
             line = str(e)
         found.append(BackupInfo(folder.name, folder.parent.name, line))
@@ -552,7 +845,8 @@ def backups(project: Project, model: str | None = None) -> list[BackupInfo]:
 
 def plan_undo(project: Project, backup_id: str, *, identity: Identity | None = None,
               desktop: Callable[[], str] | None = None) -> Plan:
-    """Put back, item by item, the descriptions one write or undo replaced. Anything saved since then stays. Writes nothing."""
+    """Put back, item by item, the descriptions, endings and links one write or undo replaced. Anything saved since then stays.
+    Writes nothing."""
     folder = next((b for b in _backup_folders(project) if b.name == backup_id), None)
     if folder is None:
         raise WritebackError(f"there is no backup {backup_id}: apply_model.py --backups lists them")
@@ -568,6 +862,7 @@ def plan_undo(project: Project, backup_id: str, *, identity: Identity | None = N
     for entry in manifest["files"]:
         data = old_files[entry["file"]]
         _, lines = _split(data)
+        at, whole = _offsets(lines), b"".join(lines)
         try:
             nodes = described(data, entry["file"], run.key)
         except (tmdl.TmdlError, UnicodeDecodeError):
@@ -579,13 +874,27 @@ def plan_undo(project: Project, backup_id: str, *, identity: Identity | None = N
             if target is None or len(nodes.get(key, ())) != 1:
                 plan.left_out.append(LeftOut(shown, "gone", "it isn't in the model any more"))
                 continue
-            if pbi_items.text_sha(target.item.description) != saved["after"]:
+            item, node = target.item, nodes[key][0]
+            touched_link = "link_after" in saved
+            touched_text = not touched_link or any(saved.get(f"{x}before") != saved.get(f"{x}after") for x in ("", "ending_"))
+            text_now = pbi_items.text_sha(item.description), pbi_items.text_sha(getattr(item, "ending", None))
+            if touched_text and text_now != (saved["after"], saved.get("ending_after")):
                 plan.left_out.append(LeftOut(shown, "not_ours", "its description isn't what that write put there, so it is left "
                                                                 "as it is"))
                 continue
-            node = nodes[key][0]
-            block = node.description_lines
-            texts[key] = Block(node.description or None, b"".join(lines[block[0] - 1:block[1]]) if block else b"")
+            if touched_link and (item.link_problem or link_sha(item.metric_link) != saved["link_after"]):
+                plan.left_out.append(LeftOut(shown, "not_ours", "its metric link isn't what that write put there, so it is left "
+                                                                "as it is"))
+                continue
+            block, link = node.description_lines, None
+            if touched_link:
+                where = link_lines(node)
+                link = Link(None)
+                if where:
+                    start, own, stop = _link_span(lines, at, where)
+                    link = Link(_value(parse_link(_annotation(node))[0]), (whole[start:own], whole[own:stop]))
+            raw = b"".join(lines[block[0] - 1:block[1]]) if block else b""
+            texts[key] = Block(node.description or None, raw, link=link) if touched_text else Block(whole_text(item), keep=True, link=link)
     _make_files(plan, run, texts)
     return plan
 
@@ -617,9 +926,14 @@ def log_refusal(plan: Plan) -> None:
 def _hashes(plan: Plan, edits: list[Edit]) -> list[dict]:
     found = []
     for e in edits:
-        signed = plan.signed.get(e.key)
-        found.append({"item": e.key, "before": pbi_items.text_sha(e.old_text), "after": pbi_items.text_sha(e.new_text),
-                      **({"signed": signed.fingerprint} if signed else {})})
+        signed, link = plan.signed.get(e.key), plan.signed_links.get(e.key)
+        line = {"item": e.key, "before": pbi_items.text_sha(e.old_body), "after": pbi_items.text_sha(e.new_body)}
+        if e.old_ending or e.new_ending:
+            line |= {"ending_before": pbi_items.text_sha(e.old_ending), "ending_after": pbi_items.text_sha(e.new_ending)}
+        if e.links:
+            line |= {"link_before": link_sha(parse_link(e.old_link)[0]) if e.old_link else None,
+                     "link_after": link_sha(parse_link(e.new_link)[0]) if e.new_link else None}
+        found.append(line | ({"signed": signed.fingerprint} if signed else {}) | ({"link_signed": link.fingerprint} if link else {}))
     return found
 
 
@@ -637,7 +951,7 @@ def _save_backup(plan: Plan, files: list[FileChange]) -> Path:
         path.write_bytes(f.before)
         items = _hashes(plan, f.edits)
         for i in items:
-            signed = plan.signed.get(i["item"])
+            signed = plan.signed.get(i["item"]) or plan.signed_links.get(i["item"])
             i |= {"signer": signed.signer} if signed else {}
         manifest["files"].append({"file": f.file, "sha256_before": _sha(f.before), "sha256_after": _sha(f.after), "items": items})
     (folder / MANIFEST).write_bytes(json.dumps(manifest, indent=1, ensure_ascii=False).encode("utf-8"))
@@ -696,13 +1010,13 @@ def _replace_model_file(folder: Path, change: FileChange, max_bytes: int) -> Rea
 
 
 def write_plan(plan: Plan, count: int) -> Outcome:
-    """Write a plan a person has read. count: the number of descriptions they typed. Everything is read again first; a file
+    """Write a plan a person has read. count: the number they typed. Everything is read again first; a file
     where anything differs from the plan is refused as a whole, and the others go on."""
     if plan.stops:
         log_refusal(plan)
         raise WritebackError("; ".join(r.text for r in plan.stops))
     if not plan.files or count != plan.count:
-        raise WritebackError("that isn't the number of descriptions")
+        raise WritebackError(f"that isn't the number of {plan.noun}s")
     now = plan.again()
     if plan.event == WRITTEN and now.ledger_head != plan.ledger_head:
         now.write_problems.append(Reason("ledger_changed", "the ledger changed since the diff was shown: run this again"))
@@ -714,7 +1028,8 @@ def write_plan(plan: Plan, count: int) -> Outcome:
     fresh = {f.file: f for f in now.files}
     ready = []
     for f in plan.files:
-        if fresh.get(f.file) == f and all(now.signed.get(e.key) == plan.signed.get(e.key) for e in f.edits):
+        if fresh.get(f.file) == f and all((now.signed.get(e.key), now.signed_links.get(e.key))
+                                              == (plan.signed.get(e.key), plan.signed_links.get(e.key)) for e in f.edits):
             ready.append(f)
         else:
             result.refused_files.append((f.file, Reason("file_changed", f"{f.file} changed since the diff was shown")))

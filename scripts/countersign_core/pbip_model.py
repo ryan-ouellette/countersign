@@ -29,7 +29,9 @@ from typing import Any
 
 from . import m_source, metric_link
 from .fingerprint import fingerprint, sha256_text
+from .metric_ending import EndingRule, rule_from
 from .model_files import MODEL_BIM, PBIM, PLATFORM, ModelFileRefused, read_model_file, walk
+from .model_write_log import endings_written
 from .project import Project
 from .tmdl import Node, TmdlError, parse, parse_name, unquote
 
@@ -100,7 +102,7 @@ class Measure:
     name: str
     key: str
     expression: str | None                      # DAX: confidential, never printed
-    description: str | None
+    description: str | None                     # without its metric ending (C8c): what a person signs
     display_folder: str | None
     format_string: str | None
     hidden: bool
@@ -110,6 +112,8 @@ class Measure:
     synonyms: tuple[str, ...] = ()
     metric_link: dict | None = None             # its Countersign_MetricLink annotation (C8a): in no fingerprint
     link_problem: str | None = None             # why that annotation can't be read (the link is then not checked)
+    ending: str | None = None                   # the metric ending under its description (C8c): never signed, never sent to AI
+    full_description: str | None = None         # the description and the ending, as the file holds them: only for the writer
 
 
 @dataclass
@@ -171,6 +175,7 @@ class Model:
     restricted: list[Restricted] = field(default_factory=list)
     restricted_names: set[str] = field(default_factory=set)            # names with a person inside: never shown
     content_fingerprint: str = ""
+    ending_rule: EndingRule = EndingRule()                             # what a metric ending looks like (catalog.ending)
 
     @property
     def columns(self) -> list[Column]:
@@ -195,6 +200,7 @@ class ReadPlan:
     problem: str | None = None                  # why no model is read at all (not checked)
     entries: dict[str, dict] = field(default_factory=dict)   # folder as configured -> its entry (settings.model_entry):
                                                 # sensitivity, lowered_because, owner (C6)
+    ending_rule: EndingRule = EndingRule()      # what a metric ending looks like (catalog.ending, C8c)
 
 
 def resolve_folder(project: Project, configured: str) -> Path:
@@ -215,7 +221,8 @@ def models_from_settings(project: Project) -> ReadPlan:
     folders = [(e["folder"], resolve_folder(project, e["folder"])) for e in entries]
     if not folders:
         return ReadPlan(adapter, [], max_bytes, "model_source.folders is empty: add a *.SemanticModel folder")
-    return ReadPlan(adapter, folders, max_bytes, entries={e["folder"]: e for e in entries})
+    return ReadPlan(adapter, folders, max_bytes, entries={e["folder"]: e for e in entries},
+                    ending_rule=rule_from(load_setting(project, "catalog"), endings_written(project)))
 
 
 # ---------------------------------------------------------------- reading one model
@@ -259,10 +266,11 @@ def _column_ref(value: str, file: str, line: int) -> tuple[str, str] | None:
 
 
 def read_model(configured: str, folder: Path, max_bytes: int, patterns, max_depth: int = 5,
-               instead: dict[str, str] | None = None) -> Model:
+               instead: dict[str, str] | None = None, ending_rule: EndingRule = EndingRule()) -> Model:
     """One PBIP semantic model folder. Problems are recorded on the Model (not checked), never raised. instead: the text to
-    read in place of some files (C7 checks what it is about to write this way, before anything is written)."""
-    model = Model(configured, folder, model_key(folder.name), folder.name)
+    read in place of some files (C7 checks what it is about to write this way, before anything is written). ending_rule: what
+    to split off a measure's description as its metric ending (the plan's, from catalog.ending)."""
+    model = Model(configured, folder, model_key(folder.name), folder.name, ending_rule=ending_rule)
     from .model_files import is_link
     if is_link(folder):
         model.problem = f"the folder is a link, which isn't followed: {configured}"
@@ -463,9 +471,10 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
         if not m.name:
             continue
         _name(model, "measure", m.name, patterns)
-        measure = Measure(name, m.name, f"pbi:{model.key}:measure:{name}:{m.name}", m.value, m.description,
+        body, ending = model.ending_rule.split(m.description)
+        measure = Measure(name, m.name, f"pbi:{model.key}:measure:{name}:{m.name}", m.value, body,
                           _text(m, "displayFolder"), _text(m, "formatString"), _flag(m, "isHidden"),
-                          _text(m, "lineageTag"), _place(m))
+                          _text(m, "lineageTag"), _place(m), ending=ending, full_description=m.description)
         where = f"measure {shown}[{model.shown(m.name)}]"
         _check(model, f"{where} description", m.description, patterns)
         _check(model, f"{where} expression", m.value, patterns)
@@ -497,8 +506,13 @@ def metric_link_of(node: Node) -> tuple[dict | None, str | None]:
         return None, None
     if len(found) > 1:
         return None, f"the measure has {len(found)} {LINK_ANNOTATION} annotations"
+    return parse_link(found[0].value)
+
+
+def parse_link(text: str | None) -> tuple[dict | None, str | None]:
+    """The annotation's value: (link, None) or (None, why it can't be read)."""
     try:
-        value = json.loads((found[0].value or "").strip())
+        value = json.loads((text or "").strip())
     except json.JSONDecodeError:
         return None, "its value isn't JSON"
     if not isinstance(value, dict):
@@ -621,10 +635,11 @@ def _table_fingerprint(t: Table) -> str:
 def _content_fingerprint(model: Model) -> str:
     """One fingerprint of everything the reader kept: items, relationships, queries, roles and AI parts (not where
     the files sit on disk)."""
+    endings = sorted((m.key, m.ending) for m in model.measures if m.ending)      # C8c: in no item's own fingerprint
     items = sorted([(t.key, t.fingerprint) for t in model.tables]
                    + [(c.key, c.fingerprint) for c in model.columns]
                    + [(m.key, m.fingerprint) for m in model.measures])
-    return fingerprint({"items": items, "relationships": sorted(model.relationships),
+    return fingerprint({**({"endings": endings} if endings else {}), "items": items, "relationships": sorted(model.relationships),
                         "expressions": sorted(model.expressions.items()), "roles": sorted(model.roles),
                         "cultures": sorted(model.cultures),
                         "copilot": [model.copilot.instructions_chars, model.copilot.schema,

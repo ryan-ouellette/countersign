@@ -15,10 +15,13 @@ metric", or "this is a supporting measure". What a signature covers is in metric
     to_sign(...)                   one link as it would be signed, every refusal and warning worked out
     propose(...)                   what a batch offers for a measure: the metric with the same words as its name, among those the
                                    catalog lists for the model, or "supporting" by the convention. No AI, and nothing else guessed
+    endings(...)                   the metric ending of every linked measure: in the model, missing, out of date, without a
+                                   signed link, waiting for a signed description, or not checked. It is built from the signed
+                                   link and the newest read (expected_ending); nobody signs it, and it never voids a signature
     facts(project)                 the same statuses as plain data, for catalog_rules.py, which may not read the ledger
 
 A link never waits for, or changes, the metric's status in the catalog. A made-up catalog (stand_in) can be read and checked, but
-nothing can be signed against it outside a test run in a temporary project.
+nothing can be signed against it, or written from it, outside a test run in a temporary project.
 """
 
 from __future__ import annotations
@@ -28,11 +31,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from . import catalog_store, dbt_state, ledger, metric_link, model_drafting as md, pbi_items, rules, snapshots
+from . import catalog_store, dbt_state, ledger, metric_ending, metric_link, model_drafting as md, pbi_items, rules, snapshots
 from .catalog import catalog_key_for
 from .fingerprint import fingerprint
 from .items import Item
 from .ledger_store import ledger_store
+from .metric_ending import EndingRule
 from .metric_link import Fact, Facts
 from .model_rules import supporting_by_convention
 from .pbip_model import Measure
@@ -48,6 +52,12 @@ STANDING = (ledger.SIGNED, NOT_IN_MODEL)
 NO_ID = "no ID yet"
 STAND_IN = ("the newest catalog read is the made-up catalog, so nothing can be signed against it: read the real one first "
             "(python scripts/scan_catalog.py --read --live)")
+STAND_IN_WRITE = STAND_IN.replace("signed against", "written from")
+ENDING_RIGHT, ENDING_MISSING, ENDING_OLD = "metric ending in model", "metric ending missing", "metric ending out of date"
+ENDING_UNSIGNED, ENDING_WAITS = "metric ending without a signed link", "metric ending waits for the signed description"
+ENDING_NOT_CHECKED = "metric ending not checked"
+ENDING_RESULT = {ENDING_RIGHT: rules.PASSED, ENDING_MISSING: rules.FAILED, ENDING_OLD: rules.FAILED,
+                 ENDING_UNSIGNED: rules.FAILED, ENDING_WAITS: rules.NOT_CHECKED, ENDING_NOT_CHECKED: rules.NOT_CHECKED}
 
 
 # ---------------------------------------------------------------- the catalog, as links need it
@@ -63,6 +73,7 @@ class Catalog:
     complete: bool = False
     named: bool = False                               # catalog.id is set, so a link can hold the catalog's key
     statuses: Mapping[str, str] = field(default_factory=dict)
+    level: str = "restricted"                         # catalog.sensitivity
 
     def label(self, uid: str | None) -> str:
         metric = self.metrics.get(uid) if uid else None
@@ -80,7 +91,7 @@ def load_catalog(project: Project, now: dt.datetime | None = None) -> Catalog:
     """The newest saved read of the configured catalog. Raises SettingsError on a broken setting; calls no catalog."""
     adapter = load_setting(project, "adapters.governance_catalog")
     block = load_setting(project, "catalog")
-    found = Catalog(named=block["id"] is not None, statuses=block["statuses"])
+    found = Catalog(named=block["id"] is not None, statuses=block["statuses"], level=block["sensitivity"])
     if adapter == "none":
         found.problem = "no catalog is configured (adapters.governance_catalog is none)"
         return found
@@ -149,6 +160,19 @@ def _by_tag(models: pbi_items.Models) -> dict[tuple[str, str], list[str]]:
     return found
 
 
+def signed_before(project: Project, item: str) -> set[str]:
+    """The fingerprint of everything ever signed for one link: what the writer may have put in the model."""
+    return {e["fingerprint"] for e in ledger.entries(ledger_store(project)) if e["item"] == item and e.get("action") == "sign"}
+
+
+def fingerprint_of(annotation: Mapping[str, Any], item: str) -> str | None:
+    """The fingerprint a signature for exactly this annotation has; None when the annotation doesn't carry it."""
+    definition = metric_link.definition(metric_link.model_of(item) or "", item.split(":", 2)[-1],
+                                        catalog=annotation["catalog"], metric=annotation["metric"])
+    found = fingerprint(definition)
+    return found if annotation["signed"] == metric_link.short(found) else None
+
+
 def in_words(link: Mapping[str, Any], catalog: Catalog) -> str:
     return "supporting measure" if link["classification"] == metric_link.SUPPORTING else catalog.label(link["metric"])
 
@@ -209,6 +233,10 @@ def _status_of(project: Project, models: pbi_items.Models, catalog: Catalog, ite
         result.status = NOT_IN_MODEL
         return result
     if not metric_link.same_target(annotation, signed):
+        if fingerprint_of(annotation, item) in signed_before(project, item):
+            result.status = NOT_IN_MODEL
+            result.reason = f"the model still says {in_words(annotation, catalog)}, which was signed before"
+            return result
         result.status = CHANGED_IN_MODEL
         result.reason = f"the model says {in_words(annotation, catalog)}"
         return result
@@ -261,6 +289,7 @@ class ModelReport:
     key: str
     counts: dict[str, int]
     undecided: int = 0                                # visible business measures with no signed link and no signed choice
+    endings: dict[str, int] = field(default_factory=dict)      # metric endings by status
 
     def line(self) -> str:
         words = {ledger.SIGNED: "signed and in the model", ledger.UNSIGNED: "in the model but not signed",
@@ -269,6 +298,16 @@ class ModelReport:
         return (f"{self.name}: " + "; ".join(f"{self.counts.get(s, 0)} {words.get(s, s)}" for s in STATUSES
                                              if s in always or self.counts.get(s))
                 + f"; {self.undecided} business measure(s) with no signed link")
+
+    def ending_line(self) -> str | None:
+        """None when no measure has a metric ending or should have one."""
+        if not self.endings:
+            return None
+        words = {ENDING_RIGHT: "in the model", ENDING_MISSING: "missing", ENDING_OLD: "out of date",
+                 ENDING_UNSIGNED: "without a signed link", ENDING_WAITS: "waiting for the signed description",
+                 ENDING_NOT_CHECKED: "not checked"}
+        return f"{self.name}: metric endings: " + "; ".join(f"{self.endings.get(s, 0)} {w}" for s, w in words.items()
+                                                            if self.endings.get(s) or s in (ENDING_RIGHT, ENDING_MISSING))
 
 
 @dataclass
@@ -279,7 +318,8 @@ class Report:
 
     @property
     def lines(self) -> list[str]:
-        return [f"Not checked: {self.problem}"] if self.problem else [m.line() for m in self.models]
+        return [f"Not checked: {self.problem}"] if self.problem else [
+            line for m in self.models for line in (m.line(), m.ending_line()) if line]
 
     @property
     def changed(self) -> list[LinkStatus]:
@@ -296,7 +336,9 @@ def report(project: Project, models: pbi_items.Models | None = None, now: dt.dat
     models = models or pbi_items.load(project)
     if models.problem:
         return Report(models.problem, [], [])
-    found = statuses(project, models, load_catalog(project, now))
+    catalog = load_catalog(project, now)
+    found = statuses(project, models, catalog)
+    held = endings(project, models, catalog, found)
     decided = {s.measure for s in found if s.status in (*STANDING, CHANGED_IN_MODEL) or (s.status == NOT_CHECKED and s.entry)}
     reports = []
     for run in models.runs:
@@ -308,7 +350,11 @@ def report(project: Project, models: pbi_items.Models | None = None, now: dt.dat
                 counts[s.status] = counts.get(s.status, 0) + 1
         undecided = sum(1 for key, (item_run, target) in _measures(models).items()
                         if item_run is run and not target.supporting and key not in decided)
-        reports.append(ModelReport(run.name, run.key, counts, undecided))
+        per_ending: dict[str, int] = {}
+        for e in held:
+            if e.model == run.key:
+                per_ending[e.status] = per_ending.get(e.status, 0) + 1
+        reports.append(ModelReport(run.name, run.key, counts, undecided, per_ending))
     return Report(None, reports, found)
 
 
@@ -338,8 +384,119 @@ def facts(project: Project, now: dt.datetime | None = None, models: pbi_items.Mo
     models = models or pbi_items.load(project)
     if models.problem:
         return Facts(models.problem)
-    links = [s for s in statuses(project, models, load_catalog(project, now)) if not (s.status == ledger.REVOKED and not s.reason)]
-    return Facts(None, tuple(map(_fact, links)), pbi_items.signed_choices(project))
+    catalog = load_catalog(project, now)
+    links = statuses(project, models, catalog)
+    held = tuple(Fact(e.model, e.measure, "", None, ENDING_RESULT[e.status], "" if e.status == ENDING_RIGHT else e.words)
+                 for e in endings(project, models, catalog, links))
+    links = [s for s in links if not (s.status == ledger.REVOKED and not s.reason)]
+    return Facts(None, tuple(map(_fact, links)), held, pbi_items.signed_choices(project))
+
+
+# ---------------------------------------------------------------- the metric ending (section 7)
+
+@dataclass
+class EndingStatus:
+    model: str
+    measure: str                                      # its item key
+    shown: str                                        # the same, safe to print
+    status: str
+    reason: str = ""
+
+    @property
+    def words(self) -> str:
+        return self.status + (f": {self.reason}" if self.reason else "")
+
+
+def expected_ending(catalog: Catalog, signed: Mapping[str, Any], rule: EndingRule) -> tuple[str | None, str]:
+    """(the ending a signed link gives, why there can't be one)."""
+    if catalog.problem:
+        return None, catalog.problem
+    if catalog.key != signed["catalog"]:
+        return None, f"its link names another catalog ({signed['catalog']}), not the one read ({catalog.key})"
+    metric = catalog.metrics.get(signed["metric"])
+    if metric is None:
+        return None, f"metric {signed['metric']} is no longer in the catalog (read {catalog.run_id})"
+    if {"display_name", "metric_id", *(() if metric.get("display_name") else ("name",))} & set(metric.get("withheld") or {}):
+        return None, "the metric's name or ID is withheld: a person is inside it"
+    name = metric.get("display_name") or metric.get("name")
+    if not metric.get("display_id") or not name:
+        return None, f"the metric has {'no ID' if name else 'no name'} yet in the catalog"
+    ending, why = rule.build(name, metric["display_id"])
+    return ending, why or ""
+
+
+def link_of(links: list[LinkStatus], run: md.ModelRun, key: str, measure: Measure) -> LinkStatus | None:
+    """A measure's link among statuses()."""
+    item = metric_link.link_id(run.key, measure.lineage_tag) if measure.lineage_tag else None
+    return next((s for s in links if (s.item == item if item else s.measure == key)), None)
+
+
+def _ending_status(run: md.ModelRun, measure: Measure, catalog: Catalog, link: LinkStatus | None,
+                   body: pbi_items.PbiStatus) -> tuple[str, str] | None:
+    """(status, reason), or None when the measure has no ending and no signed metric. body: its description's status."""
+    signed = link.definition if link is not None else None
+    if link is not None and link.status == NOT_CHECKED and (signed is None or link.measure is None):
+        return (ENDING_NOT_CHECKED, link.reason) if measure.ending or link.entry is not None else None
+    uid = (signed or {}).get("metric")
+    if not measure.ending and not uid:
+        return None
+    if body.status in (pbi_items.CHANGED_IN_MODEL, pbi_items.NOT_CHECKED):
+        return ENDING_NOT_CHECKED, body.reason or "its description can't be checked"
+    if not uid:
+        return ENDING_UNSIGNED, f"the model says {_quoted(run, measure.ending)}"
+    wanted, why = expected_ending(catalog, signed, run.context.model.ending_rule)
+    if wanted is None:
+        return ENDING_NOT_CHECKED, why
+    if not body.counts_as_signed:
+        return ENDING_WAITS, f"the description is {body.status}"
+    if not measure.ending:
+        return ENDING_MISSING, ""
+    if metric_ending.one_line(measure.ending) == wanted:
+        return ENDING_RIGHT, ""
+    return ENDING_OLD, f"the model says {_quoted(run, measure.ending)}, the catalog says {_quoted(run, wanted)}"
+
+
+def _quoted(run: md.ModelRun, text: str) -> str:
+    return "(not shown: a person is inside it)" if run.context.patterns.found_in(text) else f'"{metric_ending.one_line(text)}"'
+
+
+def endings(project: Project, models: pbi_items.Models, catalog: Catalog, links: list[LinkStatus],
+            bodies: Mapping[str, pbi_items.PbiStatus] | None = None) -> list[EndingStatus]:
+    """The metric ending of every measure that has one or should. links: statuses(). bodies: pbi_items.statuses(), when the
+    caller already has them."""
+    found = []
+    for key, (run, target) in _measures(models).items():
+        link = link_of(links, run, key, target.item)
+        if link is None and not target.item.ending:
+            continue
+        bodies = pbi_items.statuses(project, models) if bodies is None else bodies
+        said = _ending_status(run, target.item, catalog, link, bodies[key])
+        if said is not None:
+            found.append(EndingStatus(run.key, key, shown_measure(models, key), *said))
+    return found
+
+
+def cannot_write_from(project: Project, catalog: Catalog) -> str | None:
+    """Why no metric's name or ID may be written into a model from this read. Only public models are written, and their files
+    are in git, so the catalog has to be public too."""
+    if catalog.problem:
+        return f"the catalog: {catalog.problem}"
+    if not catalog.complete:
+        return f"catalog read {catalog.run_id} is incomplete: read it again"
+    if catalog.stand_in and not stand_in_accepted(project):
+        return STAND_IN_WRITE
+    if catalog.level != pbi_items.SIGNABLE_LEVEL:
+        return f"the catalog's level is {catalog.level}: its metric names can't go into a public model, whose files are in git"
+    return None
+
+
+def annotation_for(signed: Mapping[str, Any], entry: Mapping[str, Any], catalog: Catalog) -> dict[str, Any]:
+    """The Countersign_MetricLink value that says what was signed."""
+    short = metric_link.short(entry["fingerprint"])
+    if signed["classification"] == metric_link.SUPPORTING:
+        return {"v": 1, "classification": metric_link.SUPPORTING, "signed": short}
+    return {"v": 1, "catalog": signed["catalog"], "metric": signed["metric"],
+            "id": catalog.metrics[signed["metric"]].get("display_id"), "signed": short}
 
 
 # ---------------------------------------------------------------- one link, ready to sign

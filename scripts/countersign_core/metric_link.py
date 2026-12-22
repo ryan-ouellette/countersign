@@ -76,6 +76,7 @@ class Fact:
 class Facts:
     problem: str | None = None                   # nothing can be said about any link: every line about one is not checked
     links: tuple[Fact, ...] = ()
+    endings: tuple[Fact, ...] = ()               # one per measure with a signed metric or a metric ending
     choices: dict[tuple[str, str], str] = field(default_factory=dict)    # (model key, lineageTag) -> the signed choice
 
 

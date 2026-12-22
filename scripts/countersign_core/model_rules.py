@@ -387,7 +387,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
     for configured, folder in plan.folders:
         if where and folder.name.lower().removesuffix(".semanticmodel") != where.lower().removesuffix(".semanticmodel"):
             continue
-        model = read_model(configured, folder, plan.max_bytes, patterns, max_depth=max_depth)
+        model = read_model(configured, folder, plan.max_bytes, patterns, max_depth=max_depth, ending_rule=plan.ending_rule)
         name = "(name not shown)" if patterns.found_in(folder.name) else folder.name
         problem = _safe(model.problem, patterns, "(reason not shown: a person is inside it)") if model.problem else None
         results.append(ModelResult(name, model.key, model.content_fingerprint, problem,

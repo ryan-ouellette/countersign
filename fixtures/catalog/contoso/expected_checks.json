@@ -48,6 +48,16 @@
       "notes": []
     },
     {
+      "rule": "catalog.link.ending",
+      "group": "model contoso-sales",
+      "subject": "contoso-sales",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "no metric signed for a measure, and no metric ending"
+      ]
+    },
+    {
       "rule": "catalog.coverage.unknown_to_catalog",
       "group": "model contoso-sales",
       "subject": "Sales[Net Revenue]",
@@ -135,6 +145,16 @@
       "reasons": [],
       "notes": [
         "no link signed or in the model"
+      ]
+    },
+    {
+      "rule": "catalog.link.ending",
+      "group": "model fec",
+      "subject": "fec",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "no metric signed for a measure, and no metric ending"
       ]
     },
     {

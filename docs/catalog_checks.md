@@ -65,6 +65,12 @@ that is signed or found in the model. It passes when it is signed and the model 
 note in the model, when the model names something else than what was signed, and when a signed link isn't in the model yet.
 A model with no link has nothing to check. This check has no switch.
 
+**The metric ending** (`catalog.link.ending`, R-056). One line for each measure that has a signed metric, or a metric ending under its
+description ("Metric: Net revenue (MET-0101)"). It passes when the ending is the one the signed link and the catalog give. It fails
+when the ending is missing, out of date, or there with no signed link. It is not checked when the description itself isn't signed, was
+changed in the model, or the catalog can't say what the ending should be. `apply_model.py` puts it right
+(`docs/metric_links.md`). This check has no switch.
+
 **A covered metric nothing links to** (`catalog.coverage.unlinked_metric`, R-060 check 1). The catalog says which
 metrics a model covers. Each one should have a signed link from a measure in that model; a link nobody signed doesn't count,
 and the finding says so. A retired metric has nothing to check.

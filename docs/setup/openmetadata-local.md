@@ -498,7 +498,7 @@ The checks on it:
 | Coverage | 5 metric-to-model pairs |
 | People | 1 person and 1 team, counted only |
 | Withheld | 0 values; 20 unknown fields left out (15 from commit 2 on, which knows one more field) |
-| Checks | **12 passed, 8 failed, 6 not checked, 2 nothing to check** |
+| Checks | **12 passed, 8 failed, 6 not checked, 2 nothing to check** (from C8c, more nothing to check: see below) |
 
 From commit 2 a line also counts the metrics' tags by where they come from (Classification or Glossary).
 
@@ -514,8 +514,8 @@ The eight failures are the deliberate ones, plus the links that come in C8c:
 MET-0005 is not checked, because "Rejected" isn't in the status map, and `contoso-sales` is not checked, because your
 catalog has no record for it.
 
-From C8c on, one more line per model (`catalog.link.signed`) says whether its links are signed: nothing to check until there
-is a link. The made-up catalog holds the same five FEC metrics, so if you change one here, tell Claude to change it there too.
+From C8c on, two more lines per model say whether its links are signed (`catalog.link.signed`) and whether the metric endings under
+its descriptions are right (`catalog.link.ending`): nothing to check until there is a link. The made-up catalog holds the same five FEC metrics, so if you change one here, tell Claude to change it there too.
 `scan_catalog.py --metrics` lists your metrics with their stable IDs.
 
 The read is saved in the git-ignored `scans/catalog/`. A second read also says what changed since the first.

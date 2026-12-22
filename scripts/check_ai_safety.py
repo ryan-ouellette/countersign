@@ -36,7 +36,8 @@ What is checked:
                    the drafter's logs and drafts carry the level and no planted person
     model signing  Power BI drafts (C6): reviewed and signed by a person only; a best guess needs its own confirmation; an
                    altered or stale draft, or a model that isn't public, is refused (throwaway projects only)
-    model writing  signed descriptions written to the model files (C7): only description lines change, only a current
+    model writing  signed descriptions, metric endings and links written to the model files (C7, C8c): only description
+                   lines and the one link annotation change, an ending never reaches AI or hides a changed body, only a current
                    signature is written, nothing is written in CI or while Desktop is open, and an undo gives back the bytes
     reports    generated reports change only when their content does, so a second pipeline run leaves git clean
 """
@@ -4494,9 +4495,10 @@ def _():
     return f"gemini gets {reached['public']} pieces at public, none at internal or confidential"
 
 
-def _draft_contoso(level: str, provider: str, answer=None, reference: str | None = None):
+def _draft_contoso(level: str, provider: str, answer=None, reference: str | None = None, change=None):
     """Draft the made-up model in a throwaway project at a level, with a stand-in model that gives every item an answer.
     reference: the level of a made-up reference document, which every item that may then cites with CITED_TEXT.
+    change: called with the model folder before anything is drafted.
     Returns (the project folder, the prompts that got past the gateway, what was printed)."""
     import contextlib
     import io
@@ -4505,6 +4507,8 @@ def _draft_contoso(level: str, provider: str, answer=None, reference: str | None
     from countersign_core import model_drafting as md
     root = Path(tempfile.mkdtemp(prefix="countersign_drafting_", dir=TMP))
     shutil.copytree(MODEL_FIXTURE.parent, root / "fixtures" / "powerbi_model" / "contoso")
+    if change is not None:
+        change(root / "fixtures" / "powerbi_model" / "contoso" / MODEL_FIXTURE.name)
     (root / "governance").mkdir()
     for name in ("organization.yml", "ai_policy.yml", "rubric.yml", "signers.yml"):
         shutil.copy2(PROJECT_ROOT / "governance" / name, root / "governance" / name)
@@ -5056,7 +5060,8 @@ def _model_bytes(folder: Path) -> dict[str, bytes]:
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
-@check("model writing", "only description lines change, whatever a file's line endings or byte-order mark (copies of both models)")
+@check("model writing", "writing descriptions changes only description lines, whatever a file's line endings or byte-order mark (copies of both "
+                        "models)")
 def _():
     import shutil
     from countersign_core import model_writeback as mw, pbip_model
@@ -5086,6 +5091,83 @@ def _():
             assert held == {k: b.text for k, b in texts.items()}, f"{source.name}, {style}: a description doesn't read back"
             total += 1
     return f"{total} copies: every description written and read back, every other line identical, line endings and marks kept"
+
+
+@check("model writing", "writing metric endings and links changes only description lines and the one Countersign_MetricLink line, and taking "
+                        "them out gives back the same bytes (copies of both models, LF and CRLF)")
+def _():
+    import shutil
+    from countersign_core import metric_ending, model_writeback as mw, pbip_model
+    from countersign_core.service_scan import identity_patterns
+    patterns, size, total = identity_patterns(), 2048 * 1024, 0
+    ending = "Metric: Made-up metric (MET-0001)"
+    value = '{"v":1,"catalog":"0123abcd","metric":"made-up","id":"MET-0001","signed":"sha256:0123abcd"}'
+
+    def write(folder, block):
+        model = pbip_model.read_model("copy", folder, size, patterns)
+        changes = mw.new_files(model, patterns, size, 5, {m.key: block(m) for m in model.measures})
+        for c in changes:
+            (folder / c.file).write_bytes(c.after)
+        return changes
+
+    def rest(data: bytes) -> list[bytes]:
+        """Every other line, blank ones aside: the writer may add one blank line before its annotation."""
+        return [x for x in data.splitlines(True) if x.strip() and not x.lstrip(b"\t").startswith((b"///", b"annotation Countersign_MetricLink "))]
+
+    for source in (MODEL_FIXTURE, FEC_MODEL):
+        for crlf in (False, True):
+            folder = Path(tempfile.mkdtemp(prefix="countersign_endings_", dir=TMP)) / source.name
+            shutil.copytree(source, folder, ignore=shutil.ignore_patterns(".pbi"))
+            for path in folder.glob("definition/tables/*.tmdl"):
+                data = path.read_bytes().replace(b"\r\n", b"\n")
+                path.write_bytes(data.replace(b"\n", b"\r\n") if crlf else data)
+            what = f"{source.name}, {'CRLF' if crlf else 'LF'}"
+            write(folder, lambda m: mw.Block("Made-up words.", link=mw.Link(None)))
+            plain = _model_bytes(folder)
+            changes = write(folder, lambda m: mw.Block(metric_ending.add_to(m.description, ending), link=mw.Link(value)))
+            for c in changes:
+                assert rest(c.after) == rest(c.before), f"{what}: another line changed"
+                blank = [sum(not x.strip() for x in d.splitlines()) for d in (c.before, c.after)]
+                assert blank[1] - blank[0] == len(c.edits), f"{what}: more than one blank line per annotation"
+                assert c.after.count(b"\r\n") == (c.after.count(b"\n") if crlf else 0), f"{what}: mixed line endings"
+            found = pbip_model.read_model("copy", folder, size, patterns).measures
+            assert found and all((m.description, m.ending) == ("Made-up words.", ending) and m.metric_link for m in found), \
+                f"{what}: an ending or link doesn't read back"
+            write(folder, lambda m: mw.Block(m.description, link=mw.Link(None)))
+            assert _model_bytes(folder) == plain, f"{what}: taking them out didn't give back the same bytes"
+            total += len(found)
+    return f"{total} endings and links written, read back and taken out: every other line identical, then the same bytes"
+
+
+@check("model writing", "a metric ending never reaches AI: not in a request, not as evidence, and a draft that ends like one is refused")
+def _():
+    from countersign_core import metric_ending, model_drafting as md
+    planted = "Metric: Planted zebra metric (MET-9876)"
+    body = "Made-up words about this measure, long enough to pass every rule on length."
+
+    def plant(folder: Path) -> None:
+        path = folder / "definition" / "tables" / "Sales.tmdl"
+        lines = path.read_bytes().decode("utf-8").split("\n")
+        for at in reversed([i for i, x in enumerate(lines) if x.startswith("\tmeasure ")]):
+            start = at
+            while lines[start - 1].startswith("\t///"):
+                start -= 1
+            lines[start:at] = [f"\t/// {body}", "\t///", f"\t/// {planted}"]
+        path.write_bytes("\n".join(lines).encode("utf-8"))
+
+    root, prompts, printed = _draft_contoso("public", "claude", change=plant)
+    sent = "\n".join(prompts)
+    assert body in sent, "test setup: no description with an ending was in a request"
+    drafts = "".join(p.read_text(encoding="utf-8") for p in (root / "drafts").rglob("*") if p.is_file())
+    assert drafts, "test setup: nothing was drafted"
+    for where, text in (("a request", sent), ("a draft", drafts), ("what the drafter prints", printed)):
+        assert "zebra" not in text and "MET-9876" not in text, f"a metric ending is in {where}"
+    runs, problem = md.load_run(_Project(root), include_passing=True)
+    assert problem is None, problem
+    target = next(md.Target(t, t.measures[0]) for t in runs[0].context.model.tables if t.measures)
+    problems, _ = md.check_text(runs[0].context, target, f"{body}\n\n{planted}", [])
+    assert metric_ending.REFUSED in [p.text for p in problems], "a draft that ends like a metric ending was accepted"
+    return f"{len(prompts)} requests hold the descriptions and no ending; a draft or signed text that ends like one is refused"
 
 
 @check("model writing", "the writer replaces only definition/**/*.tmdl inside the model folder, with one call that does it")
@@ -5676,6 +5758,54 @@ def _():
         "links pass or fail without the ledger"
     return (f"{', '.join(AI_SCRIPTS)} never load pbi_links or mention a link; {len(signed)} hand-typed links fail and cover no "
             "metric; without the ledger every one is not checked")
+
+
+@check("catalog", "a metric ending never hides a changed description, and never voids a signed one")
+def _():
+    from countersign_core import dbt_state, ledger, pbi_items, pbi_links, signing
+    project, who = _link_project("ending_statuses")
+    key, body = "pbi:contoso-sales:measure:Sales:Net Revenue", "Revenue from completed orders in US dollars, after returns, before tax."
+    ending = "Metric: Net revenue (MET-0101)"
+    path = _sales_file(project)
+
+    def held(*lines: str) -> None:
+        text = path.read_bytes().decode("utf-8").split("\n")
+        at = next(i for i, x in enumerate(text) if x.startswith("\tmeasure 'Net Revenue'"))
+        start = at
+        while text[start - 1].startswith("\t///"):
+            start -= 1
+        text[start:at] = [f"\t/// {x}".rstrip() for x in lines]
+        path.write_bytes("\n".join(text).encode("utf-8"))
+
+    def said() -> tuple[str, str]:
+        models, catalog = pbi_items.load(project), pbi_links.load_catalog(project)
+        links = pbi_links.statuses(project, models, catalog)
+        found = next(e for e in pbi_links.endings(project, models, catalog, links) if e.measure == key)
+        return pbi_items.statuses(project, models)[key].status, found.status
+
+    held(body)
+    signing.commit(signing.plan_sign(project, [key], "sam-sample", identity=who, from_model=True))
+    held(body, "", ending)
+    rows = {"no signed link": (said(), (ledger.SIGNED, pbi_links.ENDING_UNSIGNED))}
+    marked = dbt_state._test_run             # the made-up catalog signs links only in a test run, in a temporary project
+    try:
+        dbt_state._test_run = True
+        signing.commit(signing.plan_link(project, pbi_links.Wish(key, "MET-0101"), "sam-sample", identity=who))
+    finally:
+        dbt_state._test_run = marked
+    for what, lines, expected in (
+            ("right", (body, "", ending), (ledger.SIGNED, pbi_links.ENDING_RIGHT)),
+            ("joined by Desktop", (f"{body} {ending}",), (ledger.SIGNED, pbi_links.ENDING_RIGHT)),
+            ("missing", (body,), (ledger.SIGNED, pbi_links.ENDING_MISSING)),
+            ("out of date", (body, "", "Metric: Old name (MET-0101)"), (ledger.SIGNED, pbi_links.ENDING_OLD)),
+            ("changed body", (body.replace("before", "after"), "", ending), (pbi_items.CHANGED_IN_MODEL, pbi_links.ENDING_NOT_CHECKED)),
+            ("two endings", (body, "", ending, "", ending), (pbi_items.CHANGED_IN_MODEL, pbi_links.ENDING_NOT_CHECKED)),
+            ("ending in the middle", (ending, "", body), (pbi_items.CHANGED_IN_MODEL, pbi_links.ENDING_NOT_CHECKED))):
+        held(*lines)
+        rows[what] = (said(), expected)
+    wrong = [f"{what}: {found}" for what, (found, expected) in rows.items() if found != expected]
+    assert not wrong, "; ".join(wrong)
+    return f"{len(rows)} cases: the description's status is the body's alone, and the ending has its own"
 
 
 @check("catalog", "a made-up, old, incomplete or missing catalog read signs no link outside a test run in a temporary project")

@@ -244,32 +244,6 @@ class CapabilitiesTest(unittest.TestCase):
         self.assertNotEqual(key, C.catalog_key_of("openmetadata", F.FIXTURE_ADDRESS))
 
 
-class EndingPatternTest(unittest.TestCase):
-
-    def test_the_ending_is_found_only_at_the_very_end(self):
-        self.assertTrue(C.ends_like_ending("Revenue after returns.\n\nMetric: Net revenue (MET-0101)"))
-        self.assertTrue(C.ends_like_ending("Revenue after returns. Metric: Net revenue (MET-0101)  \n"))
-        self.assertTrue(C.ends_like_ending("Metric: Net revenue (MET-0101)"))
-        self.assertFalse(C.ends_like_ending("Metric: Net revenue (MET-0101) and more text"))
-        self.assertFalse(C.ends_like_ending("The Metric: Net revenue (MET 0101)"))
-        self.assertFalse(C.ends_like_ending("Revenue (in dollars)."))
-        self.assertFalse(C.ends_like_ending(None))
-        self.assertTrue(C.ends_like_ending("X.\n\nKPI Net revenue [MET-0101]", "KPI {name} [{id}]"))
-        self.assertFalse(C.ends_like_ending("X.\n\nMetric: Net revenue (MET-0101)", id_pattern=re.compile(r"^KPI-\d+$")))
-
-    def test_none_of_the_signed_fec_descriptions_ends_like_a_metric_ending(self):
-        """The owner's addition 4: the 45 signed FEC descriptions (their snapshots in governance/signed/) never end in
-        the ending's pattern, with any ID, so signing them stays valid when C8c adds the ending."""
-        texts: dict[str, str] = {}
-        for path in glob.glob(str(ROOT / "governance" / "signed" / "*.json")):
-            snapshot = json.loads(Path(path).read_text(encoding="utf-8"))
-            if str(snapshot.get("kind", "")).startswith("pbi_") and snapshot.get("model") == "fec":
-                texts[path] = snapshot["description"]
-        self.assertGreaterEqual(len({json.loads(Path(p).read_text(encoding="utf-8"))["item"] for p in texts}), 45)
-        ending = [p for p, text in texts.items() if C.ends_like_ending(text)]
-        self.assertEqual(ending, [])
-
-
 class CatalogSettingsTest(ScanProject):
 
     def problems(self) -> list[str]:

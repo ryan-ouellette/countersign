@@ -202,7 +202,7 @@ def load(project: Project) -> Models:
 
 def person_inside(ctx: md.Context, target: md.Target) -> bool:
     item = target.item
-    texts = [target.key, item.description or "", getattr(item, "expression", None) or "",
+    texts = [target.key, item.description or "", getattr(item, "full_description", None) or "", getattr(item, "expression", None) or "",
              *md._strings(item_definition(ctx.model, target.table, item))]
     return bool({target.table.name, item.name} & ctx.model.restricted_names) or any(ctx.patterns.found_in(t) for t in texts)
 
@@ -500,6 +500,8 @@ def to_sign(project: Project, models: Models, key: str, *, confirm_best_guess: b
         return result
     if ctx.level.problem:
         result.not_checked.append(ctx.level.problem)
+    if getattr(target.item, "ending", None):
+        result.notes.append(f"the model also holds \"{target.item.ending}\" under it: the metric ending, not part of what you sign")
     if from_model:
         return _sign_from_model(run, target, status, result)
     checked = check_draft(ctx, target)

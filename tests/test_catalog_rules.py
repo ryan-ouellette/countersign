@@ -73,13 +73,13 @@ class CatalogChecksTest(ScanProject):
         expected = R.expected_rows(self.project)
         rows = [r for r in expected["rows"] if r["group"] != "model fec"]      # this project reads only Contoso
         self.assertEqual(R.compare_expected(self.report(), {"rows": rows}, {r["group"] for r in rows}), [])
-        self.assertEqual(self.report().counts(), {"passed": 29, "failed": 13, "not checked": 8, "nothing to check": 3})
+        self.assertEqual(self.report().counts(), {"passed": 29, "failed": 13, "not checked": 8, "nothing to check": 4})
 
     def test_the_pipelines_comparison_with_the_fec_model_too(self):
         self.set("model_source.folders", [MODEL_FIXTURE_REL, str(ROOT / "powerbi" / "FEC.SemanticModel")])
         code, out = self.run_cli("--checks", "--expect-fixture")
         self.assertEqual(code, 0, out)
-        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (59 rows;", out)
+        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (61 rows;", out)
         self.assertIn("[FAIL] catalog.metric_table  fec: 3 business-metric measures, no table with a METRIC_ID column.", out)
 
     def test_a_difference_from_the_pinned_rows_exits_3(self):
@@ -94,7 +94,7 @@ class CatalogChecksTest(ScanProject):
         self.assertEqual(code, 0)
         self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up", out)
         self.assertIn("contoso-sales: links: 3 found in the model, 0 signed and in the model", out)
-        self.assertIn("Catalog checks: 29 passed, 13 failed, 8 not checked, 3 nothing to check (1 reserved check not built: "
+        self.assertIn("Catalog checks: 29 passed, 13 failed, 8 not checked, 4 nothing to check (1 reserved check not built: "
                       "not counted). Not checked never counts as passing.", out)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, out)

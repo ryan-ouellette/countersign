@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-21T22:56:48",
+  "checked_at": "2026-12-22T11:37:13",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 166,
+  "passed": 169,
   "failed": 0,
   "not_checked": 0,
-  "total": 166,
+  "total": 169,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "57 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "58 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "189 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "190 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "420 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "422 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -981,10 +981,24 @@
     },
     {
       "group": "model writing",
-      "check": "only description lines change, whatever a file's line endings or byte-order mark (copies of both models)",
+      "check": "writing descriptions changes only description lines, whatever a file's line endings or byte-order mark (copies of both models)",
       "status": "passed",
       "passed": true,
       "detail": "6 copies: every description written and read back, every other line identical, line endings and marks kept"
+    },
+    {
+      "group": "model writing",
+      "check": "writing metric endings and links changes only description lines and the one Countersign_MetricLink line, and taking them out gives back the same bytes (copies of both models, LF and CRLF)",
+      "status": "passed",
+      "passed": true,
+      "detail": "18 endings and links written, read back and taken out: every other line identical, then the same bytes"
+    },
+    {
+      "group": "model writing",
+      "check": "a metric ending never reaches AI: not in a request, not as evidence, and a draft that ends like one is refused",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 requests hold the descriptions and no ending; a draft or signed text that ends like one is refused"
     },
     {
       "group": "model writing",
@@ -1089,7 +1103,7 @@
       "check": "catalog check findings name no person, description or expression, and the Status screen's catalog check lines neither",
       "status": "passed",
       "passed": true,
-      "detail": "56 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
+      "detail": "58 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
     },
     {
       "group": "catalog",
@@ -1104,6 +1118,13 @@
       "status": "passed",
       "passed": true,
       "detail": "ai_gateway, draft_metric, draft_model, mcp_server never load pbi_links or mention a link; 3 hand-typed links fail and cover no metric; without the ledger every one is not checked"
+    },
+    {
+      "group": "catalog",
+      "check": "a metric ending never hides a changed description, and never voids a signed one",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 cases: the description's status is the body's alone, and the ending has its own"
     },
     {
       "group": "catalog",

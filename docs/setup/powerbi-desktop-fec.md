@@ -126,3 +126,20 @@ shows them and changes nothing else:
 - [ ] `git diff --stat powerbi` lists the three table files only.
 
 If a status says "changed in model" or "edited", or git lists another file, stop and look before committing.
+
+## After writing metric links and endings (C8c)
+
+The same command writes signed metric links and the metric endings (`docs/metric_links.md`). After that write:
+
+- [ ] Before opening Desktop, tell Claude Code the write is done. It keeps a scratch copy of the table file to compare with.
+- [ ] Open `powerbi\FEC.pbip`. It opens with no error or upgrade message.
+- [ ] In Model view, click each measure with a metric. Its description ends with a blank line, then `Metric: ... (MET-000n)`.
+- [ ] `_Rows` has its old description and no metric line.
+- [ ] Change nothing. Save, then close Desktop.
+- [ ] `sign.py status --model fec`: every item in the model, and each metric ending in the model.
+- [ ] `sign.py status --kind link`: every link signed.
+- [ ] `scan_model.py --checks --where FEC` gives the same counts as before.
+- [ ] `git diff --stat powerbi` lists only `Independent Expenditures.tmdl`.
+
+Desktop may change the spacing inside the link's note. That is fine: Countersign compares its values. If a status says a link or an
+ending changed, stop there.

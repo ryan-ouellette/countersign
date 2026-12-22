@@ -148,7 +148,7 @@ def run(project: Project, where: str | None, if_configured: bool) -> int:
             return 1
     trouble = False
     for configured, folder in folders:
-        model = pm.read_model(configured, folder, plan.max_bytes, patterns)
+        model = pm.read_model(configured, folder, plan.max_bytes, patterns, ending_rule=plan.ending_rule)
         if model.problem:
             shown = "(folder name not shown)" if patterns.found_in(configured) else configured
             print(f"Model: {shown}  not checked: {model.problem.replace(configured, shown)}")

@@ -361,7 +361,11 @@ def _pbi_status(project: Project, model: str | None = None, also_known: list[str
     """Every Power BI item, or one model's. also_known: the dbt model names --model could have meant too."""
     try:
         models = pbi_items.load(project)
-        found = {k: s for k, s in pbi_items.statuses(project, models).items() if pbi_items.listed(models, s)}
+        every = pbi_items.statuses(project, models)
+        found = {k: s for k, s in every.items() if pbi_items.listed(models, s)}
+        catalog = pbi_links.load_catalog(project)
+        endings = {e.measure: e for e in pbi_links.endings(project, models, catalog, pbi_links.statuses(project, models, catalog),
+                                                           every)}
     except SettingsError as e:
         print(e)
         return 1
@@ -385,8 +389,13 @@ def _pbi_status(project: Project, model: str | None = None, also_known: list[str
         who = (f"  by {s.entry['signer']} ({s.entry['signer_role']}) on {s.entry['signed_on']}"
                f"{ledger.batch_note(s.entry)}") if s.entry else ""
         print(f"  {PBI_LABELS[s.status]:<16} {key}{who}" + (f"  [{s.reason}]" if s.reason else ""))
+        if s.key in endings:
+            print(f"  {'':<16}   {endings[s.key].words}")
     print(f"{len(found)} Power BI items. \"In model\" means signed, and the model file holds the signed text. "
           "\"Not in model yet\" and \"changed in model\" don't count as signed.")
+    if any(e.status in (pbi_links.ENDING_MISSING, pbi_links.ENDING_OLD) for k, e in endings.items() if k in found):
+        print("A metric ending isn't signed, so the description still counts. To put it right: python scripts\\apply_model.py "
+              "--model <model>")
     return 0
 
 

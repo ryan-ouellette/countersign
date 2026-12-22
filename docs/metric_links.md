@@ -82,7 +82,7 @@ python scripts\sign.py status --kind link
 | Status | Meaning | What to do |
 |---|---|---|
 | `LINK SIGNED` | signed, and the model says the same | nothing |
-| `LINK NOT IN MODEL YET` | signed, but the model file doesn't hold it yet | write it into the model. The command for that comes in the next step of C8c |
+| `LINK NOT IN MODEL YET` | signed, but the model file doesn't hold it yet | write it into the model with `apply_model.py` (below) |
 | `LINK CHANGED IN MODEL` | the model now names something else than what you signed | find out who changed it. Sign again if they were right |
 | `LINK NOT SIGNED` | a note in the model that nobody signed | sign it, or take the note out |
 | `LINK REVOKED` | you withdrew it | nothing |
@@ -93,6 +93,63 @@ Only `LINK SIGNED` counts. The last lines count the business measures that have 
 In the model file a link is a small note on the measure, an annotation named `Countersign_MetricLink`. It changes no formula and voids
 no signed description. The catalog checks (`docs/catalog_checks.md`) look at the same links.
 
+## The metric ending
+
+Once a link is signed, Countersign can put one more line under the measure's signed description, so a report builder sees which metric
+it is:
+
+```
+Candidates that at least one group spent money to support or oppose.
+
+Metric: Candidates targeted (MET-0003)
+```
+
+The last line is the **metric ending**. **You never sign it, and you never type it.** Countersign builds it from the signed link and
+the metric's current name and ID in the catalog. You sign only the text above it. No AI is ever sent an ending.
+
+Because of that, a change of name in the catalog voids no signature. The ending is only out of date until the next write.
+
+| `sign.py status --kind pbi` says | Meaning | What to do |
+|---|---|---|
+| metric ending in model | right | nothing |
+| metric ending missing | the link is signed, and the ending isn't in the model | run `apply_model.py` |
+| metric ending out of date | the catalog changed the metric's name or ID. Both are shown | run `apply_model.py` |
+| metric ending without a signed link | someone typed it, or you revoked the link | sign the link, or run `apply_model.py` |
+| metric ending waits for the signed description | the description isn't signed, or isn't in the model yet | sign or write the description first |
+| metric ending not checked | the description was changed in the model, there is no usable catalog read, or the metric has no ID or is gone | do what the reason says |
+
+A description that ends like a metric ending is refused when you sign or draft it. Leave that line out.
+
+`catalog.ending` in `governance/organization.yml` is the wording: `"Metric: {name} ({id})"`. If you change it, endings Countersign
+wrote before are out of date until the next write, and no signature is voided. An old-style ending someone typed by hand counts
+as part of their description.
+
+## Write it into the model
+
+```powershell
+python scripts\apply_model.py --model fec
+```
+
+This is a dry run. It shows every line that would change. To write, close Power BI Desktop, add `--write`, and type the number of
+measures (not lines).
+
+| Your signature | What is written |
+|---|---|
+| a link, and the description is signed | the ending and the link's note |
+| a link, and the description isn't signed | the link's note only |
+| a supporting measure | the choice's note only |
+| a link you revoked | its ending and its note are taken out |
+
+Nothing is written for a measure whose description someone changed in the model, until that is settled. An ending or a note nobody
+signed is only listed. To take it out, name the measure with `--include "<measure>"`. If the same measure also has a description that
+was taken out earlier, `--include` puts that back first, and a second run deals with the note.
+
+The name and ID come from the newest catalog read. If it is missing, old, incomplete or the made-up catalog, or if
+`catalog.sensitivity` isn't `public`, notes and endings are left alone. Signed descriptions are still written. (Only a public model can be
+written, and its files are in git, so the names that go into it must be public too.)
+
+`apply_model.py --undo` takes a write back, note and ending included. `docs/model_drafting.md` explains writing and undoing.
+
 ## Change your mind
 
 To link another metric, sign the measure again: the new link replaces the old one. To withdraw a link, revoke it with the ID that
@@ -101,6 +158,8 @@ To link another metric, sign the measure again: the new link replaces the old on
 ```powershell
 python scripts\sign.py revoke "pbilink:<model>:<lineage tag>" --signer <your signer ID> --reason "<why>"
 ```
+
+Then run `apply_model.py`, which replaces the old note and ending or takes them out.
 
 Both leave the old entry in the ledger. Nothing in the ledger is ever erased, and a link's entry holds the catalog's stable ID for the
 metric, so check that you are happy to keep that ID in git.

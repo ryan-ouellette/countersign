@@ -11,6 +11,8 @@ Model checks, one line per model, measure or covered metric:
                                                     catalog.model_metric_table). No such table fails only when the
                                                     record covers metrics; covering none is a note
     catalog.link.signed (R-056, C8c)                each link in the model, and each signed one, is signed and in the model
+    catalog.link.ending (R-056, C8c)                the metric ending under a linked measure's description is the one its
+                                                    signed link and the catalog give
     catalog.coverage.unlinked_metric (R-060 1)      each metric the catalog says the model covers has a signed link in the
                                                     model; a link nobody signed doesn't count
     catalog.coverage.unknown_to_catalog (R-060 2)   each measure's link names a metric the catalog lists for the model
@@ -51,6 +53,7 @@ from .settings import load_setting
 METRIC_TABLE = "catalog.metric_table"
 MODEL_SHELL = "catalog.model_shell"
 LINK_SIGNED = "catalog.link.signed"
+LINK_ENDING = "catalog.link.ending"
 UNLINKED = "catalog.coverage.unlinked_metric"
 UNKNOWN = "catalog.coverage.unknown_to_catalog"
 FIT = "catalog.coverage.definition_fit"
@@ -59,10 +62,11 @@ STATUS = "catalog.metric.status"
 REQUIRED = "catalog.metric.required_attributes"
 DESCRIPTION = "catalog.metric.description"
 CHANGED = "catalog.metric.changed"
-MODEL_RULES = (METRIC_TABLE, LINK_SIGNED, UNLINKED, UNKNOWN, TWO)
+MODEL_RULES = (METRIC_TABLE, LINK_SIGNED, LINK_ENDING, UNLINKED, UNKNOWN, TWO)
 METRIC_RULES = (STATUS, REQUIRED, DESCRIPTION)
 RULE_ORDER = (METRIC_TABLE, MODEL_SHELL, *MODEL_RULES[1:], *METRIC_RULES)
-REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", LINK_SIGNED: "R-056", UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
+REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", LINK_SIGNED: "R-056", LINK_ENDING: "R-056",
+               UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
                STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063"}
 SWITCH = {METRIC_TABLE: "metric_table", MODEL_SHELL: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", TWO: "consistency",
           REQUIRED: "required_attributes", DESCRIPTION: "weak_descriptions"}
@@ -223,7 +227,9 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
     shown = lambda m: f"{model.shown(m.table)}[{model.shown(m.name)}]"            # noqa: E731
     linked = [m for m in model.measures if m.metric_link or m.link_problem]
     mine = [f for f in facts.links if f.model == model.key]
-    out += _signed_findings(group, model.key, facts, mine, linked, {m.key: shown(m) for m in model.measures})
+    names = {m.key: shown(m) for m in model.measures}
+    out += _signed_findings(group, model.key, facts, mine, linked, names)
+    out += _ending_findings(group, model, facts, linked, names)
 
     # R-060: the links against the catalog's coverage
     signed = "not looked up" if facts.problem else sum(1 for f in mine if f.result == rules.PASSED)
@@ -327,6 +333,16 @@ def _signed_findings(group: str, key: str, facts: metric_link.Facts, mine: list[
         return [Finding(LINK_SIGNED, group, key, NOTHING, [], ["no link signed or in the model"])]
     return [Finding(LINK_SIGNED, group, shown.get(f.measure, f.item or key), f.result, [f.why] if f.why else [],
                     [f.note] if f.note else []) for f in mine]
+
+
+def _ending_findings(group: str, model, facts: metric_link.Facts, linked: list, shown: Mapping[str, str]) -> list[Finding]:
+    """The metric ending: one line per measure that has one, or has a signed metric."""
+    if facts.problem and (linked or any(m.ending for m in model.measures)):
+        return [Finding(LINK_ENDING, group, model.key, rules.NOT_CHECKED, [facts.problem])]
+    mine = [f for f in facts.endings if f.model == model.key]
+    if not mine:
+        return [Finding(LINK_ENDING, group, model.key, NOTHING, [], ["no metric signed for a measure, and no metric ending"])]
+    return [Finding(LINK_ENDING, group, shown[f.measure], f.result, [f.why] if f.why else []) for f in mine]
 
 
 NO_METRICS_NOTE = "no metric table and no metrics linked: needs one only if the model has business metrics"
@@ -516,7 +532,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
             key = pbip_model.model_key(folder.name)
             if where and key != where.lower() and folder.name.lower().removesuffix(".semanticmodel") != where.lower():
                 continue
-            model = pbip_model.read_model(configured, folder, plan.max_bytes, patterns)
+            model = pbip_model.read_model(configured, folder, plan.max_bytes, patterns, ending_rule=plan.ending_rule)
             keys_on_disk.add(model.key)
             found, link_line = _model_findings(model, book, block, read, saved, switches, links)
             report.findings += found

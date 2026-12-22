@@ -664,7 +664,8 @@ class RealShapeTest(ScanProject):
         sales = out.split("Model contoso-sales", 1)[1].split("Model ", 1)[0]
         for rule_id in (R.UNLINKED, R.UNKNOWN, R.TWO):
             self.assertIn(f"[NOT CHECKED] {rule_id}  contoso-sales: {gap}", sales)
-        self.assertNotIn("nothing to check", sales)
+        others = [line for line in sales.splitlines() if R.LINK_ENDING not in line]       # no metric is signed, so no ending
+        self.assertNotIn("nothing to check", "\n".join(others))
 
     def test_a_defined_property_nobody_filled_in_is_still_nothing_to_check(self):
         self.run_cli("--read", "--live", fake=FakeOpenMetadata(lists=self.without("metrics", "models")))

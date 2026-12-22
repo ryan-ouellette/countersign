@@ -205,7 +205,7 @@ def status_lines(project: Project) -> list[str]:
     if plan.problem:
         return [f"Not checked: {plan.problem}"]
     patterns = identity_patterns_for(project)
-    models = {c: read_model(c, f, plan.max_bytes, patterns) for c, f in plan.folders}
+    models = {c: read_model(c, f, plan.max_bytes, patterns, ending_rule=plan.ending_rule) for c, f in plan.folders}
     policy = load_policy(project)
     providers = list(org.load_setting(project, "adapters.ai_providers"))
     lines = []

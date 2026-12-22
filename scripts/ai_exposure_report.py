@@ -100,9 +100,16 @@ def model_writes_section(project=None) -> list[str]:
     if problem:
         return out + [f"Not checked: {problem}."]
     n = counts(entries)
-    return out + [f"Writes: **{n['writes']}** ({n['descriptions']} descriptions). Undos: **{n['undos']}** ({n['put_back']} "
-                  f"descriptions). Refusals: {n['refusals']}. Counted from `{project.rel(project.model_writes_log)}`. Only "
-                  "descriptions a person signed are written, by a person, and no AI takes part."]
+
+    def others(endings: int, links: int) -> str:
+        return f", {endings} metric endings, {links} metric links" if endings or links else ""
+
+    written, undone = others(n["endings"], n["links"]), others(n["endings_put_back"], n["links_put_back"])
+    signed = "descriptions and metric links a person signed, and the metric endings built from those links," if written or undone \
+        else "descriptions a person signed"
+    return out + [f"Writes: **{n['writes']}** ({n['descriptions']} descriptions{written}). Undos: **{n['undos']}** "
+                  f"({n['put_back']} descriptions{undone}). Refusals: {n['refusals']}. Counted from `{project.rel(project.model_writes_log)}`. Only "
+                  f"{signed} are written, by a person, and no AI takes part."]
 
 
 def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | None) -> str:

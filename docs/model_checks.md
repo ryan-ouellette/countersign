@@ -25,6 +25,9 @@ Descriptions that fail can be drafted by an AI, for a person to review: a separa
 leave the machine (`docs/model_drafting.md`). Once signed, they can be written into the model files with `scripts/apply_model.py` (the same page).
 Running the checks never sends or writes anything.
 
+A measure's description is judged without its metric ending, the last line Countersign adds from a signed metric link
+(`docs/metric_links.md`), so the ending can't help a short description pass.
+
 ## The checks
 
 | Check | Requirement | What it looks at |

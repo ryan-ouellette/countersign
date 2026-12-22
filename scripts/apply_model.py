@@ -1,5 +1,6 @@
-"""Write signed descriptions into a Power BI model's files (PBIP/TMDL), or undo it (Connectors C7). A person's tool: it loads no
-AI, makes no network call, and can't sign. Only /// description lines change.
+"""Write signed descriptions, metric endings and metric links into a Power BI model's files (PBIP/TMDL), or undo it (Connectors C7
+and C8c). A person's tool: it loads no AI, makes no network call, and can't sign. Only /// description lines and a measure's one
+Countersign_MetricLink annotation change.
 
 Usage (from the project root, with the virtual environment active):
     python scripts/apply_model.py --model fec                    # dry run: the exact lines, what is left out, the summary
@@ -8,7 +9,11 @@ Usage (from the project root, with the virtual environment active):
     python scripts/apply_model.py --undo <backup ID>             # dry run of an undo; add --write to do it
 
     --table Candidates, --kind column, --item "<item>", --limit 5     narrow the set
-    --include "<item>"      add back an item that was written before and taken out since
+    --include "<item>"      add back an item that was written before and taken out since; or put right a metric link or ending
+                            in the model that nobody signed
+
+A signed metric link writes the measure's annotation and, under its signed description, the metric ending ("Metric: Net revenue
+(MET-0101)") with the catalog's current name; run it again after a rename. A revoked link's ending and annotation are taken out.
 
 Close Power BI Desktop first and keep it closed until the write is done: it reads a project only when it opens it. Nothing is
 written while it runs. Backups are in backups/model/ (git-ignored); governance/model_writes.jsonl records each write (hashes
@@ -25,6 +30,7 @@ import sys
 
 from countersign_core import model_writeback as mw, pbi_items
 from countersign_core.ledger import LedgerError
+from countersign_core.pbip_model import LINK_ANNOTATION
 from countersign_core.project import Project
 from countersign_core.settings import SettingsError
 
@@ -33,28 +39,54 @@ def counted(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+def description_lines(e: mw.Edit) -> list[tuple[str, str]]:
+    """(sign, text) for each /// line to show."""
+    if e.keep:
+        return []
+    old, new = ((text.split("\n") if text else []) for text in (e.old_text, e.new_text))
+    same = 0
+    if not e.body_changes:
+        while same < min(len(old), len(new)) and old[same] == new[same]:
+            same += 1
+    return [*((" ", x) for x in old[:same]), *(("-", x) for x in old[same:]), *(("+", x) for x in new[same:])]
+
+
+def parts_line(changes: list[tuple[str | None, str | None]], undo: bool) -> str:
+    """"1 to add, 0 to replace, 2 to remove"."""
+    add = sum(not old for old, _ in changes)
+    remove = sum(not new for _, new in changes)
+    return f"{add} to {'put back' if undo else 'add'}, {len(changes) - add - remove} to replace, {remove} to remove"
+
+
 def show_diff(plan: mw.Plan) -> None:
-    """Only the description lines: the lines around them may hold a formula. Every item gets at least one line under its @@,
-    and indents are shown as spaces, so nothing depends on how a terminal draws tabs."""
+    """Only the description lines and link annotations: the lines around them may hold a formula. Every item gets at least one
+    line under its @@, and indents are shown as spaces, so nothing depends on how a terminal draws tabs. When only the metric
+    ending changes, the description's own lines are shown without a sign."""
     for f in plan.files:
         print(f"--- {plan.shown(f.file)}\n+++ {plan.shown(f.file)}")
         for e in f.edits:
-            first, last = e.old_lines or (None, None)
-            where = f"above line {e.line}" if first is None else f"line {first}" if first == last else f"lines {first}-{last}"
+            first, last = (e.link_lines if e.keep else e.old_lines) or (None, None)
+            where = f"after line {e.end_line}" if first is None and e.keep else f"above line {e.line}" if first is None else f"line {first}" if first == last else f"lines {first}-{last}"
             print(f"@@ {where} @@ {plan.shown(e.key, mw.HIDDEN_ITEM)}")
             indent = "" if e.key.split(":")[2] == "table" else "    "
-            lines = [(sign, line) for sign, text in (("-", e.old_text), ("+", e.new_text))
-                     for line in (text.split("\n") if text else ())]
-            for sign, line in lines:
+            for sign, line in description_lines(e):
                 shown = plan.shown(line, "(not shown: a person is inside it)")
                 print(f"{sign}{indent}///{' ' + shown if shown else ''}")
-            if not lines:
+            for sign, value in (("-", e.old_link), ("+", e.new_link)) if e.links else ():
+                if value:
+                    print(f"{sign}{indent}    annotation {LINK_ANNOTATION} = {plan.shown(value, '(not shown: a person is inside it)')}")
+            if not (e.old_text or e.new_text or e.links):
                 print(" (no description before or after)")
 
 
 def summary(plan: mw.Plan) -> str:
     edits, undo = plan.edits, plan.event == mw.UNDONE
-    if undo:
+    if plan.has_links:
+        said = {"Descriptions": [(e.old_body, e.new_body) for e in edits if e.body_changes],
+                "Endings": [(e.old_ending, e.new_ending) for e in edits if e.ending_changes],
+                "Links": [(e.old_link, e.new_link) for e in edits if e.links]}
+        parts = ". ".join(f"{what}: {parts_line(changes, undo)}" for what, changes in said.items())
+    elif undo:
         out = sum(not e.new_text for e in edits)
         parts = f"{out} to take out, {len(edits) - out} to put back"
     else:
@@ -64,7 +96,7 @@ def summary(plan: mw.Plan) -> str:
     for o in plan.left_out:
         by_code[o.code] = by_code.get(o.code, 0) + 1
     why = " (" + ", ".join(f"{n} {mw.LEFT_OUT_WORDS[c]}" for c, n in by_code.items()) + ")" if by_code else ""
-    text = f"{counted(len(edits), 'description')} in {counted(len(plan.files), 'file')}: {parts}. {len(plan.left_out)} left out{why}."
+    text = f"{counted(len(edits), plan.noun)} in {counted(len(plan.files), 'file')}{'.' if plan.has_links else ':'} {parts}. {len(plan.left_out)} left out{why}."
     if not undo:
         text += f" {plan.already} already in the model."
     if plan.over_limit:
@@ -90,16 +122,16 @@ def show(plan: mw.Plan, write: bool) -> None:
         print(f"\n{'Refused' if write else 'A write would be refused now'}: {p.text}")
 
 
-def ask_count(count: int) -> bool:
+def ask_count(count: int, noun: str) -> bool:
     if not sys.stdin.isatty():
         print("Nothing written: no one to confirm (stdin is not a terminal).")
         return False
     try:
-        typed = input("Type the number of descriptions to write them, or anything else to stop: ").strip()
+        typed = input(f"Type the number of {noun}s to write them, or anything else to stop: ").strip()
     except EOFError:
         typed = ""
     if typed != str(count):
-        print("That isn't the number of descriptions. Nothing written.")
+        print(f"That isn't the number of {noun}s. Nothing written.")
     return typed == str(count)
 
 
@@ -109,7 +141,7 @@ def show_result(project: Project, plan: mw.Plan, result: mw.Outcome) -> None:
     if not result.written:
         print("Nothing written.")
         return
-    what = f"{counted(result.count, 'description')} in {counted(len(result.written), 'file')}"
+    what = f"{counted(result.count, plan.noun)} in {counted(len(result.written), 'file')}"
     print((f"Undone: {what} put back" if plan.event == mw.UNDONE else f"Written: {what}") + f" (backup {result.backup_id}).")
     for f in result.written:
         print(f"  {plan.shown(f.file)}: {len(f.edits)}")
@@ -146,7 +178,7 @@ def run(args: argparse.Namespace) -> int:
     if not plan.files:
         print("Nothing to write.")
         return 1 if plan.refused_files else 0
-    if not ask_count(plan.count):
+    if not ask_count(plan.count, plan.noun):
         return 1
     result = mw.write_plan(plan, plan.count)
     show_result(project, plan, result)
@@ -167,9 +199,10 @@ def main() -> None:
     parser.add_argument("--table", help="Only one table and its columns and measures")
     parser.add_argument("--kind", choices=mw.KINDS)
     parser.add_argument("--item", action="append", default=[], help="Only this item; repeatable")
-    parser.add_argument("--limit", type=positive, help="At most this many descriptions")
+    parser.add_argument("--limit", type=positive, help="At most this many items")
     parser.add_argument("--include", action="append", default=[], metavar="ITEM",
-                        help="Add back an item that was written before and taken out since; repeatable")
+                        help="Add back an item that was written before and taken out since, or put right a metric link or "
+                             "ending nobody signed; repeatable")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--backups", action="store_true", help="List what can be undone")
     mode.add_argument("--undo", metavar="BACKUP_ID", help="Put back what one write or undo replaced")

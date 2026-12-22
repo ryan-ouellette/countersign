@@ -330,6 +330,9 @@ catalog:                                   # the governance catalog (adapters.go
     from: id                               # id (the catalog's stable ID), name, or attribute
     attribute: null                        # the attribute holding the ID, when from is attribute
     pattern: null                          # an ID that doesn't match counts as no ID yet; null accepts any
+  ending: "Metric: {name} ({id})"          # the last line of a linked measure's description in the model file, written
+                                           # by apply_model.py after the signed text and a blank line (C8c). {name} and
+                                           # {id} once each. Never signed and never sent to AI
   status:                                  # where a metric's status comes from (C8b)
     from: native                           # native (OpenMetadata's entityStatus) or property (a custom property)
     property: null                         # the property holding it, when from is property (extension.governanceStatus)

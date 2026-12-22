@@ -157,7 +157,8 @@ class WriteProject(SigningProject):
         return entries
 
     def left(self, plan):
-        return {o.item: o.code for o in plan.left_out}
+        """Why each item's description is left out; its metric link's own reason comes after that (test_metric_ending.py)."""
+        return {o.item: o.code for o in reversed(plan.left_out)}
 
 
 class Writing(WriteProject):
@@ -517,7 +518,8 @@ class LogAndBackup(WriteProject):
         text = self.project.model_writes_log.read_text(encoding="utf-8")
         for words in ("What this item records", "DISTINCTCOUNT", "jordan", SAM.email, SAM.name):
             self.assertNotIn(words, text)
-        self.assertEqual(wl.counts(self.log()), {"writes": 1, "descriptions": 4, "undos": 0, "put_back": 0, "refusals": 0})
+        self.assertEqual(wl.counts(self.log()), {"writes": 1, "descriptions": 4, "undos": 0, "put_back": 0, "refusals": 0,
+                                                 "endings": 0, "links": 0, "endings_put_back": 0, "links_put_back": 0})
         self.assertIn("4 description(s) written to contoso-sales", wl.last_write(self.project))
 
     def test_the_exposure_report_counts_writes(self):

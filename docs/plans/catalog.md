@@ -18,7 +18,7 @@ questions 2 and 4). **Its commit 1 is built:** the read-only client for the owne
 `--compare-fixture`, and the record-only R-061 line (`catalog.model_shell`).
 
 **C8c has its own plan too,** `docs/plans/catalog_links.md` (approved 2026-12-21 with all ten recommendations). **Its commit 1 is
-built:** the link and its signature. It changes section 5 below in three ways: the catalog key comes from `catalog.id`, the
+built** (the link and its signature), and so is **commit 2** (the metric ending and its writer). It changes section 5 below in three ways: the catalog key comes from `catalog.id`, the
 supporting choice is signed with a `classification` in the same annotation, and `signed` holds 8 hex characters.
 
 **C8a commit 1 is built.** Built differently from the text below:
@@ -33,7 +33,7 @@ supporting choice is signed with a `classification` in the same annotation, and 
 - People are never kept, not even as restricted values: only `user:` or `team:` and a hash of the catalog's ID for them.
   A text with a person inside is withheld (not kept), with the pattern that matched.
 - The Collibra shape's field names for the fixture are in `fixtures/catalog/contoso/collibra_settings.json`.
-- The metric ending's pattern (`catalog.ends_like_ending`) is built now, so the 45 signed FEC descriptions are tested
+- The metric ending's pattern (from C8c in `metric_ending.py`) is built now, so the 45 signed FEC descriptions are tested
   against it (addition 4).
 
 **C8a commit 2 is built.** Built differently from the text below:

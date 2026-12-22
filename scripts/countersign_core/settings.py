@@ -40,6 +40,7 @@ from typing import Any, Callable
 import yaml
 
 from .ledger import ROLES
+from .metric_ending import template_problem
 from .project import Project
 
 SETTINGS_VERSION = 1
@@ -524,6 +525,11 @@ def _catalog_id(key: str, value: Any, _: Project | None) -> list[str]:
         return []
     return [f"{key}: must be null or a short name of up to 50 lowercase letters, digits and hyphens, starting with a letter or "
             f"digit, found {_kind(value) if not isinstance(value, str) else 'other text'}"]
+
+
+def _ending_template(key: str, value: Any, _: Project | None) -> list[str]:
+    problem = template_problem(value)
+    return [f"{key}: {problem}"] if problem else []
 
 
 def _optional_catalog_word(key: str, value: Any, project: Project | None) -> list[str]:
@@ -1434,6 +1440,8 @@ SHAPE: dict = {
             "attribute": Leaf(_optional_catalog_word, "built; the attribute holding the ID, when from is attribute"),
             "pattern": Leaf(_optional_regex, "built; an ID that doesn't match counts as no ID yet"),
         },
+        "ending": Leaf(_ending_template, "built (C8c); the last line Countersign writes under a linked measure's signed description. "
+                                         "Changing it makes every ending out of date, and voids no signature"),
         "status": {
             "from": Leaf(_one_of(STATUS_FROM), "built (C8b); native (the catalog's own status) or property"),
             "property": Leaf(_optional_catalog_word, "built (C8b); the property holding the status, when from is property"),

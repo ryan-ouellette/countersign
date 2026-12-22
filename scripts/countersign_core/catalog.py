@@ -758,29 +758,6 @@ def _collibra_metric(asset: Mapping, attrs: Mapping[str, Any], people: Mapping[s
 PARSERS = {"openmetadata": parse_openmetadata, "collibra": parse_collibra}
 
 
-# ---------------------------------------------------------------- the metric ending (designed in C8a, used from C8c)
-
-DEFAULT_ENDING = "Metric: {name} ({id})"
-
-
-def ending_regex(template: str = DEFAULT_ENDING) -> re.Pattern:
-    """What a metric ending looks like at the very end of a description: the template with {name} as any text on one
-    line and {id} as text with no space or parenthesis, after whitespace or at the start (docs/plans/catalog.md,
-    section 4). Text in the middle of a description never matches."""
-    body = re.escape(template).replace(re.escape("{name}"), r"(?P<name>[^\n]+?)") \
-                              .replace(re.escape("{id}"), r"(?P<id>[^\s()]+)")
-    return re.compile(r"(?:\A|\s)" + body + r"\s*\Z")
-
-
-def ends_like_ending(text: str | None, template: str = DEFAULT_ENDING, id_pattern: re.Pattern | None = None) -> bool:
-    """True when the text ends in the ending's pattern (and its ID matches id_pattern, when one is given). A signed
-    body may never do so (C8c), so splitting body from ending is never ambiguous."""
-    if not text:
-        return False
-    match = ending_regex(template).search(text)
-    return match is not None and (id_pattern is None or id_pattern.search(match.group("id")) is not None)
-
-
 # ---------------------------------------------------------------- counts
 
 def counts(read: CatalogRead) -> dict[str, Any]:
