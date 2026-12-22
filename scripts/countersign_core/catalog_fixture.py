@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import Iterable
 
 from .catalog import (FIXTURE_CAPABILITIES, MISSING, PARSERS, CatalogConfig, CatalogError, CatalogRead, Capabilities,
-                      catalog_key_of)
+                      catalog_key_for)
 from .project import Project
 
 FIXTURE_DIR = Path("fixtures") / "catalog" / "contoso"
-FIXTURE_ADDRESS = "catalog.contoso.example"        # what the fixture's catalog_key is made from
+FIXTURE_ADDRESS = "catalog.contoso.example"        # what the fixture's catalog_key is made from without catalog.id
 FILES = {
     "openmetadata": {"metrics": "metrics.json", "terms": "glossaryTerms.json", "models": "datamodels.json"},
     "collibra": {"assets": "assets.json", "attributes": "attributes.json", "relations": "relations.json",
@@ -52,7 +52,7 @@ class FixtureCatalog:
         return FIXTURE_CAPABILITIES
 
     def catalog_key(self) -> str:
-        return catalog_key_of(self.name, FIXTURE_ADDRESS)
+        return catalog_key_for(self.config.catalog_id, self.name, FIXTURE_ADDRESS)
 
     def read(self, skip: Iterable[str] = ()) -> CatalogRead:
         """Every answer the shape has, except the files named in `skip` (tests use it to make a part missing)."""

@@ -78,7 +78,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
-from . import model_levels, model_rules, model_write_log, pbi_items, service_rules
+from . import model_levels, model_rules, model_write_log, pbi_items, pbi_links, service_rules
 from . import service_scan as scan
 from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
@@ -304,6 +304,7 @@ class Status:
     pbi_evidence: list[str] = field(default_factory=list)     # per model with signed items: evidence changed since signing
     last_model_write: str = ""                                # the newest write to a model file, or undo (C7)
     catalog: CatalogSection = field(default_factory=CatalogSection)    # the governance catalog (C8a)
+    metric_links: list[str] = field(default_factory=list)     # which catalog metric each measure is: counts per model (C8c)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -478,7 +479,7 @@ def _service_rules(project: Project, now: dt.datetime | None = None) -> ServiceR
 def _model_checks(project: Project) -> ModelChecksSection:
     section = ModelChecksSection()
     try:
-        report = model_rules.run(project)
+        report = model_rules.run(project, choices=pbi_items.signed_choices(project))
     except SettingsError as e:
         section.problem = "the settings can't be read: " + (e.problems[0] if e.problems else str(e))
         return section
@@ -523,6 +524,13 @@ def _pbi_signing(project: Project) -> tuple[list[str], list[str]]:
     return found.lines, [line for m in found.models if (line := m.evidence_line())]
 
 
+def _link_signing(project: Project) -> list[str]:
+    try:
+        return pbi_links.report(project).lines
+    except SettingsError as e:
+        return ["Not checked: the settings can't be read: " + (e.problems[0] if e.problems else str(e))]
+
+
 def _catalog(project: Project, now: dt.datetime | None = None) -> CatalogSection:
     from . import catalog_store
     section = CatalogSection()
@@ -554,7 +562,7 @@ def _catalog(project: Project, now: dt.datetime | None = None) -> CatalogSection
 def _catalog_checks(project: Project, section: CatalogSection, now: dt.datetime | None) -> None:
     from . import catalog_rules
     try:
-        report = catalog_rules.run(project, now)
+        report = catalog_rules.run(project, now, links=pbi_links.facts(project, now))
     except SettingsError as e:
         section.check_problem = e.problems[0] if e.problems else str(e)
         return
@@ -597,7 +605,7 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
                   project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
                   _tenant_capture(project), _model_checks(project), *_pbi_signing(project), model_write_log.last_write(project),
-                  _catalog(project))
+                  _catalog(project), _link_signing(project))
 
 
 def generated_at() -> str:

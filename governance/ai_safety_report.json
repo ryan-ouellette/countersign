@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-21T21:14:13",
+  "checked_at": "2026-12-21T22:56:48",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 163,
+  "passed": 166,
   "failed": 0,
   "not_checked": 0,
-  "total": 163,
+  "total": 166,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "55 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "57 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, model_writeback, pbi_items, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, model_writeback, pbi_items, pbi_links, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "188 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "189 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "415 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "420 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1047,7 +1047,7 @@
       "check": "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it",
       "status": "passed",
       "passed": true,
-      "detail": "13 person values in the made-up catalog: none kept in either shape's read; 4 people and teams kept as hashed refs; the address in a note withheld"
+      "detail": "16 person values in the made-up catalog: none kept in either shape's read; 5 people and teams kept as hashed refs; the address in a note withheld"
     },
     {
       "group": "catalog",
@@ -1061,7 +1061,7 @@
       "check": "a saved catalog read, what scan_catalog.py prints and the Status screen's Catalog lines name no person and keep no withheld text",
       "status": "passed",
       "passed": true,
-      "detail": "13 person values in the made-up catalog: none in either shape's saved read, printed summary or Status screen lines, and the withheld address in none of them"
+      "detail": "16 person values in the made-up catalog: none in either shape's saved read, printed summary or Status screen lines, and the withheld address in none of them"
     },
     {
       "group": "catalog",
@@ -1089,21 +1089,42 @@
       "check": "catalog check findings name no person, description or expression, and the Status screen's catalog check lines neither",
       "status": "passed",
       "passed": true,
-      "detail": "35 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
+      "detail": "56 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
     },
     {
       "group": "catalog",
       "check": "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged",
       "status": "passed",
       "passed": true,
-      "detail": "the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; 4 reads left governance/signoffs.jsonl unchanged"
+      "detail": "the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; --checks looks up signed links in _signed_links only; 4 reads, --checks and --metrics left governance/signoffs.jsonl unchanged"
+    },
+    {
+      "group": "catalog",
+      "check": "only a person links a measure to a metric: no AI-side script can propose, sign or read a link, the MCP server has no such tool, and a link the ledger doesn't hold counts for nothing",
+      "status": "passed",
+      "passed": true,
+      "detail": "ai_gateway, draft_metric, draft_model, mcp_server never load pbi_links or mention a link; 3 hand-typed links fail and cover no metric; without the ledger every one is not checked"
+    },
+    {
+      "group": "catalog",
+      "check": "a made-up, old, incomplete or missing catalog read signs no link outside a test run in a temporary project",
+      "status": "passed",
+      "passed": true,
+      "detail": "the made-up catalog (whatever CI says), an old, an incomplete and a partial read, and no catalog.id: each refused"
+    },
+    {
+      "group": "catalog",
+      "check": "scan_catalog.py --metrics shows IDs, names and statuses only: no person, description, methodology or call",
+      "status": "passed",
+      "passed": true,
+      "detail": "12 metrics listed with no network: no person value, description or attribute in the output"
     },
     {
       "group": "catalog",
       "check": "the OpenMetadata client sends only allowed calls: GET, http, localhost or 127.0.0.1, port 8585, the exact fields, a continuation only from the previous page, no redirect, no proxy, one sending function",
       "status": "passed",
       "passed": true,
-      "detail": "10 requests outside the allow-list refused before the transport; a full fake read made 9 calls, every one GET over http to localhost, 127.0.0.1 port 8585 on an allowed path; one sending function and one Authorization header; no proxy, no redirect"
+      "detail": "10 requests outside the allow-list refused before the transport; a full fake read made 10 calls, every one GET over http to localhost, 127.0.0.1 port 8585 on an allowed path; one sending function and one Authorization header; no proxy, no redirect"
     },
     {
       "group": "catalog",

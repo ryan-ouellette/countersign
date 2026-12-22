@@ -323,6 +323,9 @@ catalog:                                   # the governance catalog (adapters.go
                                            # docs/plans/catalog.md). Read only: reads never go to the ledger or to AI
   sensitivity: public                      # the level of the catalog's names and definitions (the demo catalog is made
                                            # up); people (owners, reviewers) are always restricted
+  id: demo                                 # this catalog's short name (C8c). Signed metric links hold a hash of it, never an
+                                           # address, so the catalog can move; changing it voids every link. The made-up
+                                           # catalog and the owner's local one share it: they hold the same FEC metrics
   fixture_shape: openmetadata              # the made-up catalog answers in OpenMetadata's shape, or collibra
   keep_runs: 20                            # saved reads kept per adapter and catalog, in scans/catalog/ (git-ignored)
   max_age_hours: 24                        # an older read is not checked by the catalog checks, never passed

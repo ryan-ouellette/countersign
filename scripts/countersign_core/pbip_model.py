@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import m_source
+from . import m_source, metric_link
 from .fingerprint import fingerprint, sha256_text
 from .model_files import MODEL_BIM, PBIM, PLATFORM, ModelFileRefused, read_model_file, walk
 from .project import Project
@@ -478,7 +478,7 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
 
 
 LINK_ANNOTATION = "Countersign_MetricLink"
-LINK_KEYS = {"v", "catalog", "metric", "id", "signed"}
+LINK_KEYS = {"v", "catalog", "metric", "id", "signed", "classification"}
 _CATALOG_KEY = re.compile(r"[0-9a-f]{8}")
 _SIGNED = re.compile(r"sha256:[0-9a-f]{8}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -486,8 +486,10 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 def metric_link_of(node: Node) -> tuple[dict | None, str | None]:
     """A measure's Countersign_MetricLink annotation (Connectors C8a; docs/plans/catalog.md section 5): one line of
-    JSON, {"v":1,"catalog":<catalog key>,"metric":<the catalog's stable ID>,"id":<display ID>,"signed":<8 bytes of the
-    link's signed fingerprint, or null>}. Returns (link, None), (None, why it can't be read), or (None, None) when the
+    JSON, {"v":1,"catalog":<catalog key>,"metric":<the catalog's stable ID>,"id":<display ID>,"signed":<the
+    first 8 hex characters of the link's signed fingerprint, or null>}. A supporting measure (R-057, C8c) says
+    {"v":1,"classification":"supporting_measure","signed":...} instead, with no catalog, metric or ID; without a classification
+    it is a business metric. Returns (link, None), (None, why it can't be read), or (None, None) when the
     measure has none. Read only, and covered by no fingerprint: adding, changing or removing it moves no signature.
     Every other annotation (Desktop's own) is left alone."""
     found = [a for a in node.child("annotation") if a.name == LINK_ANNOTATION]
@@ -506,6 +508,16 @@ def metric_link_of(node: Node) -> tuple[dict | None, str | None]:
         return None, f"unknown key {', '.join(unknown)}"
     if value.get("v") != 1:
         return None, "v must be 1"
+    kind = value.get("classification", metric_link.BUSINESS)
+    if kind not in metric_link.CLASSIFICATIONS:
+        return None, f"classification must be {' or '.join(metric_link.CLASSIFICATIONS)}"
+    signed = value.get("signed")
+    if signed is not None and (not isinstance(signed, str) or not _SIGNED.fullmatch(signed)):
+        return None, "signed must be null or sha256: and 8 hex characters"
+    if kind == metric_link.SUPPORTING:
+        if set(value) & {"catalog", "metric", "id"}:
+            return None, "a supporting measure links no metric"
+        return {"classification": kind, "catalog": None, "metric": None, "id": None, "signed": signed}, None
     if not isinstance(value.get("catalog"), str) or not _CATALOG_KEY.fullmatch(value["catalog"]):
         return None, "catalog must be a catalog key (8 hex characters)"
     metric = value.get("metric")
@@ -514,10 +526,7 @@ def metric_link_of(node: Node) -> tuple[dict | None, str | None]:
     shown = value.get("id")
     if shown is not None and (not isinstance(shown, str) or len(shown) > 200 or _CONTROL.search(shown)):
         return None, "id must be text"
-    signed = value.get("signed")
-    if signed is not None and (not isinstance(signed, str) or not _SIGNED.fullmatch(signed)):
-        return None, "signed must be null or sha256: and 8 hex characters"
-    return {"catalog": value["catalog"], "metric": metric, "id": shown, "signed": signed}, None
+    return {"classification": kind, "catalog": value["catalog"], "metric": metric, "id": shown, "signed": signed}, None
 
 
 def _synonyms(model: Model, nodes: list[Node], patterns) -> None:

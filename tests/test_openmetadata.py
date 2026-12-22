@@ -302,7 +302,7 @@ class ReadTest(ScanProject):
     def test_a_full_read_gives_the_same_catalog_as_the_fixture(self):
         read, info = self.read()
         self.assertEqual(self.fake.calls, ["version", "whoami", "permissions", "metricType", "modelType", "metrics",
-                                           "metrics", "terms", "models"])
+                                           "metrics", "metrics", "terms", "models"])
         self.assertEqual({p: s["state"] for p, s in read.parts.items()},
                          {"metrics": "present", "terms": "present", "models": "present", "stamps": "present"})
         fixture = F.FixtureCatalog(self.project.root / F.FIXTURE_DIR, self.config).read()
@@ -425,14 +425,14 @@ class CommandTest(ScanProject):
         self.assertIn("Catalog read: OpenMetadata 2.1.2 (http://127.0.0.1:8585), catalog ", out)
         self.assertIn("Bot: a bot, not an admin; rights: view only. Token expires 2027-01-18", out)
         self.assertIn("Custom properties on Metric: 7 of the 7 the settings use are defined", out)
-        self.assertIn("Calls: 9 (version 1, whoami 1, permissions 1, metricType 1, modelType 1, metrics 2, terms 1, "
+        self.assertIn("Calls: 10 (version 1, whoami 1, permissions 1, metricType 1, modelType 1, metrics 3, terms 1, "
                       "models 1)", out)
         self.assertIn("nothing was written to the catalog", out)
         saved = S.latest_for(self.project, "openmetadata")
         self.assertTrue(saved["complete"])
         self.assertEqual(saved["openmetadata"]["token_expires"], "2027-01-18")
-        self.assertEqual(saved["responses_seen"]["metrics"]["answers"], 2)
-        self.assertEqual(saved["catalog_key"], C.catalog_key_of("openmetadata", "http://localhost:8585"))
+        self.assertEqual(saved["responses_seen"]["metrics"]["answers"], 3)
+        self.assertEqual(saved["catalog_key"], C.catalog_key_for("demo", "openmetadata", "http://localhost:8585"))
         text = self.saved_text() + out + err
         self.assertNotIn(FAKE_TOKEN, text)
         for value in PEOPLE_TEXT:
@@ -505,7 +505,7 @@ class CommandTest(ScanProject):
         code, out, err = self.run_cli("--compare-fixture")
         self.assertEqual(code, 0, err)
         self.assertIn("Structure check: catalog read ", out)
-        self.assertIn("metrics (real: present): answers real 2, fixture 2", out)
+        self.assertIn("metrics (real: present): answers real 3, fixture 3", out)
         self.assertIn("data/extension/metricId", out)
         self.assertIn("Types differ on 0 paths.", out)
         paths = [line for line in out.splitlines() if line.strip().startswith("Paths:")]
@@ -761,7 +761,7 @@ class ModelShellTest(ScanProject):
         read = C.parse_openmetadata({"metrics": pages, "terms": list_pages("terms"), "models": list_pages("models")},
                                     config, "k")
         self.assertEqual([m.status for m in read.metrics[:4]], ["In Review"] * 4)
-        self.assertEqual([m.status for m in read.metrics[4:]], [None] * 3)
+        self.assertEqual([m.status for m in read.metrics[4:]], [None] * 8)
 
 
 class SettingsTest(ScanProject):

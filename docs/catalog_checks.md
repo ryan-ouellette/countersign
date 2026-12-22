@@ -35,8 +35,8 @@ Each check has a switch in `catalog.checks`. A switched-off check shows not chec
 
 A Power BI measure says which catalog metric it computes with a small note on the measure, an annotation named
 `Countersign_MetricLink`. It holds the catalog's own ID for the metric, which stays the same when the metric is
-renamed. Countersign reads it; signing a link comes in a later step (C8c), so for now every link counts as unsigned.
-The note never changes a measure's formula and never voids a signed description.
+renamed. The note never changes a measure's formula and never voids a signed description. Anyone can type such a note, so
+it counts only once the model's owner has signed the link. `docs/metric_links.md` explains how to sign one.
 
 ## The checks on each model
 
@@ -60,15 +60,21 @@ has business metrics", not a failure: a model of supporting measures only needs 
 lists none of the model's tables, when a table name was withheld (a person is inside it), when the property is missing,
 or when the catalog's metrics part is missing.
 
+**A link nobody signed** (`catalog.link.signed`, R-056). One line for each link, and each signed "supporting measure" choice,
+that is signed or found in the model. It passes when it is signed and the model says the same. It fails when nobody signed the
+note in the model, when the model names something else than what was signed, and when a signed link isn't in the model yet.
+A model with no link has nothing to check. This check has no switch.
+
 **A covered metric nothing links to** (`catalog.coverage.unlinked_metric`, R-060 check 1). The catalog says which
-metrics a model covers. Each one should be linked from a measure in that model. A retired metric has nothing to check.
+metrics a model covers. Each one should have a signed link from a measure in that model; a link nobody signed doesn't count,
+and the finding says so. A retired metric has nothing to check.
 
 **A link the catalog doesn't expect** (`catalog.coverage.unknown_to_catalog`, R-060 check 2). Each measure's link should
-name a metric the catalog lists for that model. A link is not checked when its annotation can't be read, when two
+name a metric the catalog lists for that model, signed or not. A link is not checked when its annotation can't be read, when two
 measures share one lineage tag, when it names another catalog, or when its metric is no longer in the catalog.
 
 **Definition fit** (`catalog.coverage.definition_fit`, R-060 check 3) is reserved: it will compare a measure's name and
-formula with its metric's definition, and comes in C8c. Its switch must stay false, and its line always says "not
+formula with its metric's definition, and comes later in C8c. Its switch must stay false, and its line always says "not
 built". It is left out of the totals, and the totals line says so.
 
 **One metric, two measures** (`catalog.coverage.one_metric_two_measures`, R-060 check 4). A metric should be linked

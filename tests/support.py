@@ -223,6 +223,7 @@ def start_from_known_adapters(project: Project) -> None:
     settings_edit.set_value(project.settings, "adapters.model_source", "pbip_folder")
     settings_edit.set_value(project.settings, "model_source.folders", [MODEL_FIXTURE_REL])
     settings_edit.set_value(project.settings, "adapters.governance_catalog", "fixture")
+    settings_edit.set_value(project.settings, "catalog.id", "demo")
     settings_edit.set_value(project.settings, "catalog.fixture_shape", "openmetadata")
     _STARTED[text] = settings_edit._read(project.settings)
 

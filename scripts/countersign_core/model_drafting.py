@@ -195,18 +195,20 @@ def load_run(project: Project, where: str | None = None, table: str | None = Non
     return runs, problem
 
 
-def load_models(project: Project, where: str | None = None, *, drafting: bool = True) -> tuple[list[ModelRun], str | None]:
+def load_models(project: Project, where: str | None = None, *, drafting: bool = True,
+                choices: dict[tuple[str, str], str] | None = None) -> tuple[list[ModelRun], str | None]:
     """The configured models, read, with their level and everything a draft is checked against: (models, why none).
 
     drafting: what may be drafted: a model whose level can't be used has no context, and a missing dbt manifest stops
     everything. False, for review and sign-off (a person, no AI): any model that can be read has a context, and a missing
-    manifest is kept as manifest_problem, for the checks that need it."""
+    manifest is kept as manifest_problem, for the checks that need it. choices: the signed business or supporting choices
+    (R-057, C8c), which only a person's side can look up; without them the convention applies."""
     from .service_scan import identity_patterns_for
     settings = load_setting(project, "model_drafting")
     plan = models_from_settings(project)
     if plan.problem:
         return [], plan.problem
-    book = model_rules.load_book(project)
+    book = model_rules.load_book(project, choices)
     from .rubric import load_rubric
     draft_rules, problem = load_draft_rules(load_rubric(project))
     if draft_rules is None:

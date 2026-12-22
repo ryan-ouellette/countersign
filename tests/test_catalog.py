@@ -66,12 +66,12 @@ class FixtureReadTest(unittest.TestCase):
         self.assertEqual({p: s["state"] for p, s in r.parts.items()},
                          {"metrics": "present", "terms": "present", "models": "present", "stamps": "present"})
         c = C.counts(r)
-        self.assertEqual(c["metrics"], 7)
-        self.assertEqual(c["metrics_by_meaning"], {"candidate": 1, "in_progress": 2, "accepted": 2, "retired": 1})
-        self.assertEqual((c["metrics_status_not_in_map"], c["metrics_no_status"]), (1, 0))
-        self.assertEqual((c["metrics_with_id"], c["metrics_without_id"], c["metrics_certified"]), (6, 1, 2))
-        self.assertEqual((c["terms"], c["terms_linked"], c["models"], c["coverage_pairs"]), (2, 1, 2, 4))
-        self.assertEqual((c["people"], c["teams"], c["values_withheld"], c["unread_fields"]), (3, 1, 1, 0))
+        self.assertEqual(c["metrics"], 12)
+        self.assertEqual(c["metrics_by_meaning"], {"candidate": 1, "in_progress": 4, "accepted": 4, "retired": 1})
+        self.assertEqual((c["metrics_status_not_in_map"], c["metrics_no_status"]), (2, 0))
+        self.assertEqual((c["metrics_with_id"], c["metrics_without_id"], c["metrics_certified"]), (11, 1, 4))
+        self.assertEqual((c["terms"], c["terms_linked"], c["models"], c["coverage_pairs"]), (2, 1, 4, 9))
+        self.assertEqual((c["people"], c["teams"], c["values_withheld"], c["unread_fields"]), (3, 2, 1, 0))
 
     def test_both_shapes_give_the_same_catalog(self):
         def essence(r: C.CatalogRead):
@@ -131,8 +131,8 @@ class FixtureReadTest(unittest.TestCase):
 
     def test_a_status_map_change_moves_meanings_only(self):
         r = read(statuses={"Approved": "accepted"})
-        self.assertEqual(C.counts(r)["metrics_status_not_in_map"], 5)
-        self.assertEqual(C.counts(r)["metrics_certified"], 2)
+        self.assertEqual(C.counts(r)["metrics_status_not_in_map"], 8)
+        self.assertEqual(C.counts(r)["metrics_certified"], 4)
 
 
 class PeopleTest(unittest.TestCase):
@@ -356,7 +356,7 @@ class CatalogSettingsTest(ScanProject):
         settings_edit.set_value(self.project.settings, "catalog.fixture_shape", "collibra")
         cfg = C.config_for(self.project)
         r = F.source_for(self.project, cfg).read()
-        self.assertEqual(C.counts(r)["metrics"], 7)
+        self.assertEqual(C.counts(r)["metrics"], 12)
 
 
 if __name__ == "__main__":

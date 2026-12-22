@@ -143,6 +143,10 @@ The same checks (without the data steps) run in GitHub Actions on every push; se
 - **While fixing, re-run only what failed,** with `CI=true` and `COUNTERSIGN_OFFLINE=1` set, as the pipeline does:
   `python -m unittest tests.test_x.Class.test_y`, or `python scripts/check_ai_safety.py --only "part of the check's name"`
   (repeatable; `--list` prints every name). A partial safety run writes no report and never replaces the full run.
+  To save time, Claude may run several of these test commands side by side, each in its own process, with a throwaway helper
+  kept outside the repo. It is only for fixing: the pipeline and CI never use it and run every test one after another in one
+  process (`python -m unittest discover -s tests -t .`), and only that run counts before a commit. A result is read from the exit
+  code, never from the printed text. Every test writes only to its own temporary folder; keep it that way.
 - **One full pipeline run,** only once those pass, right before the commit.
 - **Never stop and restart a full run that's still going.** If one fails, report the failing names and the first error
   lines, then fix and re-run only those.
@@ -188,6 +192,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1, 2 and 4 (3 reserved), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
+| `scripts/countersign_core/pbi_links.py`, `metric_link.py` + `docs/metric_links.md` | Signed metric links (C8c, commit 1; R-056, R-057): "this measure is that catalog metric", or "it is a supporting measure", signed per lineageTag (`pbilink:<model>:<lineageTag>`, kind `pbi_link`) with `sign.py sign --link ... --metric ID` or `--supporting`, or `--batch --kind link` (offers only exact name matches among the metrics the catalog lists for the model; no AI). `metric_link.py` is the shape only, which any part may load; `pbi_links.py` is a person's side: refusals, statuses, and the plain facts (`facts`) the catalog checks get, since `catalog_rules.py` may not read the ledger. Links name the catalog by a hash of `catalog.id`. A made-up, old or incomplete read signs nothing outside a test project |
 | `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. From C8b: `--read --live` for `openmetadata` (by hand; otherwise a dry run), `--compare-fixture`. Nothing to AI or the ledger |
 | `scripts/openmetadata_api.py` + `scripts/countersign_core/catalog_openmetadata.py` | The local OpenMetadata read (C8b): the client (allow-list, token from `.env`, retries, stops, budget, paging) and the call plan with no network of its own (version, bot and rights checks, custom properties, the lists, responses' shapes, `--compare-fixture`). Tested only through `tests/fake_openmetadata.py` with the network blocked |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
@@ -207,7 +212,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8a and C8b done; C8c next
+## Current work: Connectors phase, step C8 (the catalog), C8c commit 1 built; commit 2 next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -411,7 +416,16 @@ are never kept; the read counts metric tags by source (`metric_tags`, outside th
 custom property that differs only in case; a missing coverage property (`models`, `modelKey`) makes the checks that need it
 not checked (`catalog_openmetadata.coverage_gap`); and the setup doc is rewritten. A metric's status is owned by the
 catalog's workflow (`docs/catalog_checks.md`): Countersign never sets it, and Approved may be the workflow's doing. C8b is
-done; next is C8c, the link and the metric ending.
+done.
+C8c is `docs/plans/catalog_links.md` (approved 2026-12-21 with all ten recommendations, four commits). **Commit 1 is built:**
+signed metric links and the business or supporting choice (R-056, R-057; `pbi_links.py`, `metric_link.py`,
+`docs/metric_links.md`): `sign.py sign --link`, `--batch --kind link`, `status --kind link`, `revoke "pbilink:..."`; a signed
+choice wins over the convention everywhere; `catalog.id` (the demo's and the owner's local catalog are both `demo`, key
+`adce0b99`; `null` in the template refuses signing links); `scan_catalog.py --metrics`; the check `catalog.link.signed`; R-060
+check 1 counts only signed links in the model; and the owner's five FEC metrics in the made-up catalog, with made-up stable IDs
+until commit 4. The catalog checks are now 29 passed, 18 failed, 6 not checked, 6 nothing to check (59 rows). No link is signed
+in the real ledger yet, and Claude never signs one, dry runs included. Next: commit 2, the metric ending and its writer; then
+check 3 and catalog evidence (commit 3) and the owner's real run (commit 4).
 
 ## Earlier: step 2, the review app
 

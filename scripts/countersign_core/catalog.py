@@ -127,6 +127,7 @@ class CatalogConfig:
     model_key_field: str | None
     asset_types: Mapping[str, str]             # Collibra: metric, term, model -> asset type name
     patterns: IdentityPatterns
+    catalog_id: str | None = None              # C8c: the catalog's name in Countersign (catalog.id), which its key is made from
     status_from: str = "native"                # C8b: native (the catalog's own status) or property
     status_property: str | None = None
     model_table_from: str = "columns"          # C8b: how a model record says it has a metric table (R-061)
@@ -149,7 +150,7 @@ def config_from(block: Mapping[str, Any], adapter: str, patterns: IdentityPatter
         certified_attribute=block["certified_attribute"],
         attributes={k: AttributeRule(v["name"], v["rule"], v["filled_by"]) for k, v in block["attribute_map"].items()},
         coverage_from=cov["from"], coverage_name=cov["name"], model_key_field=cov["model_key"],
-        asset_types=dict(block["asset_types"]), patterns=patterns,
+        asset_types=dict(block["asset_types"]), patterns=patterns, catalog_id=block.get("id"),
         status_from=(block.get("status") or {}).get("from", "native"),
         status_property=(block.get("status") or {}).get("property"),
         model_table_from=(block.get("model_metric_table") or {}).get("from", "columns"),
@@ -168,6 +169,14 @@ def catalog_key_of(adapter: str, address: str) -> str:
     key whichever of the two its base URL names."""
     address = address.strip().lower().rstrip("/").replace("://127.0.0.1:", "://localhost:")
     return hashlib.sha256(f"{adapter}:{address}".encode("utf-8")).hexdigest()[:8]
+
+
+def catalog_key_for(catalog_id: str | None, adapter: str, address: str) -> str:
+    """The key of a configured catalog (C8c). With catalog.id set it is made from that name alone, so moving the catalog to
+    another address, or reading the made-up copy of it, keeps every signed link; without one, from the address."""
+    if catalog_id is None:
+        return catalog_key_of(adapter, address)
+    return hashlib.sha256(f"catalog:{catalog_id}".encode("utf-8")).hexdigest()[:8]
 
 
 def person_ref(kind: str, catalog_id: Any) -> str:

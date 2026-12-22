@@ -161,12 +161,19 @@ def run(project: Project, where: str | None, if_configured: bool) -> int:
     return 1 if trouble else 0
 
 
+def _signed_choices(project: Project) -> dict:
+    """The signed business or supporting choices (R-057). They are in the ledger, which is loaded only here, to read them
+    (a safety check holds scan_model.py to that)."""
+    from countersign_core import pbi_items
+    return pbi_items.signed_choices(project)
+
+
 def run_checks(project: Project, where: str | None, if_configured: bool, expect_fixture: bool) -> int:
     guard = data_file_guard(project)
     if guard is not None:
         return guard
     try:
-        report = model_rules.run(project, where=where)
+        report = model_rules.run(project, where=where, choices=_signed_choices(project))
         keep = pm_setting(project, "model_source.keep_runs")
     except SettingsError as e:
         print(f"Settings problem, nothing checked:\n{e}")

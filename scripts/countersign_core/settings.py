@@ -92,6 +92,7 @@ OPENMETADATA_PORT = 8585
 OPENMETADATA_SCHEME = "http"
 _RELEASE = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
 _FIELD_KEY = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_CATALOG_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
 _STATUS_WORD = re.compile(r"[A-Za-z][A-Za-z0-9 _\-]{0,63}")
 # Settings that moved, so an old file gets a pointer instead of "unknown key".
 MOVED = {"conventions.metric_table": "catalog.metric_table", "conventions.catalog_statuses": "catalog.statuses",
@@ -516,6 +517,13 @@ def _catalog_word(key: str, value: Any, _: Project | None) -> list[str]:
         return []
     return [f"{key}: must be a catalog field or type name on one line, up to {MAX_CATALOG_WORD} characters, "
             f"found {_kind(value) if not isinstance(value, str) else 'text that is empty, too long or on several lines'}"]
+
+
+def _catalog_id(key: str, value: Any, _: Project | None) -> list[str]:
+    if value is None or (isinstance(value, str) and _CATALOG_ID.fullmatch(value)):
+        return []
+    return [f"{key}: must be null or a short name of up to 50 lowercase letters, digits and hyphens, starting with a letter or "
+            f"digit, found {_kind(value) if not isinstance(value, str) else 'other text'}"]
 
 
 def _optional_catalog_word(key: str, value: Any, project: Project | None) -> list[str]:
@@ -1416,6 +1424,8 @@ SHAPE: dict = {
     "catalog": {
         "sensitivity": Leaf(_any_level, "built; the level of what the catalog holds (names, definitions); people are "
                                         "always restricted"),
+        "id": Leaf(_catalog_id, "built (C8c); this catalog's short name in Countersign. Signed metric links hold a hash of it, "
+                                "never the catalog's address, so changing it voids them. null: links can't be signed"),
         "fixture_shape": Leaf(_one_of(CATALOG_SHAPES), "built; which recorded shape the fixture catalog answers in"),
         "keep_runs": Leaf(_keep_runs, "built; saved catalog reads kept in scans/catalog/ per adapter and catalog"),
         "max_age_hours": Leaf(_whole_number(1, 720), "built; the catalog checks show not checked on an older read"),

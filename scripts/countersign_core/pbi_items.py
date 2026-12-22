@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import ledger, model_drafting as md, snapshots
+from . import ledger, metric_link, model_drafting as md, snapshots
 from .fingerprint import canonical
 from .items import Item
 from .ledger_store import ledger_store
@@ -167,9 +167,25 @@ class Models:
         return run, None, "it isn't in the model any more"
 
 
+def signed_choices(project: Project) -> dict[tuple[str, str], str]:
+    """(model key, lineageTag) -> business metric or supporting measure, as signed (R-057, C8c). A revoked choice, or one whose
+    signed definition can't be read, is left out: the convention then applies."""
+    found = {}
+    for key, entry in ledger.latest_by_item(ledger.entries(ledger_store(project))).items():
+        if not metric_link.is_link(key) or entry.get("action") != "sign":
+            continue
+        try:
+            signed = snapshots.read_snapshot(project, entry["fingerprint"])
+        except snapshots.SnapshotError:
+            continue
+        if signed is not None:
+            found[(signed["model"], signed["lineage_tag"])] = signed["classification"]
+    return found
+
+
 def load(project: Project) -> Models:
     """Read every configured model. Raises SettingsError on a broken setting."""
-    runs, problem = md.load_models(project, drafting=False)
+    runs, problem = md.load_models(project, drafting=False, choices=signed_choices(project))
     keys = [r.key for r in runs]
     for run in runs:
         if run.key != md.HIDDEN_ITEM and keys.count(run.key) > 1:

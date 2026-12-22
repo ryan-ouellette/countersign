@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; checked against the owner's local OpenMetadata 2.1.2 on 2026-12-21 (scan_catalog.py --compare-fixture: field paths and types only); not a recording, and every value is made up. Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension,columns&limit=100: the catalog's record of two Power BI models, each with Countersign's model key in a custom property.",
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; checked against the owner's local OpenMetadata 2.1.2 on 2026-12-21 (scan_catalog.py --compare-fixture: field paths and types only); not a recording, and every value is made up. Read by countersign_core/catalog_fixture.py. GET /api/v1/dashboard/datamodels?fields=owners,extension,columns&limit=100: the catalog's record of four Power BI models (two of Contoso's; FEC and FEC Archive, C8c), each with Countersign's model key in a custom property.",
  "answers": [
   {
    "data": [
@@ -113,10 +113,103 @@
      "tags": [],
      "entityStatus": "Unprocessed",
      "href": "http://localhost:8585/api/v1/dashboard/datamodels/7a1d0000-0000-4000-8000-0000000000b2"
+    },
+    {
+     "id": "7a1d0000-0000-4000-8000-0000000000b3",
+     "name": "FEC",
+     "fullyQualifiedName": "fec_powerbi.model.FEC",
+     "displayName": "FEC",
+     "description": "",
+     "dataModelType": "PowerBIDataModel",
+     "service": {
+      "id": "2e1f0000-0000-4000-8000-0000000000aa",
+      "type": "dashboardService",
+      "name": "fec_powerbi",
+      "fullyQualifiedName": "fec_powerbi",
+      "displayName": "fec_powerbi",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/services/dashboardServices/2e1f0000-0000-4000-8000-0000000000aa"
+     },
+     "serviceType": "PowerBI",
+     "columns": [],
+     "owners": [],
+     "extension": {
+      "modelKey": "fec"
+     },
+     "version": 0.1,
+     "updatedAt": 1766401100000,
+     "updatedBy": "fec-analysts",
+     "deleted": false,
+     "tags": [],
+     "entityStatus": "Unprocessed",
+     "href": "http://localhost:8585/api/v1/dashboard/datamodels/7a1d0000-0000-4000-8000-0000000000b3"
+    },
+    {
+     "id": "7a1d0000-0000-4000-8000-0000000000b4",
+     "name": "FEC Archive",
+     "fullyQualifiedName": "fec_powerbi.model.FEC Archive",
+     "displayName": "FEC Archive",
+     "description": "",
+     "dataModelType": "PowerBIDataModel",
+     "service": {
+      "id": "2e1f0000-0000-4000-8000-0000000000aa",
+      "type": "dashboardService",
+      "name": "fec_powerbi",
+      "fullyQualifiedName": "fec_powerbi",
+      "displayName": "fec_powerbi",
+      "deleted": false,
+      "description": "",
+      "href": "http://localhost:8585/api/v1/services/dashboardServices/2e1f0000-0000-4000-8000-0000000000aa"
+     },
+     "serviceType": "PowerBI",
+     "columns": [
+      {
+       "name": "Expenditures",
+       "dataType": "TABLE",
+       "fullyQualifiedName": "fec_powerbi.model.FEC Archive.Expenditures",
+       "children": [
+        {
+         "name": "Transaction ID",
+         "dataType": "STRING",
+         "fullyQualifiedName": "fec_powerbi.model.FEC Archive.Expenditures.Transaction ID",
+         "tags": [],
+         "children": []
+        },
+        {
+         "name": "Amount",
+         "dataType": "DECIMAL",
+         "fullyQualifiedName": "fec_powerbi.model.FEC Archive.Expenditures.Amount",
+         "tags": [],
+         "children": []
+        },
+        {
+         "name": "Expenditure Date",
+         "dataType": "DATE",
+         "fullyQualifiedName": "fec_powerbi.model.FEC Archive.Expenditures.Expenditure Date",
+         "tags": [],
+         "children": []
+        }
+       ],
+       "dataTypeDisplay": "table",
+       "tags": []
+      }
+     ],
+     "owners": [],
+     "extension": {
+      "modelKey": "fec-archive"
+     },
+     "version": 0.1,
+     "updatedAt": 1766401101000,
+     "updatedBy": "fec-analysts",
+     "deleted": false,
+     "tags": [],
+     "entityStatus": "Unprocessed",
+     "href": "http://localhost:8585/api/v1/dashboard/datamodels/7a1d0000-0000-4000-8000-0000000000b4"
     }
    ],
    "paging": {
-    "total": 2
+    "total": 4
    }
   }
  ]

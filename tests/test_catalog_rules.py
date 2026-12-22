@@ -16,15 +16,15 @@ from tests.support import MODEL_FIXTURE_REL, ROOT, ScanProject
 import scan_catalog
 from countersign_core import catalog_rules as R
 from countersign_core import catalog_store as S
-from countersign_core import pbip_model as pm
+from countersign_core import pbi_links, pbip_model as pm
 from countersign_core import rules, settings_edit, tmdl
 from countersign_core.service_scan import identity_patterns
 from countersign_core.settings import SettingsError, load_settings
 
 SALES = "model contoso-sales"
-KEY = "2d5b5577"                                    # the made-up catalog's key
+KEY = "adce0b99"                                    # the made-up catalog's key
 A = lambda n: f"3f2b6c1e-0000-4000-8000-0000000000a{n}"       # noqa: E731
-LINK = '\t\tannotation Countersign_MetricLink = {"v":1,"catalog":"2d5b5577","metric":"%s","id":"%s","signed":null}\n'
+LINK = '\t\tannotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"%s","id":"%s","signed":null}\n'
 PEOPLE_TEXT = ("Jordan Sample", "Alex Example", "Taylor Placeholder", "Sales Analytics", "contoso.example\"", "jordan@")
 
 
@@ -60,7 +60,7 @@ class CatalogChecksTest(ScanProject):
         return LINK % (uid, shown)
 
     def report(self, **kw) -> R.CatalogReport:
-        return R.run(self.project, **kw)
+        return R.run(self.project, links=pbi_links.facts(self.project), **kw)
 
     def found(self, report: R.CatalogReport, rule: str, subject: str) -> R.Finding:
         hits = [f for f in report.findings if f.rule_id == rule and f.subject == subject]
@@ -73,13 +73,13 @@ class CatalogChecksTest(ScanProject):
         expected = R.expected_rows(self.project)
         rows = [r for r in expected["rows"] if r["group"] != "model fec"]      # this project reads only Contoso
         self.assertEqual(R.compare_expected(self.report(), {"rows": rows}, {r["group"] for r in rows}), [])
-        self.assertEqual(self.report().counts(), {"passed": 19, "failed": 6, "not checked": 3, "nothing to check": 3})
+        self.assertEqual(self.report().counts(), {"passed": 29, "failed": 13, "not checked": 8, "nothing to check": 3})
 
     def test_the_pipelines_comparison_with_the_fec_model_too(self):
         self.set("model_source.folders", [MODEL_FIXTURE_REL, str(ROOT / "powerbi" / "FEC.SemanticModel")])
         code, out = self.run_cli("--checks", "--expect-fixture")
         self.assertEqual(code, 0, out)
-        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (35 rows;", out)
+        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (59 rows;", out)
         self.assertIn("[FAIL] catalog.metric_table  fec: 3 business-metric measures, no table with a METRIC_ID column.", out)
 
     def test_a_difference_from_the_pinned_rows_exits_3(self):
@@ -93,8 +93,8 @@ class CatalogChecksTest(ScanProject):
         code, out = self.run_cli("--checks")
         self.assertEqual(code, 0)
         self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up", out)
-        self.assertIn("contoso-sales: links: 3 found in the model, 0 signed (signing links comes in C8c)", out)
-        self.assertIn("Catalog checks: 19 passed, 6 failed, 3 not checked, 3 nothing to check (1 reserved check not built: "
+        self.assertIn("contoso-sales: links: 3 found in the model, 0 signed and in the model", out)
+        self.assertIn("Catalog checks: 29 passed, 13 failed, 8 not checked, 3 nothing to check (1 reserved check not built: "
                       "not counted). Not checked never counts as passing.", out)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, out)
@@ -143,7 +143,8 @@ class CatalogChecksTest(ScanProject):
         f = self.found(self.report(), R.UNLINKED, "MET-0103 Average order value")
         self.assertEqual((f.status, f.reasons),
                          (rules.FAILED, ["the catalog says contoso-sales covers it, but no measure links to it"]))
-        self.assertEqual(self.found(self.report(), R.UNLINKED, "MET-0101 Net revenue").status, rules.PASSED)
+        self.assertEqual(self.found(self.report(), R.UNLINKED, "MET-0101 Net revenue").reasons,
+                         ["a measure links to it, but nobody signed that link"])          # signed ones: test_metric_links.py
 
     def test_check_2_a_link_the_catalog_doesnt_list_for_the_model(self):
         f = self.found(self.report(), R.UNKNOWN, "Sales[Order Count]")
@@ -277,22 +278,27 @@ class CatalogChecksTest(ScanProject):
         self.assertEqual(with_links.content_fingerprint, without.content_fingerprint)
         self.assertEqual([m.fingerprint for m in with_links.measures], [m.fingerprint for m in without.measures])
         links = {m.name: m.metric_link for m in with_links.measures if m.metric_link}
-        self.assertEqual(links["Order Count"], {"catalog": KEY, "metric": A(2), "id": "MET-0109", "signed": None})
+        self.assertEqual(links["Order Count"], {"classification": "business_metric", "catalog": KEY, "metric": A(2), "id": "MET-0109", "signed": None})
         self.assertFalse(any(m.metric_link or m.link_problem for m in without.measures))
 
     def test_a_bad_annotation_is_a_problem_never_a_link(self):
         def link_of(value: str):
             node = tmdl.parse(f"table T\n\tmeasure M = 1\n\t\tannotation Countersign_MetricLink = {value}\n", "x.tmdl")[0]
             return pm.metric_link_of(node.child("measure")[0])
-        good = '{"v":1,"catalog":"2d5b5577","metric":"m1","id":"MET-0101","signed":"sha256:0123abcd"}'
-        self.assertEqual(link_of(good), ({"catalog": KEY, "metric": "m1", "id": "MET-0101", "signed": "sha256:0123abcd"}, None))
-        for value, why in (("not json", "its value isn't JSON"), ("[1]", "its value isn't a JSON object"),
-                           ('{"v":2,"catalog":"2d5b5577","metric":"m"}', "v must be 1"),
+        good = '{"v":1,"catalog":"adce0b99","metric":"m1","id":"MET-0101","signed":"sha256:0123abcd"}'
+        self.assertEqual(link_of(good), ({"classification": "business_metric", "catalog": KEY, "metric": "m1", "id": "MET-0101",
+                                          "signed": "sha256:0123abcd"}, None))
+        self.assertEqual(link_of('{"v":1,"classification":"supporting_measure","signed":null}'),
+                         ({"classification": "supporting_measure", "catalog": None, "metric": None, "id": None, "signed": None}, None))
+        for value, why in (('{"v":1,"classification":"other"}', "classification must be business_metric or supporting_measure"),
+                           ('{"v":1,"classification":"supporting_measure","id":"MET-0101"}', "a supporting measure links no metric"),
+                           ("not json", "its value isn't JSON"), ("[1]", "its value isn't a JSON object"),
+                           ('{"v":2,"catalog":"adce0b99","metric":"m"}', "v must be 1"),
                            ('{"v":1,"catalog":"x","metric":"m"}', "catalog must be a catalog key (8 hex characters)"),
-                           ('{"v":1,"catalog":"2d5b5577","metric":""}', "metric must be the catalog's ID for the metric"),
-                           ('{"v":1,"catalog":"2d5b5577","metric":"m","signed":"yes"}',
+                           ('{"v":1,"catalog":"adce0b99","metric":""}', "metric must be the catalog's ID for the metric"),
+                           ('{"v":1,"catalog":"adce0b99","metric":"m","signed":"yes"}',
                             "signed must be null or sha256: and 8 hex characters"),
-                           ('{"v":1,"catalog":"2d5b5577","metric":"m","owner":"x"}', "unknown key owner")):
+                           ('{"v":1,"catalog":"adce0b99","metric":"m","owner":"x"}', "unknown key owner")):
             self.assertEqual(link_of(value), (None, why), value)
         node = tmdl.parse("table T\n\tmeasure M = 1\n\t\tannotation PBI_FormatHint = {\"isGeneralNumber\":true}\n", "x.tmdl")[0]
         self.assertEqual(pm.metric_link_of(node.child("measure")[0]), (None, None))      # Desktop's own: left alone
@@ -308,7 +314,7 @@ class CatalogChecksTest(ScanProject):
                       section.check_lines)
         self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up",
                       section.check_lines)
-        self.assertEqual(len(section.check_failed), 6)
+        self.assertEqual(len(section.check_failed), 13)
         joined = "\n".join(section.check_lines + section.check_failed + section.check_not_checked)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, joined)

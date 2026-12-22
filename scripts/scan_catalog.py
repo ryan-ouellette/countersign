@@ -21,12 +21,14 @@ Usage (from the project root):
                                                    (fixtures/catalog/contoso/previous/), so a --read after it shows what
                                                    changed
     python scripts/scan_catalog.py --checks        the catalog checks on the newest saved read and the configured Power BI
-                                                   models (countersign_core/catalog_rules.py): R-061, R-060 checks 1, 2
+                                                   models (countersign_core/catalog_rules.py): R-061, R-056, R-060 checks 1, 2
                                                    and 4 (check 3 reserved), R-052, R-059, R-053, and R-063 as notes.
                                                    Worked out each time, never saved; nothing is read from the catalog
         --where MODEL                              only that model's checks (its key, such as contoso-sales)
         --expect-fixture                           compare with fixtures/catalog/contoso/expected_checks.json (the
                                                    pipeline); a difference exits 3
+    python scripts/scan_catalog.py --metrics       the metrics in the newest saved read (ID, name, status, stable ID), for
+                                                   sign.py sign --link; no person and no description
     python scripts/scan_catalog.py --compare-fixture [RUN_ID]   a saved live OpenMetadata read's answers against the
                                                    made-up catalog's: field paths, types and counts only, never a value
                                                    (fixtures/catalog/field_names.json); the newest read by default
@@ -69,6 +71,13 @@ def _client_module():
     return openmetadata_api
 
 
+def _signed_links(project: Project):
+    """Which metric links are signed (C8c). That is in the ledger, which is loaded only here, to read it, for --checks (a
+    safety check holds scan_catalog.py to that)."""
+    from countersign_core import pbi_links
+    return pbi_links.facts(project)
+
+
 def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -100,6 +109,8 @@ def main(argv: list[str] | None = None, project: Project | None = None, *, trans
     parser.add_argument("--where", metavar="MODEL", help="with --checks: only this model")
     parser.add_argument("--expect-fixture", action="store_true",
                         help="with --checks: compare with the made-up catalog's expected_checks.json")
+    parser.add_argument("--metrics", action="store_true",
+                        help="list the metrics in the newest saved read: ID, name, status and stable ID")
     parser.add_argument("--list", action="store_true", help="list saved reads, newest first")
     parser.add_argument("--show", metavar="RUN_ID", help="show one saved read")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: adapter none exits 0")
@@ -122,6 +133,8 @@ def main(argv: list[str] | None = None, project: Project | None = None, *, trans
     try:
         if args.compare_fixture is not None:
             return compare_command(project, args.compare_fixture or None)
+        if args.metrics:
+            return metrics_command(project, adapter)
         if args.show:
             saved = catalog_store.load(project, catalog_store.resolve(project, args.show))
             for line in catalog_store.summary_lines(saved, *model_keys(project)):
@@ -232,7 +245,8 @@ def live_read(project: Project, block: Mapping, config: catalog.CatalogConfig, *
         with catalog_store.lock(project):
             started = _now()
             read, info = catalog_openmetadata.read(client, config, block,
-                                                   catalog.catalog_key_of("openmetadata", base_url), notify=print)
+                                                   catalog.catalog_key_for(config.catalog_id, "openmetadata", base_url),
+                                                   notify=print)
             record = catalog_store.record_of(read, started, _now(), {k: block[k] for k in SAVED_SETTINGS})
             record["openmetadata"] = {**info, "base_url": base_url.rstrip("/"),
                                       "token_expires": client.token_expires.date().isoformat()
@@ -275,9 +289,31 @@ def compare_command(project: Project, run_id: str | None) -> int:
     return 0
 
 
+def metrics_command(project: Project, adapter: str) -> int:
+    """The metrics a link can name (sign.py sign --link ... --metric). No description, no person, no catalog call."""
+    saved = catalog_store.latest_for(project, adapter) if adapter != "none" else None
+    if saved is None:
+        print("No catalog is configured (adapters.governance_catalog is none)." if adapter == "none"
+              else "No saved catalog read yet: run python scripts/scan_catalog.py --read")
+        return 1
+    part = (saved.get("parts") or {}).get("metrics") or {}
+    print(f"Metrics in catalog read {saved['run_id']} ({adapter}{', the made-up catalog' if saved.get('stand_in') else ''}; "
+          f"catalog key {saved['catalog_key']})")
+    if part.get("state") != catalog_store.PRESENT:
+        print(f"Not the whole list: part metrics is {part.get('state', 'missing')}")
+    metrics = (saved.get("read") or {}).get("metrics") or []
+    rows = [(m.get("display_id") or "(no ID yet)", m.get("display_name") or m.get("name") or "(name withheld)",
+             m.get("status") or "(no status)", m["uid"]) for m in metrics]
+    rows.sort(key=lambda r: (r[0].startswith("("), r[0], r[1]))
+    for row in [("ID", "Name", "Status", "Stable ID"), *rows]:
+        print("  " + "  ".join(cell.ljust(max(len(r[i]) for r in [("ID", "Name", "Status", ""), *rows]))
+                               for i, cell in enumerate(row)).rstrip())
+    return 0
+
+
 def checks_command(project: Project, where: str | None, expect: bool, if_configured: bool) -> int:
     try:
-        report = catalog_rules.run(project, where=where)
+        report = catalog_rules.run(project, where=where, links=_signed_links(project))
     except SettingsError as e:
         print(f"Catalog checks stopped before anything was checked.\n{e}", file=sys.stderr)
         return 1

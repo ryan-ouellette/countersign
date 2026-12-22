@@ -1,10 +1,10 @@
 {
   "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
   "counts": {
-    "passed": 19,
-    "failed": 7,
+    "passed": 29,
+    "failed": 18,
     "not checked": 6,
-    "nothing to check": 3
+    "nothing to check": 6
   },
   "rows": [
     {
@@ -16,6 +16,36 @@
       "notes": [
         "table Metrics, column METRIC_ID"
       ]
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model contoso-sales",
+      "subject": "Sales[Net Revenue]",
+      "status": "failed",
+      "reasons": [
+        "the model says MET-0101 Net revenue, and nobody signed that"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model contoso-sales",
+      "subject": "Sales[Order Count]",
+      "status": "failed",
+      "reasons": [
+        "the model says MET-0109 Distinct orders, and nobody signed that"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model contoso-sales",
+      "subject": "Sales[Margin %]",
+      "status": "failed",
+      "reasons": [
+        "the model says MET-0101 Net revenue, and nobody signed that"
+      ],
+      "notes": []
     },
     {
       "rule": "catalog.coverage.unknown_to_catalog",
@@ -51,8 +81,10 @@
       "rule": "catalog.coverage.unlinked_metric",
       "group": "model contoso-sales",
       "subject": "MET-0101 Net revenue",
-      "status": "passed",
-      "reasons": [],
+      "status": "failed",
+      "reasons": [
+        "a measure links to it, but nobody signed that link"
+      ],
       "notes": []
     },
     {
@@ -96,22 +128,62 @@
       "notes": []
     },
     {
-      "rule": "catalog.coverage.unlinked_metric",
+      "rule": "catalog.link.signed",
       "group": "model fec",
       "subject": "fec",
-      "status": "not checked",
-      "reasons": [
-        "the catalog has no record for model fec"
-      ],
-      "notes": []
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "no link signed or in the model"
+      ]
     },
     {
       "rule": "catalog.coverage.unknown_to_catalog",
       "group": "model fec",
       "subject": "fec",
-      "status": "not checked",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "no measure links to a catalog metric"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec",
+      "subject": "MET-0001 Total independent expenditures",
+      "status": "failed",
       "reasons": [
-        "the catalog has no record for model fec"
+        "the catalog says fec covers it, but no measure links to it"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec",
+      "subject": "MET-0002 Independent expenditures opposing",
+      "status": "failed",
+      "reasons": [
+        "the catalog says fec covers it, but no measure links to it"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec",
+      "subject": "MET-0003 Candidates targeted",
+      "status": "failed",
+      "reasons": [
+        "the catalog says fec covers it, but no measure links to it"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec",
+      "subject": "MET-0004 Share of spending opposing",
+      "status": "failed",
+      "reasons": [
+        "the catalog says fec covers it, but no measure links to it"
       ],
       "notes": []
     },
@@ -119,11 +191,11 @@
       "rule": "catalog.coverage.one_metric_two_measures",
       "group": "model fec",
       "subject": "fec",
-      "status": "not checked",
-      "reasons": [
-        "the catalog has no record for model fec"
-      ],
-      "notes": []
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "no usable link"
+      ]
     },
     {
       "rule": "catalog.model_shell",
@@ -142,6 +214,26 @@
       "status": "not checked",
       "reasons": [
         "Contoso Finance has a catalog record but isn't in model_source.folders"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.model_shell",
+      "group": "model fec-archive",
+      "subject": "fec-archive",
+      "status": "failed",
+      "reasons": [
+        "the catalog's record lists 1 metric but no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec-archive",
+      "subject": "fec-archive",
+      "status": "not checked",
+      "reasons": [
+        "FEC Archive has a catalog record but isn't in model_source.folders"
       ],
       "notes": []
     },
@@ -338,6 +430,142 @@
       "notes": [
         "retired"
       ]
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0001 Total independent expenditures",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "Approved: accepted"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0001 Total independent expenditures",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0001 Total independent expenditures",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0002 Independent expenditures opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "Approved: accepted"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0002 Independent expenditures opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0002 Independent expenditures opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0003 Candidates targeted",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "In Review: in_progress"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0003 Candidates targeted",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0003 Candidates targeted",
+      "status": "failed",
+      "reasons": [
+        "description is shorter than 60 characters"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0004 Share of spending opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "In Review: in_progress"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0004 Share of spending opposing",
+      "status": "failed",
+      "reasons": [
+        "empty: denominator (a ratio)"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0004 Share of spending opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0005 Super PAC independent expenditures",
+      "status": "not checked",
+      "reasons": [
+        "status \"Rejected\" isn't in catalog.statuses: add it to the map"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0005 Super PAC independent expenditures",
+      "status": "not checked",
+      "reasons": [
+        "status \"Rejected\" isn't in catalog.statuses: add it to the map"
+      ],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0005 Super PAC independent expenditures",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
     }
   ]
 }

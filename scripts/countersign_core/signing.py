@@ -24,6 +24,9 @@ Power BI items (pbi:...; pbi_items.py) go through the same plan, commit and revo
 the dbt rubric rules and tests: see pbi_items.to_sign. A best guess needs confirm_best_guess. With from_model (C7) the person
 signs the description the model already holds instead of a draft.
 
+A Power BI measure's metric link, or the choice that it is a supporting measure (pbilink:...; pbi_links.py, C8c), is planned
+with plan_link and goes through the same commit, batch and revoke.
+
 Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
 """
 
@@ -32,7 +35,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import ledger, pbi_items, rules, snapshots
+from . import ledger, metric_link, pbi_items, pbi_links, rules, snapshots
 from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
@@ -95,6 +98,7 @@ class ItemCheck:
     added_with: str | None = None       # set when a model's sign-off pulled this item in
     not_checked: list[str] = field(default_factory=list)   # checks that couldn't run: they block too
     pbi: pbi_items.ToSign | None = None  # a Power BI item: the draft being signed, for the person to read
+    link: pbi_links.ToSign | None = None  # a metric link: what the person reads before confirming
     exception: bool = False              # in a batch: the person added it back by name
 
     @property
@@ -119,6 +123,7 @@ class SignPlan:
     ledger_head: str | None = None       # the ledger's head when planned: commit appends only onto that head
     confirmed_best_guess: bool = False   # Power BI items: the person confirmed signing a best guess
     from_model: bool = False             # Power BI items: the text signed is the model's own, not a draft
+    wish: pbi_links.Wish | None = None   # plan_link: what the person asked to link
 
     @property
     def identity_shown(self) -> str:
@@ -235,6 +240,33 @@ def _pbi_checks(project: Project, keys: list[str], signer: str, signed_on: str,
     return checks, problems, skipped
 
 
+def _link_check(ready: pbi_links.ToSign, signer: str, signed_on: str) -> ItemCheck:
+    check = ItemCheck(ready.item, ready.status, signed_on, list(ready.problems), link=ready, not_checked=list(ready.not_checked))
+    if ready.item.owner and ready.item.owner != signer:
+        check.problems.append(f"the owner is {ready.item.owner}; only the owner can sign it")
+    return check
+
+
+def plan_link(project: Project | None, wish: pbi_links.Wish, signer: str, *, identity: Identity | None = None,
+              today: dt.date | None = None, role: str | None = None, source: IdentitySource | None = None) -> SignPlan:
+    """One measure's metric, or the choice that it is a supporting measure (C8c). Checks everything, writes nothing.
+    identity and source: tests only."""
+    project = project or Project()
+    head = ledger_store(project).head()
+    who, problems, ctx = _context(project, signer, identity, role, {}, source)
+    ready = pbi_links.to_sign(project, pbi_items.load(project), pbi_links.load_catalog(project), wish)
+    checks, skipped = [], []
+    if ready.already:
+        skipped.append(f"{ready.key}: already signed")
+        problems.append("nothing to sign")
+    elif ready.item is None:
+        problems += [f"{ready.key}: {p}" for p in ready.problems] + [f"{ready.key}: not checked: {n}" for n in ready.not_checked]
+    else:
+        checks.append(_link_check(ready, signer, (today or dt.date.today()).isoformat()))
+    return SignPlan(project, signer, who.identity, "sign", checks, problems, skipped, rubric_version(ctx.rubric),
+                    rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, wish=wish)
+
+
 def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
     item = check.item
     if item.owner and item.owner != signer:
@@ -337,6 +369,12 @@ def commit(plan: SignPlan) -> list[dict]:
         if {c.item.id: c.item.fingerprint for c in again if c.ok} != pbi_planned:
             raise ledger.LedgerConflict("Not signed: a draft, its evidence, its item or its description changed since it was shown. "
                                         "Review it again. Nothing was written.")
+    for check in plan.checks:
+        if check.link is not None:
+            now = pbi_links.to_sign(plan.project, pbi_items.load(plan.project), pbi_links.load_catalog(plan.project), plan.wish)
+            if now != check.link:
+                raise ledger.LedgerConflict("Not signed: the measure, the model or the catalog's metric changed since it was "
+                                            "shown. Look at it again. Nothing was written.")
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
     for check in plan.checks:
         snapshots.write_snapshot(plan.project, check.item)
@@ -378,7 +416,8 @@ BULK_STATUSES = {"unsigned": ledger.UNSIGNED, "edited": ledger.EDITED, "older-ru
                  "changed-in-model": pbi_items.CHANGED_IN_MODEL, "revoked": ledger.REVOKED}
 BULK_DEFAULT = ("unsigned", "edited", "older-rubric", "changed-in-model")   # a revoked item was withdrawn on purpose: ask for it
 BULK_DBT_KINDS = ("model", "dimension", "entity", "metric")    # never a filing review: each is its own decision
-BULK_KINDS = (*pbi_items.KINDS, *BULK_DBT_KINDS)
+LINK = "link"                              # metric links (C8c): only when asked for, never along with descriptions
+BULK_KINDS = (*pbi_items.KINDS, LINK, *BULK_DBT_KINDS)
 
 
 @dataclass
@@ -419,6 +458,7 @@ class _Picked:
     known: set[str] = field(default_factory=set)                        # the names --model could mean
     not_owned: dict[tuple[str, str | None], int] = field(default_factory=dict)
     other_status: dict[str, int] = field(default_factory=dict)
+    shown_as: dict[str, str] = field(default_factory=dict)              # a link's item ID -> its measure, for a person to read
 
 
 @dataclass
@@ -457,7 +497,7 @@ def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, 
           role: str | None, source: IdentitySource | None) -> _Picked:
     """Every item the filters pick, checked as single sign-off checks it."""
     head = ledger_store(project).head()
-    items = {} if filters.from_model or filters.kind in pbi_items.KINDS else load_items(project)
+    items = {} if filters.from_model or filters.kind in (*pbi_items.KINDS, LINK) else load_items(project)
     who, problems, ctx = _context(project, signer, identity, role, items, source)
     picked = _Picked(who, ctx, head, problems + _bulk_problems(project, who)[0])
     picked.known = {i.name for i in items.values() if i.kind == "model"}
@@ -465,6 +505,8 @@ def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, 
     _pick_dbt(picked, items, signer, filters, signed_on, wanted)
     if filters.kind is None or filters.kind in pbi_items.KINDS:
         _pick_pbi(picked, signer, filters, signed_on, wanted)
+    if filters.kind == LINK:
+        _pick_links(picked, signer, filters, signed_on, wanted)
     for (model, owner), count in picked.not_owned.items():
         why = f"the owner is {owner}" if owner else "the model has no owner, so each item is signed on its own"
         picked.left_out.append(LeftOut(f"{count} item(s) of {model}", why))
@@ -557,6 +599,54 @@ def _pick_pbi(picked: _Picked, signer: str, filters: BatchFilters, signed_on: st
                                                                "a newer draft") + ": sign those on their own")
 
 
+def _pick_links(picked: _Picked, signer: str, filters: BatchFilters, signed_on: str, wanted: set[str]) -> None:
+    """Every measure with one clear proposal (pbi_links.propose). A measure that has a signed link is never given another here."""
+    project = picked.ctx.project
+    models, catalog = pbi_items.load(project), pbi_links.load_catalog(project)
+    picked.known |= {run.key for run in models.runs}
+    if models.problem:
+        picked.left_out.append(LeftOut("every metric link", f"not checked: {models.problem}"))
+        return
+    picked.left_out += [LeftOut(run.name, f"not checked: {run.refused}") for run in models.runs
+                        if run.context is None and filters.takes(run.key)]
+    found = pbi_links.statuses(project, models, catalog)
+    for run, measure, status, wish, why in pbi_links.offers(models, catalog, found):
+        if not filters.takes(run.key):
+            continue
+        entry = status.entry if status is not None else None
+        if entry is not None and entry.get("action") == "sign":
+            picked.already.append(status.item)
+            if status.status not in (ledger.SIGNED, pbi_items.NOT_IN_MODEL):
+                picked.notes.append(f"{measure} is signed as {status.target or 'a link that can no longer be read'}, but "
+                                    f"{status.reason or status.status}: look at it on its own")
+            continue
+        if run.owner != signer:
+            picked.not_owned[(run.name, run.owner)] = picked.not_owned.get((run.name, run.owner), 0) + 1
+            continue
+        state = ledger.REVOKED if entry is not None else ledger.UNSIGNED
+        if state not in wanted:
+            picked.other_status[state] = picked.other_status.get(state, 0) + 1
+            continue
+        if wish is None:
+            picked.left_out.append(LeftOut(measure, why))
+            continue
+        ready = pbi_links.to_sign(project, models, catalog, wish, found)
+        if ready.item is None or ready.problems or ready.not_checked:
+            picked.left_out.append(LeftOut(measure, _why(ready.problems, ready.not_checked)))
+            continue
+        picked.checks[ready.key] = _link_check(ready, signer, signed_on)
+        picked.shown_as[ready.key] = measure
+        if ready.attention:
+            picked.attention[ready.key] = list(ready.attention)
+    same: dict[tuple[str, str], list[str]] = {}                   # two measures whose names are the same words
+    for key, check in picked.checks.items():
+        if check.link is not None and check.item.definition.get("metric"):
+            same.setdefault((check.item.model, check.item.definition["metric"]), []).append(key)
+    for keys in same.values():
+        for key in keys if len(keys) > 1 else []:
+            picked.attention.setdefault(key, []).append(f"{len(keys)} measures in this set would link the same metric")
+
+
 def _why(problems: list[str], not_checked: list[str]) -> str:
     return "; ".join(problems + [f"not checked: {n}" for n in not_checked])
 
@@ -572,7 +662,7 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
         + [s for s in filters.statuses if s not in BULK_STATUSES]
     if unknown:
         raise ledger.LedgerError(f"Not signed: unknown filter value {', '.join(map(repr, unknown))}")
-    if filters.from_model and filters.kind in BULK_DBT_KINDS:
+    if filters.from_model and filters.kind in (*BULK_DBT_KINDS, LINK):
         raise ledger.LedgerError(f"Not signed: only Power BI items can be signed from the model, not a {filters.kind}")
     if filters.model is None and filters.kind is None:
         raise ledger.LedgerError("Not signed: pick the set with --model or --kind")
@@ -581,7 +671,8 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
     if filters.model is not None and not any(filters.takes(name) for name in picked.known):
         problems.append(f"no model is called {filters.model} (known: {', '.join(sorted(picked.known)) or 'none'})")
     reasons = {o.item: o.reason for o in picked.left_out}
-    for name in dict.fromkeys(include):
+    by_measure = {measure: item_id for item_id, measure in picked.shown_as.items()}
+    for name in dict.fromkeys(by_measure.get(n, n) for n in include):
         if name in picked.attention:
             picked.checks[name].exception = True
         elif name in picked.checks:
@@ -589,7 +680,7 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
         else:
             problems.append(f"{name}: it can't be added back: {reasons.get(name, 'it is not in the set the filters pick')}")
     checks = [c for key, c in picked.checks.items() if key not in picked.attention or c.exception]
-    left_out = [LeftOut(key, "; ".join(why), True) for key, why in picked.attention.items()
+    left_out = [LeftOut(picked.shown_as.get(key, key), "; ".join(why), True) for key, why in picked.attention.items()
                 if not picked.checks[key].exception] + picked.left_out
     largest = _bulk_problems(project, picked.who)[1]
     if len(checks) > largest:
@@ -659,6 +750,8 @@ def _changed_since(batch: BatchPlan, now: _Picked) -> tuple[dict[str, str], set[
         elif now.attention.get(key, []) != batch.attention.get(key, []) \
                 or (check.pbi is not None and again.pbi.saved != check.pbi.saved):
             dropped[key] = "its draft or what needs a closer look changed since the summary was shown"
+        elif check.link is not None and again.link != check.link:
+            dropped[key] = "the measure or the catalog's metric changed since the summary was shown"
     for check in checks:                                          # a model never goes in without its parts
         lost = [c for c in check.item.children if c in dropped and c not in meanwhile]
         if lost and check.item.id not in dropped:
@@ -705,9 +798,10 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
     project = project or Project()
     store = ledger_store(project)
     head = store.head()                       # the ledger the status below is read from
-    if pbi_items.is_pbi(ref):                 # works for an item that is gone from the model too
-        item_id, latest = ref, pbi_items.latest_entries(project).get(ref)
-        run = pbi_items.load(project).run_for(ref)
+    if pbi_items.is_pbi(ref) or metric_link.is_link(ref):     # works for an item that is gone from the model too
+        source_of = pbi_links if metric_link.is_link(ref) else pbi_items
+        item_id, latest = ref, source_of.latest_entries(project).get(ref)
+        run = next((r for r in pbi_items.load(project).runs if r.key == ref.split(":")[1]), None) if ref.count(":") >= 2 else None
         owner = run.owner if run is not None else None
         kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
         has_signature = latest is not None and latest.get("action") == "sign"

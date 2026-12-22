@@ -180,7 +180,7 @@ class BestGuess(SigningProject):
         self.draft()
         out = io.StringIO()
         args = mock.Mock(items=[ORDERS], signer="sam-sample", role=None, dry_run=False, yes=True, confirm_best_guess=False,
-                         from_model=False)
+                         from_model=False, link=None)
         with mock.patch.object(sign, "Project", lambda: self.project), contextlib.redirect_stdout(out), \
                 mock.patch("countersign_core.identity.GitSigners.current", return_value=SAM):
             code = sign.cmd_sign(args)

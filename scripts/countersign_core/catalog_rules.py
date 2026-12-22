@@ -1,7 +1,7 @@
 """The catalog checks (Connectors C8a, commit 3; docs/plans/catalog.md, docs/catalog_checks.md), on the newest saved
 catalog read (catalog_store) and the configured Power BI models (pbip_model), with no catalog call.
 
-    run(project, now=None, where=None)   CatalogReport: every check, for every configured model and catalog metric
+    run(project, now=None, where=None, links=...)   CatalogReport: every check, for every configured model and catalog metric
 
 Model checks, one line per model, measure or covered metric:
     catalog.metric_table (R-061)                    a model with business-metric measures has a table holding
@@ -10,7 +10,9 @@ Model checks, one line per model, measure or covered metric:
                                                     record alone: its tables (or a true or false property,
                                                     catalog.model_metric_table). No such table fails only when the
                                                     record covers metrics; covering none is a note
-    catalog.coverage.unlinked_metric (R-060 1)      each metric the catalog says the model covers is linked from a measure
+    catalog.link.signed (R-056, C8c)                each link in the model, and each signed one, is signed and in the model
+    catalog.coverage.unlinked_metric (R-060 1)      each metric the catalog says the model covers has a signed link in the
+                                                    model; a link nobody signed doesn't count
     catalog.coverage.unknown_to_catalog (R-060 2)   each measure's link names a metric the catalog lists for the model
     catalog.coverage.definition_fit (R-060 3)       reserved (C8c): always "not built", left out of the roll-up
     catalog.coverage.one_metric_two_measures (R-060 4)  a metric is linked from one measure only
@@ -22,8 +24,9 @@ Metric checks, one line per catalog metric:
     catalog.metric.description (R-053)              rubric.yml's metrics description rule and the vague phrases
 And what changed since the read before (R-063, catalog.metric.changed): notes, never passed or failed.
 
-A link is a measure's Countersign_MetricLink annotation, read by pbip_model; whether it is signed comes in C8c, so every
-link here is read as it stands, and the count of signed links is 0. Not checked never counts as passed: no read, a read
+A link is a measure's Countersign_MetricLink annotation, read by pbip_model. Checks 2 and 4 look at every link as it stands.
+Whether a link is signed is in the ledger, which nothing here may read: the caller passes it in as plain data (links, a
+metric_link.Facts from pbi_links.facts), and without it those lines are not checked. Not checked never counts as passed: no read, a read
 older than catalog.max_age_hours, a part that wasn't read, a status not in the map, a model with no catalog record, a
 record with no model on disk, an annotation that can't be read, two measures sharing a lineageTag, a link to another
 catalog or to a metric no longer in it. Findings name models, tables, measures and metrics (their ID and name), never a
@@ -39,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from . import catalog, catalog_store, rules
+from . import catalog, catalog_store, metric_link, rules
 from .catalog_openmetadata import case_words, coverage_gap, missing_property_for
 from .project import Project
 from .rubric import check_rule, load_rubric
@@ -47,6 +50,7 @@ from .settings import load_setting
 
 METRIC_TABLE = "catalog.metric_table"
 MODEL_SHELL = "catalog.model_shell"
+LINK_SIGNED = "catalog.link.signed"
 UNLINKED = "catalog.coverage.unlinked_metric"
 UNKNOWN = "catalog.coverage.unknown_to_catalog"
 FIT = "catalog.coverage.definition_fit"
@@ -55,10 +59,10 @@ STATUS = "catalog.metric.status"
 REQUIRED = "catalog.metric.required_attributes"
 DESCRIPTION = "catalog.metric.description"
 CHANGED = "catalog.metric.changed"
-MODEL_RULES = (METRIC_TABLE, UNLINKED, UNKNOWN, TWO)
+MODEL_RULES = (METRIC_TABLE, LINK_SIGNED, UNLINKED, UNKNOWN, TWO)
 METRIC_RULES = (STATUS, REQUIRED, DESCRIPTION)
 RULE_ORDER = (METRIC_TABLE, MODEL_SHELL, *MODEL_RULES[1:], *METRIC_RULES)
-REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
+REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", LINK_SIGNED: "R-056", UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
                STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063"}
 SWITCH = {METRIC_TABLE: "metric_table", MODEL_SHELL: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", TWO: "consistency",
           REQUIRED: "required_attributes", DESCRIPTION: "weak_descriptions"}
@@ -183,7 +187,7 @@ def _metric_label(metric: Mapping[str, Any] | None, uid: str) -> str:
 
 
 def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, Any], saved: Mapping[str, Any],
-                    switches: Mapping[str, bool]) -> tuple[list[Finding], str | None]:
+                    switches: Mapping[str, bool], facts: metric_link.Facts) -> tuple[list[Finding], str | None]:
     from .model_rules import is_supporting
     group = f"model {model.key}"
     out: list[Finding] = []
@@ -216,11 +220,14 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
                                 f"{table_spec['id_column']} column. Countersign never adds one: the model's developer "
                                 "does (docs/catalog_checks.md)"]))
 
-    # R-060: the links against the catalog's coverage
+    shown = lambda m: f"{model.shown(m.table)}[{model.shown(m.name)}]"            # noqa: E731
     linked = [m for m in model.measures if m.metric_link or m.link_problem]
-    signed = sum(1 for m in linked if m.metric_link and m.metric_link.get("signed"))
-    link_line = (f"{model.key}: links: {len(linked)} found in the model, {signed} signed (signing links comes in C8c)"
-                 if linked else None)
+    mine = [f for f in facts.links if f.model == model.key]
+    out += _signed_findings(group, model.key, facts, mine, linked, {m.key: shown(m) for m in model.measures})
+
+    # R-060: the links against the catalog's coverage
+    signed = "not looked up" if facts.problem else sum(1 for f in mine if f.result == rules.PASSED)
+    link_line = f"{model.key}: links: {len(linked)} found in the model, {signed} signed and in the model" if linked or mine else None
     if not switches["consistency"]:
         for rule_id in (UNLINKED, UNKNOWN, TWO):
             out.append(Finding(rule_id, group, model.key, rules.NOT_CHECKED, ["catalog.checks.consistency is false"]))
@@ -246,7 +253,6 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
         if m.lineage_tag:
             tags[m.lineage_tag] = tags.get(m.lineage_tag, 0) + 1
     usable = []
-    shown = lambda m: f"{model.shown(m.table)}[{model.shown(m.name)}]"            # noqa: E731
     for m in linked:                                                     # check 2, one line per link
         link = m.metric_link
         if m.link_problem:
@@ -282,8 +288,14 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
             out.append(Finding(UNLINKED, group, label, rules.NOT_CHECKED, ["the catalog's coverage names a metric it doesn't hold"]))
         elif metric.get("meaning") == "retired":
             out.append(Finding(UNLINKED, group, label, NOTHING, [], ["retired"]))
-        elif any(m.metric_link["metric"] == uid for m in usable):
+        elif facts.problem and any(m.metric_link["metric"] == uid for m in usable):
+            out.append(Finding(UNLINKED, group, label, rules.NOT_CHECKED, [facts.problem]))
+        elif any(f.metric == uid and f.result == rules.PASSED for f in mine):
             out.append(Finding(UNLINKED, group, label, rules.PASSED))
+        elif any(f.metric == uid and f.waiting for f in mine):
+            out.append(Finding(UNLINKED, group, label, rules.FAILED, ["its link is signed, but not in the model yet"]))
+        elif any(m.metric_link["metric"] == uid for m in usable):
+            out.append(Finding(UNLINKED, group, label, rules.FAILED, ["a measure links to it, but nobody signed that link"]))
         else:
             out.append(Finding(UNLINKED, group, label, rules.FAILED,
                                [f"the catalog says {model.key} covers it, but no measure links to it"]))
@@ -303,6 +315,18 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
     if not by_metric:
         out.append(Finding(TWO, group, model.key, NOTHING, [], ["no usable link"]))
     return out, link_line
+
+
+def _signed_findings(group: str, key: str, facts: metric_link.Facts, mine: list[metric_link.Fact], linked: list,
+                     shown: Mapping[str, str]) -> list[Finding]:
+    """R-056: one line per link or choice, signed or found in the model."""
+    if facts.problem:
+        return [Finding(LINK_SIGNED, group, key, rules.NOT_CHECKED if linked else NOTHING, [facts.problem] if linked else [],
+                        [] if linked else ["no link in the model"])]
+    if not mine:
+        return [Finding(LINK_SIGNED, group, key, NOTHING, [], ["no link signed or in the model"])]
+    return [Finding(LINK_SIGNED, group, shown.get(f.measure, f.item or key), f.result, [f.why] if f.why else [],
+                    [f.note] if f.note else []) for f in mine]
 
 
 NO_METRICS_NOTE = "no metric table and no metrics linked: needs one only if the model has business metrics"
@@ -459,8 +483,10 @@ def _change_lines(saved: Mapping[str, Any], read: Mapping[str, Any]) -> list[str
 
 # ---------------------------------------------------------------- everything
 
-def run(project: Project, now: dt.datetime | None = None, where: str | None = None) -> CatalogReport:
-    """Every catalog check on the newest saved read. Raises SettingsError on a broken setting."""
+def run(project: Project, now: dt.datetime | None = None, where: str | None = None,
+        links: metric_link.Facts = metric_link.NOT_LOOKED_UP) -> CatalogReport:
+    """Every catalog check on the newest saved read. links: which links are signed (pbi_links.facts), looked up by the caller.
+    Raises SettingsError on a broken setting."""
     from . import pbip_model
     from .model_rules import load_book
     from .service_scan import identity_patterns_for
@@ -484,7 +510,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
     if plan.problem:
         report.findings.append(Finding(METRIC_TABLE, "models", "every model", rules.NOT_CHECKED, [plan.problem]))
     else:
-        book = load_book(project)
+        book = load_book(project, links.choices)
         patterns = identity_patterns_for(project)
         for configured, folder in plan.folders:
             key = pbip_model.model_key(folder.name)
@@ -492,7 +518,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
                 continue
             model = pbip_model.read_model(configured, folder, plan.max_bytes, patterns)
             keys_on_disk.add(model.key)
-            found, link_line = _model_findings(model, book, block, read, saved, switches)
+            found, link_line = _model_findings(model, book, block, read, saved, switches, links)
             report.findings += found
             if link_line:
                 report.link_lines.append(link_line)

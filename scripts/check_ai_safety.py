@@ -528,7 +528,8 @@ def _():
 
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
-PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_review", "model_writeback"}
+PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
+                  "pbi_review", "model_writeback"}
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -5314,6 +5315,20 @@ def _loaded_by(*modules: str) -> set[str]:
     return set(run.stdout.strip().splitlines()[-1].split(","))
 
 
+def _import_homes(script: str, modules: set[str]) -> tuple[list[str], int]:
+    """(the functions of a script that import one of these modules, how many such imports there are in all)."""
+    def names(node) -> set[str]:
+        if isinstance(node, ast.Import):
+            return {a.name.split(".")[-1] for a in node.names}
+        if isinstance(node, ast.ImportFrom):
+            return {(node.module or "").split(".")[-1], *(a.name for a in node.names)}
+        return set()
+    tree = ast.parse((SCRIPTS / script).read_text(encoding="utf-8"))
+    homes = [fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
+             for node in ast.walk(fn) if names(node) & modules]
+    return homes, sum(1 for node in ast.walk(tree) if names(node) & modules)
+
+
 def _catalog_reads() -> list:
     """The made-up catalog read in both shapes, from a throwaway copy of the settings."""
     from countersign_core import catalog, catalog_fixture, settings_edit
@@ -5365,6 +5380,7 @@ def _catalog_project(name: str) -> "_Project":
     project = _scan_project(name)
     settings_edit.set_value(project.settings, "adapters.governance_catalog", "fixture")
     settings_edit.set_value(project.settings, "catalog.fixture_shape", "openmetadata")
+    settings_edit.set_value(project.settings, "catalog.id", "demo")
     return project
 
 
@@ -5393,15 +5409,7 @@ def _():
     reached = _loaded_by(*AI_SCRIPTS) & {*CATALOG_MODULES, "openmetadata_api"}
     assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
     # C8b: scan_catalog.py may load the OpenMetadata client only inside _client_module (the live read and its dry run)
-    tree = ast.parse((SCRIPTS / "scan_catalog.py").read_text(encoding="utf-8"))
-    homes = []
-    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
-        for node in ast.walk(fn):
-            if isinstance(node, (ast.Import, ast.ImportFrom)) and "openmetadata_api" in \
-                    ([a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]):
-                homes.append(fn.name)
-    everywhere = sum(1 for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) and "openmetadata_api"
-                     in ([a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]))
+    homes, everywhere = _import_homes("scan_catalog.py", {"openmetadata_api"})
     assert homes == ["_client_module"] and everywhere == 1, \
         f"scan_catalog.py loads openmetadata_api outside _client_module ({homes}, {everywhere} imports)"
     return (f"{len(CATALOG_FILES)} catalog files name no host and load no gateway, network library, Power BI or "
@@ -5563,7 +5571,7 @@ def _():
         for m in before.measures:
             line = f"\t\tlineageTag: {m.lineage_tag}\n"
             if m.lineage_tag and line in text:
-                text = text.replace(line, line + '\n\t\tannotation Countersign_MetricLink = {"v":1,"catalog":"2d5b5577",'
+                text = text.replace(line, line + '\n\t\tannotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99",'
                                     f'"metric":"m-{added}","id":"MET-{added:04d}","signed":"sha256:0123abcd"}}\n', 1)
                 added += 1
         path.write_bytes(text.encode("utf-8"))
@@ -5578,12 +5586,12 @@ def _():
 @check("catalog", "catalog check findings name no person, description or expression, and the Status screen's catalog "
                   "check lines neither")
 def _():
-    from countersign_core import catalog_rules, catalog_store
+    from countersign_core import catalog_rules, catalog_store, pbi_links
     from countersign_core.status import _catalog
     project = _catalog_project("catalog_findings")
     _scan_catalog(project, "--read", "--fixture-previous")
     _scan_catalog(project, "--read")
-    report = catalog_rules.run(project)
+    report = catalog_rules.run(project, links=pbi_links.facts(project))
     section = _catalog(project)
     text = "\n".join(report.lines() + section.check_lines + section.check_failed + section.check_not_checked)
     names = [n for n in _catalog_person_values() if len(n) > 4 and n in text]
@@ -5602,20 +5610,136 @@ def _():
     # countersign_core.ledger (hashing and the role names settings.py reads) is loaded by everything that reads
     # settings; only ledger_store opens the ledger file, and signing, snapshots and the writers are what append to it.
     reached = _loaded_by(*CATALOG_MODULES) & {f"countersign_core.{m}" for m in
-                                              ("ledger_store", "signing", "snapshots", "pbi_items", "pbi_review",
-                                               "model_writeback", "drafts")}
+                                              ("ledger_store", "signing", "snapshots", "pbi_items", "pbi_links",
+                                               "pbi_review", "model_writeback", "drafts")}
     assert not reached, f"the catalog reader loads {', '.join(sorted(reached))}"
+    # C8c: --checks has to know which links are signed, so each scan script reads the ledger in one named function
+    for script, home in (("scan_catalog.py", "_signed_links"), ("scan_model.py", "_signed_choices")):
+        homes, everywhere = _import_homes(script, PERSON_MODULES)
+        assert homes == [home] and everywhere == 1, \
+            f"{script} loads signing code outside {home} ({homes}, {everywhere} imports)"
     ledger_file = PROJECT_ROOT / "governance" / "signoffs.jsonl"
     before = ledger_file.read_bytes()
     reads = _catalog_reads()
     project = _catalog_project("catalog_ledger")
     _scan_catalog(project, "--read", "--fixture-previous")
     _scan_catalog(project, "--read")
+    _scan_catalog(project, "--checks")
+    _scan_catalog(project, "--metrics")
     assert ledger_file.read_bytes() == before, "reading the catalog changed the ledger"
     assert not (project.root / "governance" / "signoffs.jsonl").exists(), "a catalog read wrote a ledger"
     return (f"the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; "
-            f"{len(reads) + 2} reads left "
+            f"--checks looks up signed links in _signed_links only; {len(reads) + 2} reads, --checks and --metrics left "
             f"governance/signoffs.jsonl unchanged")
+
+
+# ---------------------------------------------------------------- metric links (Connectors C8c)
+
+def _link_project(name: str):
+    """A throwaway project with the made-up model, public and owned by a made-up signer, and a fresh made-up catalog read."""
+    import yaml
+    from countersign_core import settings_edit
+    from countersign_core.identity import GitIdentity
+    project = _catalog_project(name)
+    settings_edit.set_value(project.settings, "model_source.folders", [
+        {"folder": "fixtures/powerbi_model/contoso/Contoso Sales.SemanticModel", "sensitivity": "public",
+         "lowered_because": "Made-up data only", "owner": "sam-sample"}])
+    settings_edit.set_value(project.settings, "signing.allowed_roles", ["Business Owner"])
+    sam = GitIdentity("Sam Sample", "sam.sample" + "@" + "example.com")
+    project.signers.write_text(yaml.safe_dump({"signers": {"sam-sample": {"name": sam.name, "email": sam.email,
+                                                                          "role": "Business Owner"}}}), encoding="utf-8")
+    code, _, err = _scan_catalog(project, "--read")
+    assert code == 0, f"test setup: the made-up catalog wasn't read ({err.strip()})"
+    return project, sam
+
+
+@check("catalog", "only a person links a measure to a metric: no AI-side script can propose, sign or read a link, the MCP "
+                  "server has no such tool, and a link the ledger doesn't hold counts for nothing")
+def _():
+    from countersign_core import catalog_rules, pbi_links
+    assert "pbi_links" in PERSON_MODULES, "pbi_links isn't on the person's side"
+    reached = _loaded_by(*AI_SCRIPTS) & {"countersign_core.pbi_links", "countersign_core.signing"}
+    assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
+    for script in AI_SCRIPTS:
+        text = (SCRIPTS / f"{script}.py").read_text(encoding="utf-8")
+        assert "MetricLink" not in text and "pbilink" not in text, f"{script}.py mentions metric links"
+    loaded = _loaded_by("countersign_core.pbi_links") & {*AI_SCRIPTS, "anthropic", "google.genai", "requests", "httpx"}
+    assert not loaded, f"pbi_links loads {', '.join(sorted(loaded))}: proposals must come from names alone"
+    project, _ = _link_project("link_unsigned")
+    report = catalog_rules.run(project, links=pbi_links.facts(project))
+    signed = [f for f in report.findings if f.rule_id == catalog_rules.LINK_SIGNED]
+    assert len(signed) == 3 and all(f.status == "failed" for f in signed), "a link nobody signed passed"
+    assert not [f for f in report.findings if f.rule_id == catalog_rules.UNLINKED and f.status == "passed"], \
+        "a link nobody signed covers a metric"
+    blind = catalog_rules.run(project)
+    assert not [f for f in blind.findings if f.rule_id == catalog_rules.LINK_SIGNED and f.status != "not checked"], \
+        "links pass or fail without the ledger"
+    return (f"{', '.join(AI_SCRIPTS)} never load pbi_links or mention a link; {len(signed)} hand-typed links fail and cover no "
+            "metric; without the ledger every one is not checked")
+
+
+@check("catalog", "a made-up, old, incomplete or missing catalog read signs no link outside a test run in a temporary project")
+def _():
+    import os
+    from countersign_core import dbt_state, ledger, pbi_links, settings_edit, signing
+    project, sam = _link_project("link_reads")
+    wish = pbi_links.Wish("pbi:contoso-sales:measure:Sales:Net Revenue", "MET-0101")
+    newest = max((project.root / "scans" / "catalog").glob("*.json"))
+    good = newest.read_text(encoding="utf-8")
+
+    def refused(why: str) -> None:
+        plan = signing.plan_link(project, wish, "sam-sample", identity=sam)
+        said = "; ".join(plan.problems)
+        assert not plan.ok and why in said, f"expected a refusal with {why!r}, got {said!r}"
+        try:
+            signing.commit(plan)
+        except ledger.LedgerError:
+            return
+        raise AssertionError(f"a link was signed: {why}")
+
+    # In a program that is no test run, as sign.py is, the made-up catalog is refused, whatever the environment says. (Another
+    # check may have loaded the test helpers, which mark this whole process as a test run.)
+    keep = {k: os.environ.get(k) for k in ("CI", "COUNTERSIGN_OFFLINE")}
+    test_run = dbt_state._test_run
+    dbt_state.allow_stand_ins_in_tests(False)
+    try:
+        for value in ("true", ""):
+            os.environ["CI"] = value
+            assert not pbi_links.stand_in_accepted(project), "an environment variable let the made-up catalog sign"
+            refused("the made-up catalog")
+    finally:
+        dbt_state.allow_stand_ins_in_tests(test_run)
+        for key, value in keep.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+    for change, why in ((lambda s: s.update(started_at="2020-01-01T00:00:00Z", finished_at="2020-01-01T00:00:00Z"), "not checked"),
+                        (lambda s: s.update(stand_in=False, complete=False), "is incomplete"),
+                        (lambda s: s["parts"]["metrics"].update(state="partial"), "its metrics are partial")):
+        saved = json.loads(good)
+        change(saved)
+        newest.write_text(json.dumps(saved), encoding="utf-8")
+        refused(why)
+    newest.write_text(good, encoding="utf-8")
+    settings_edit.set_value(project.settings, "catalog.id", None)
+    refused("catalog.id isn't set")
+    assert not (project.root / "governance" / "signoffs.jsonl").exists(), "a refused link reached the ledger"
+    return "the made-up catalog (whatever CI says), an old, an incomplete and a partial read, and no catalog.id: each refused"
+
+
+@check("catalog", "scan_catalog.py --metrics shows IDs, names and statuses only: no person, description, methodology or call")
+def _():
+    from countersign_core import catalog_store
+    project = _catalog_project("catalog_metrics")
+    _scan_catalog(project, "--read")
+    with mock_network_refused():
+        code, out, _ = _scan_catalog(project, "--metrics")
+    metrics = catalog_store.latest_for(project, "fixture")["read"]["metrics"]
+    assert code == 0 and all(m["uid"] in out for m in metrics), "--metrics doesn't list every metric"
+    named = [n for n in _catalog_person_values() if len(n) > 4 and n in out]
+    assert not named and "contoso.example" not in out, f"--metrics names {len(named)} person value(s)"
+    hidden = [str(v) for m in metrics for v in (m.get("description"), *(m.get("attributes") or {}).values())
+              if v and len(str(v)) > 12 and v not in (m.get("display_name"), m.get("name"))]
+    assert hidden and not [v for v in hidden if v in out], "--metrics shows a description or another attribute"
+    return f"{len(metrics)} metrics listed with no network: no person value, description or attribute in the output"
 
 
 # ---------------------------------------------------------------- the local OpenMetadata (Connectors C8b)

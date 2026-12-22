@@ -44,7 +44,8 @@ A description fails when it's missing, too short, or says nothing: one of `model
 description unless `hidden_columns_need_description` is true. The lengths live in `rubric.yml`, beside the dbt rules;
 the switches and phrases live in `organization.yml`.
 
-**Business metric or supporting measure (R-057).** By convention only: a hidden measure
+**Business metric or supporting measure (R-057).** The owner's signed choice wins when there is one (`docs/metric_links.md`).
+Without one, a convention applies: a hidden measure
 (`supporting_measures.hidden`), or one in a display folder matching `supporting_measures.display_folders` (`*` and `?`
 wildcards, for example `Helpers*`), is a supporting measure. Every other measure is a business metric, the stricter
 kind. Each line says which kind it took the measure to be.

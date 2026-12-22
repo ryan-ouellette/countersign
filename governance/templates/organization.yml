@@ -320,6 +320,9 @@ catalog:                                   # the governance catalog (adapters.go
                                            # never go to the ledger or to AI
   sensitivity: internal                    # the level of the catalog's names and definitions; people are always
                                            # restricted
+  id: null                                 # a short name you choose, such as main (lowercase letters, digits, -). Needed
+                                           # before anyone signs a metric link: links hold a hash of it, never the
+                                           # address, so the catalog can move. Changing it later voids every link
   fixture_shape: openmetadata              # only for the fixture adapter: openmetadata or collibra
   keep_runs: 20                            # saved reads kept per adapter and catalog, in scans/catalog/ (git-ignored)
   max_age_hours: 24                        # an older read is not checked by the catalog checks, never passed

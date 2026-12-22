@@ -32,10 +32,11 @@ import datetime as dt
 import fnmatch
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Mapping
 
 from . import m_source, rules
 from .dbt_state import dbt_access
+from .metric_link import SUPPORTING
 from .pbip_model import NUMERIC_TYPES, Column, Measure, Model, Table, models_from_settings, read_model
 from .project import Project
 from .rubric import check_rule, load_rubric
@@ -150,13 +151,16 @@ class ModelReport:
 class Book:
     rubric: dict[str, dict]                      # section -> {"description": {...}}
     checks: dict[str, Any]                       # organization.yml model_checks
+    choices: Mapping[tuple[str, str], str] = field(default_factory=dict)   # (model key, lineageTag) -> the signed choice,
+                                                 # business metric or supporting measure (R-057, C8c); given by the caller,
+                                                 # since this module never reads the ledger
 
 
-def load_book(project: Project) -> Book:
+def load_book(project: Project, choices: Mapping[tuple[str, str], str] | None = None) -> Book:
     """The rubric sections and the model_checks settings. Raises SettingsError on a broken setting."""
     rubric = load_rubric(project)
     sections = {s: ((rubric.get(s) or {}).get("rules") or {}) for s in RUBRIC_SECTION.values()}
-    return Book(sections, load_setting(project, "model_checks"))
+    return Book(sections, load_setting(project, "model_checks"), dict(choices or {}))
 
 
 def _norm(text: str) -> str:
@@ -189,7 +193,13 @@ def _description(book: Book, rule_id: str, name: str, description: str | None,
 
 
 def is_supporting(book: Book, m: Measure) -> bool:
-    """R-057 by convention: hidden, or in one of the supporting folders."""
+    """R-057: the signed choice when there is one (C8c), otherwise the convention."""
+    chosen = book.choices.get((m.key.split(":")[1], m.lineage_tag)) if m.lineage_tag else None
+    return chosen == SUPPORTING if chosen else supporting_by_convention(book, m)
+
+
+def supporting_by_convention(book: Book, m: Measure) -> bool:
+    """Hidden, or in one of the supporting folders."""
     sup = book.checks["supporting_measures"]
     if sup["hidden"] and m.hidden:
         return True
@@ -361,14 +371,15 @@ def _source(model: Model, t: Table, lineage: dict, dbt_names: dict[str, str] | N
 
 # ---------------------------------------------------------------- every configured model
 
-def run(project: Project, now: dt.datetime | None = None, where: str | None = None) -> ModelReport:
-    """Read and check every configured model. Raises SettingsError on a broken setting."""
+def run(project: Project, now: dt.datetime | None = None, where: str | None = None,
+        choices: Mapping[tuple[str, str], str] | None = None) -> ModelReport:
+    """Read and check every configured model. choices: the signed R-057 choices. Raises SettingsError on a broken setting."""
     from .service_scan import identity_patterns_for
     plan = models_from_settings(project)
     checked_at = (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds")
     if plan.problem:
         return ModelReport(plan.adapter, plan.problem, [], checked_at)
-    book = load_book(project)
+    book = load_book(project, choices)
     patterns = identity_patterns_for(project)
     max_depth = book.checks["lineage"]["max_reference_depth"]
     dbt_names, dbt_problem = _dbt_models(project) if book.checks["lineage"]["dbt_link"] == "by_name" else (None, None)

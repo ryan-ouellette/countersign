@@ -2,7 +2,7 @@
  "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/attributes?limit=50: every attribute of those assets.",
  "answers": [
   {
-   "total": 53,
+   "total": 91,
    "offset": 0,
    "limit": 50,
    "results": [
@@ -709,7 +709,7 @@
    ]
   },
   {
-   "total": 53,
+   "total": 91,
    "offset": 50,
    "limit": 50,
    "results": [
@@ -754,6 +754,538 @@
       "resourceType": "Asset"
      },
      "value": "contoso-finance"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000200",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "Total dollars that outside spenders (super PACs, other PACs, party committees, groups and individuals) reported spending to support or oppose federal candidates without coordinating with the campaigns. This money is spent about candidates, never given to them. Each transaction counts once: when a filing is amended, only the latest version counts. Filings set aside after review (seeds/filing_reviews.csv, decision exclude) are not counted."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000201",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0001"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000202",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "SUM"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000203",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "DOLLARS"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000204",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "SUM(amount)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000205",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "None."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000206",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "resourceType": "Asset"
+     },
+     "value": "FEC bulk independent expenditures, 2024 cycle"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000207",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "Total independent expenditures, under the same rules as total_independent_expenditures, where the spender reported opposing the candidate. Counts money spent to defeat a candidate. Does not count spending that supports candidates, or rows with no support/oppose code. Shows $0, not a blank, for a slice with no opposing spending."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000208",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0002"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000209",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "SUM"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000210",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "DOLLARS"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000211",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "SUM(CASE WHEN support_oppose = 'oppose' THEN amount ELSE 0 END)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000212",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "None."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000213",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "resourceType": "Asset"
+     },
+     "value": "FEC bulk independent expenditures, 2024 cycle"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000214",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "Candidates."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000215",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0003"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000216",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000217",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000218",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "COUNT(DISTINCT candidate_id)"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000219",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "None."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000220",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "resourceType": "Asset"
+     },
+     "value": "FEC bulk independent expenditures, 2024 cycle"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000221",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "Opposing spending divided by total spending, under the same rules as total_independent_expenditures, as a fraction from 0 to 1. Shows 0 when a slice has spending but none of it opposes; shows no value when there is no spending at all."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000222",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0004"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000223",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "RATIO"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000224",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "PERCENTAGE"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000225",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "independent_expenditures_opposing / total_independent_expenditures"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000226",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "None."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000227",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000061",
+      "resourceType": "AttributeType",
+      "name": "Numerator"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "independent_expenditures_opposing"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000228",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "resourceType": "Asset"
+     },
+     "value": "FEC bulk independent expenditures, 2024 cycle"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000229",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "Independent expenditures, under the same rules as total_independent_expenditures, made by committees registered with the FEC as super PACs (independent expenditure-only committees, type O). Does not include hybrid PACs, which FEC reports separately."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000230",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0005"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000231",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "SUM"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000232",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "DOLLARS"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000233",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "SUM(amount) WHERE committee_category = 'super_pac'"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000234",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "None."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000235",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "resourceType": "Asset"
+     },
+     "value": "FEC bulk independent expenditures, 2024 cycle"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000236",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000112",
+      "resourceType": "AttributeType",
+      "name": "Model Key"
+     },
+     "asset": {
+      "id": "7a1d0000-0000-4000-8000-0000000000b3",
+      "resourceType": "Asset"
+     },
+     "value": "fec"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000237",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000112",
+      "resourceType": "AttributeType",
+      "name": "Model Key"
+     },
+     "asset": {
+      "id": "7a1d0000-0000-4000-8000-0000000000b4",
+      "resourceType": "Asset"
+     },
+     "value": "fec-archive"
     }
    ]
   }

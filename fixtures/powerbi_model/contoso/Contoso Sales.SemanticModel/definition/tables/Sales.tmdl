@@ -8,13 +8,13 @@ table Sales
 		displayFolder: Revenue
 		lineageTag: 0c0a0000-0000-4000-8000-000000000101
 
-		annotation Countersign_MetricLink = {"v":1,"catalog":"2d5b5577","metric":"3f2b6c1e-0000-4000-8000-0000000000a1","id":"MET-0101","signed":null}
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"3f2b6c1e-0000-4000-8000-0000000000a1","id":"MET-0101","signed":null}
 
 	measure 'Order Count' = DISTINCTCOUNT(Sales[OrderID])
 		formatString: 0
 		lineageTag: 0c0a0000-0000-4000-8000-000000000102
 
-		annotation Countersign_MetricLink = {"v":1,"catalog":"2d5b5577","metric":"3f2b6c1e-0000-4000-8000-0000000000a2","id":"MET-0109","signed":null}
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"3f2b6c1e-0000-4000-8000-0000000000a2","id":"MET-0109","signed":null}
 
 	measure 'Margin %' =
 			DIVIDE(
@@ -25,7 +25,7 @@ table Sales
 		displayFolder: Revenue
 		lineageTag: 0c0a0000-0000-4000-8000-000000000103
 
-		annotation Countersign_MetricLink = {"v":1,"catalog":"2d5b5577","metric":"3f2b6c1e-0000-4000-8000-0000000000a1","id":"MET-0101","signed":null}
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"3f2b6c1e-0000-4000-8000-0000000000a1","id":"MET-0101","signed":null}
 
 	/// Row count used by other measures.
 	measure _Rows = COUNTROWS(Sales)

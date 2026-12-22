@@ -509,10 +509,14 @@ The eight failures are the deliberate ones, plus the links that come in C8c:
 | R-053 | MET-0003's description is too short |
 | R-059 | MET-0004's denominator is empty |
 | R-061 | `fec` has no metric table; `fec-archive`'s record lists a metric but no metric table |
-| R-060 check 1 | MET-0001 to MET-0004: no measure links to them yet (C8c) |
+| R-060 check 1 | MET-0001 to MET-0004: no measure links to them yet. Sign the links first (`docs/metric_links.md`) |
 
 MET-0005 is not checked, because "Rejected" isn't in the status map, and `contoso-sales` is not checked, because your
 catalog has no record for it.
+
+From C8c on, one more line per model (`catalog.link.signed`) says whether its links are signed: nothing to check until there
+is a link. The made-up catalog holds the same five FEC metrics, so if you change one here, tell Claude to change it there too.
+`scan_catalog.py --metrics` lists your metrics with their stable IDs.
 
 The read is saved in the git-ignored `scans/catalog/`. A second read also says what changed since the first.
 

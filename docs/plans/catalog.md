@@ -17,6 +17,10 @@ value; yes to `localhost` and `127.0.0.1` on port 8585 for C8b). Written against
 questions 2 and 4). **Its commit 1 is built:** the read-only client for the owner's local OpenMetadata, the dry run,
 `--compare-fixture`, and the record-only R-061 line (`catalog.model_shell`).
 
+**C8c has its own plan too,** `docs/plans/catalog_links.md` (approved 2026-12-21 with all ten recommendations). **Its commit 1 is
+built:** the link and its signature. It changes section 5 below in three ways: the catalog key comes from `catalog.id`, the
+supporting choice is signed with a `classification` in the same annotation, and `signed` holds 8 hex characters.
+
 **C8a commit 1 is built.** Built differently from the text below:
 
 - The `catalog:` block arrives in steps, so no setting is there before something reads it: commit 1 adds `sensitivity`,
@@ -327,10 +331,10 @@ link. Desktop's own annotations (`PBI_FormatHint` and so on) are never touched.
 | Key | Meaning |
 |---|---|
 | `v` | the annotation's format, 1 |
-| `catalog` | the catalog key: a short hash of the adapter and the catalog's address, like the Service scan's `tenant_key`; never the address |
+| `catalog` | the catalog key: a short hash of `catalog.id`, the name the organization gives the catalog (C8c; before, of the adapter and address); never the address |
 | `metric` | the catalog's stable ID for the metric (OpenMetadata's entity `id`, Collibra's asset ID), which survives renames |
 | `id` | the display ID shown in the ending (section 6.2), for a person reading the file |
-| `signed` | the first 8 bytes of the link's signed fingerprint, so the reader can tell the annotation from an old or hand-made one |
+| `signed` | the first 8 hex characters of the link's signed fingerprint, so the reader can tell the annotation from an old or hand-made one |
 
 No metric ID ever goes in DAX. The annotation name uses letters and an underscore only, like Desktop's own.
 

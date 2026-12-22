@@ -71,6 +71,10 @@ def _ledger(status) -> None:
     (st.warning if "not checked: " in status.last_model_write else st.write)(status.last_model_write)
     st.caption("\"Signed, not yet in the model\" doesn't count as signed: the model file doesn't hold the signed text yet. "
                "\"Description changed in the model since signing\" doesn't either: someone wrote another text there.")
+    st.markdown("**Metric links**")
+    for line in status.metric_links:
+        (st.warning if "ot checked: " in line else st.write)(line)
+    st.caption("Which catalog metric each measure is, or that it is a supporting measure. Only \"signed and in the model\" counts.")
 
 
 def _build(status) -> None:
