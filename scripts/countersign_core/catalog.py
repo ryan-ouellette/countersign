@@ -80,12 +80,14 @@ class Capabilities:
     stamps: bool = False
     workflow: bool = False
     write: bool = False
+    status_writable: bool = False                # false when a workflow owns the status. False everywhere (C8d)
 
     WHAT = {"metrics": "holds no metric definitions", "terms": "holds no business terms",
             "models": "holds no record of Power BI models", "coverage": "doesn't say which metrics a model covers",
             "status": "has no lifecycle status", "owners_by_role": "doesn't hold owners by role",
             "stamps": "has no change stamps", "workflow": "has no approval workflow",
-            "write": "can't be written to by Countersign"}
+            "write": "can't be written to by Countersign",
+            "status_writable": "owns its metrics' statuses: Countersign never sets one"}
 
     def cannot(self, what: str, catalog: str) -> str | None:
         """None when the catalog can; otherwise the reason a check shows as not checked."""

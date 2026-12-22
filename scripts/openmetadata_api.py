@@ -260,9 +260,9 @@ def self_check() -> None:
 
 # ---------------------------------------------------------------- the token and messages
 
-def read_env_file(path: Path) -> dict[str, str]:
-    """OPENMETADATA_JWT from .env, and nothing else from it. Never the process environment, so a CI runner or a
-    shell variable can't supply a token. Never prints anything."""
+def read_env_file(path: Path, keys: tuple[str, ...] = (ENV_KEY,)) -> dict[str, str]:
+    """OPENMETADATA_JWT from .env (or the keys the write client asks for), and nothing else from it. Never the process
+    environment, so a CI runner or a shell variable can't supply a token. Never prints anything."""
     found: dict[str, str] = {}
     if not path.is_file():
         return found
@@ -271,11 +271,12 @@ def read_env_file(path: Path) -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        if key.strip().removeprefix("export ").strip() == ENV_KEY:
+        key = key.strip().removeprefix("export ").strip()
+        if key in keys:
             value = value.strip()
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
                 value = value[1:-1]
-            found[ENV_KEY] = value
+            found[key] = value
     return found
 
 

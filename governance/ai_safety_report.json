@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-22T13:53:54",
+  "checked_at": "2026-12-22T15:47:36",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 170,
+  "passed": 174,
   "failed": 0,
   "not_checked": 0,
-  "total": 170,
+  "total": 174,
   "results": [
     {
       "group": "leaks",
@@ -165,7 +165,7 @@
       "check": "only ai_gateway.py can reach a model",
       "status": "passed",
       "passed": true,
-      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only, openmetadata_api.py may reach 127.0.0.1, localhost only"
+      "detail": "no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; load_fec.py may reach www.fec.gov only, powerbi_admin_api.py may reach api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com only, openmetadata_api.py may reach 127.0.0.1, localhost only, openmetadata_write_api.py may reach 127.0.0.1, localhost only"
     },
     {
       "group": "structure",
@@ -284,7 +284,7 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 104 ledger entries checked; working file HEAD plus 4 new line(s), not committed yet"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 104 ledger entries checked; working file matches HEAD"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "430 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "433 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1195,6 +1195,34 @@
       "status": "passed",
       "passed": true,
       "detail": "scan, governance check, exposure report and safety report run twice in a temporary copy: the second run changed nothing git tracks"
+    },
+    {
+      "group": "catalog",
+      "check": "the OpenMetadata write client sends only the seven approved calls: five GET, one POST and one PATCH on metrics, http, localhost or 127.0.0.1, port 8585, no redirect, no proxy, one sending function; no PUT or DELETE",
+      "status": "passed",
+      "passed": true,
+      "detail": "7 calls, each one the owner approved; 8 others refused before the transport; one sending function, one Authorization header, no proxy, no redirect, no PUT or DELETE in the module"
+    },
+    {
+      "group": "catalog",
+      "check": "a catalog write can't hold a status, a person, a tag, a domain, an ID, coverage, a rename or a whole extension, whatever the settings say, and no adapter says a status is writable",
+      "status": "passed",
+      "passed": true,
+      "detail": "75 attempts refused before anything was sent; only the description and four custom properties can be patched"
+    },
+    {
+      "group": "catalog",
+      "check": "offline mode and CI refuse a catalog write before .env is read; the writer's and the reader's tokens never mix, and neither ever appears",
+      "status": "passed",
+      "passed": true,
+      "detail": "refused with CI, TF_BUILD and COUNTERSIGN_OFFLINE, .env unopened; the read bot's token is refused for writing; 58 messages hold no token and nothing from a server's message; no write is sent twice"
+    },
+    {
+      "group": "catalog",
+      "check": "only apply_catalog.py may load the catalog write client: not an AI-side script, the MCP server, the review app, scan_catalog.py, the pipeline or CI",
+      "status": "passed",
+      "passed": true,
+      "detail": "0 command(s) load it; ai_gateway, draft_metric, draft_model, mcp_server, scan_catalog.py and the read client don't, and the pipeline, the app's launcher and 1 workflow file(s) never name it"
     }
   ]
 }

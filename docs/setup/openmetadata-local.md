@@ -1,7 +1,7 @@
 # Setup: your local OpenMetadata 2.1.2, read only (Connectors C8b)
 
-This sets up OpenMetadata on your own machine so Countersign can read it (`scan_catalog.py --read --live`). Countersign
-only reads: it never writes to the catalog, and nothing it reads goes to AI or the sign-off ledger. Every step here is
+This sets up OpenMetadata on your own machine so Countersign can read it (`scan_catalog.py --read --live`). Steps 1 to 11
+only read: nothing is written to the catalog, and nothing read goes to AI or the sign-off ledger. Step 12 is for later. Every step here is
 yours; Claude installs, downloads and starts nothing. Plan: `docs/plans/catalog_openmetadata.md`.
 
 Countersign reaches only `http://127.0.0.1:8585` or `http://localhost:8585`, with GET calls only, never in CI or with
@@ -26,6 +26,7 @@ with this version, allow about two. Times and sizes are estimates.
 | 9 | Point Countersign at it, locally | 2 min |
 | 10 | The three commands | 5 min |
 | 11 | Put things back, and stop it | 2 min |
+| 12 | The writer bot: **only for a real write (C8d)**, not yet | 10 min |
 
 **Two `.env` files. Don't mix them up:**
 
@@ -560,3 +561,53 @@ docker compose down
 
 This keeps your catalog for the later steps (C8c to C8e). `docker compose down -v` deletes its data too; don't run it
 until C8e is done.
+
+## 12. The writer bot (C8d): only for a real write
+
+**Don't do this yet.** No command uses this bot until `scripts/apply_catalog.py` is built (C8d, commit 2). Make it right
+before a real write, and take it away afterwards. The read bot stays as it is, view only: Countersign never writes with it, and
+refuses to start if both keys hold the same token.
+
+**Settings, Access Control, Policies, Add Policy:**
+
+| Field | What to enter | Why |
+|---|---|---|
+| Name (the policy's) | `Countersign metric writer` | names the container |
+| Rule 1: Name | `View everything` | the metric is read back before and after each write |
+| Rule 1: Resources, Operations, Effect | All, `ViewAll`, Allow | viewing, and nothing else |
+| Rule 2: Name | `Write metric text` | the only writes |
+| Rule 2: Resources | **Metric only** | never All |
+| Rule 2: Operations | `Create`, `EditDescription`, `EditCustomFields` | exactly these three. The form may show them with spaces |
+| Rule 2: Effect | Allow | grants it |
+| Condition, on both rules | leave empty | a right that depends on a condition doesn't count |
+
+**Settings, Access Control, Roles, Add Role:**
+
+| Field | What to enter | Why |
+|---|---|---|
+| Name | `Countersign Writer` | the role this bot gets |
+| Policies | `Countersign metric writer`, and no other | any other policy could add rights |
+
+**Settings, Bots, Add Bot:**
+
+| Field | What to enter | Why |
+|---|---|---|
+| Email | a made-up address: `countersign-writer`, an at sign, then `contoso.example` | the form requires one |
+| Name / Display name | `countersign-writer` | how its edits show in a metric's history |
+
+| On the bot's page | What to set | Why |
+|---|---|---|
+| Roles | `Countersign Writer` only; never an admin role | an admin's token stops the write |
+| Token | the shortest expiry offered that covers the run, such as 7 days | this token can change the catalog |
+
+Put the token in Countersign's `.env`, on its own line. Turn off clipboard history first (8.7):
+
+```
+OPENMETADATA_WRITE_JWT=<the writer bot's token>
+```
+
+**Before any write, Countersign checks the bot's rights and stops unless they are exactly these:** viewing everywhere, the three
+above on metrics, and nothing more. It names whatever is missing or too much. Extra rights usually come from the default
+organization policy (5c).
+
+**Afterwards:** revoke the token on the bot's page and empty the line in `.env`.

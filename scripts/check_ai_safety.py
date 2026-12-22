@@ -576,6 +576,8 @@ NON_AI_NETWORK = {
     "powerbi_admin_api.py": {"login.microsoftonline.com", "api.powerbi.com", "api.fabric.microsoft.com"},
     # The catalog read (C8b): the owner's local OpenMetadata only, over http, port 8585, GET only.
     "openmetadata_api.py": {"localhost", "127.0.0.1"},
+    # Writing to the same local OpenMetadata (C8d): one POST and one PATCH on metrics, run by the owner only.
+    "openmetadata_write_api.py": {"localhost", "127.0.0.1"},
 }
 # Named but never connected to: the token's scope identifier, sent as a form value to login.microsoftonline.com.
 # powerbi_admin_api.check_request() refuses any host outside its ALLOWED_HOSTS before a request is sent. (The Fabric
@@ -609,6 +611,7 @@ def _():
             offenders += [f"{rel}: imports {n}" for n in names if n in NETWORK_IMPORTS
                           or any(n.startswith(m + ".") for m in NETWORK_IMPORTS)]
     import openmetadata_api
+    import openmetadata_write_api
     import powerbi_admin_api
     from countersign_core import settings as settings_module
     if set(powerbi_admin_api.ALLOWED_HOSTS) != NON_AI_NETWORK["powerbi_admin_api.py"]:
@@ -618,6 +621,9 @@ def _():
             or (openmetadata_api.ALLOWED_PORT, openmetadata_api.SCHEME) != (8585, "http"):
         offenders.append("openmetadata_api's hosts, port or scheme differ from what this check allows (localhost and "
                          "127.0.0.1, port 8585, http)")
+    if set(openmetadata_write_api.ALLOWED_HOSTS) != NON_AI_NETWORK["openmetadata_write_api.py"] \
+            or (openmetadata_write_api.ALLOWED_PORT, openmetadata_write_api.SCHEME) != (8585, "http"):
+        offenders.append("openmetadata_write_api's hosts, port or scheme differ from what this check allows")
     assert not offenders, "; ".join(offenders)
     return ("no model endpoints or network libraries outside the gateway; no script names Microsoft Graph; "
             + ", ".join(f"{k} may reach {', '.join(sorted(v))} only" for k, v in NON_AI_NETWORK.items()))
@@ -6298,6 +6304,219 @@ def no_match() -> None:
     print("No check's name contains " + " or ".join(f'"{text}"' for text in OPTIONS.only)
           + ". Nothing was run; --list prints every name.", file=sys.stderr)
     sys.exit(1)
+
+
+
+# ---------------------------------------------------------------- writing to the catalog (Connectors C8d)
+
+# The seven calls the owner approved on 2026-12-22 (docs/plans/catalog_writes.md section 2.2), written out here on purpose:
+# a change to the client's own list fails this check until the owner has approved it and this list says so too.
+APPROVED_CATALOG_CALLS = {
+    "version": ("GET", "/api/v1/system/version"), "whoami": ("GET", "/api/v1/users/loggedInUser"),
+    "permissions": ("GET", "/api/v1/permissions"), "metricById": ("GET", "/api/v1/metrics/{id}"),
+    "metricByName": ("GET", "/api/v1/metrics/name/{name}"), "createMetric": ("POST", "/api/v1/metrics"),
+    "patchMetric": ("PATCH", "/api/v1/metrics/{id}"),
+}
+CATALOG_WRITE_COMMAND = "apply_catalog.py"          # commit 2: the only script that may load the write client
+
+
+_WRITE_PROJECT = None
+
+
+def _write_client(fake):
+    """A write client on the remembering fake, its checks still to run. No network, no .env."""
+    global _WRITE_PROJECT
+    import openmetadata_write_api as write_api
+    from countersign_core.service_scan import SimulatedClock
+    from countersign_core.settings import load_setting
+    fo = _fake_openmetadata()
+    if _WRITE_PROJECT is None:
+        _WRITE_PROJECT = _om_project("om_write")
+    return write_api.connect(_WRITE_PROJECT, load_setting(_WRITE_PROJECT, "catalog"), transport=fake, env=fo.WRITER_ENV,
+                             now=fo.NOW, clock=SimulatedClock())
+
+
+@check("catalog", "the OpenMetadata write client sends only the seven approved calls: five GET, one POST and one PATCH on "
+                  "metrics, http, localhost or 127.0.0.1, port 8585, no redirect, no proxy, one sending function; no PUT or "
+                  "DELETE")
+def _():
+    import urllib.request
+    import openmetadata_write_api as write_api
+    calls = {name: (c.method, c.path) for name, c in write_api.ALLOWED_CALLS.items()}
+    assert calls == APPROVED_CATALOG_CALLS, "the write client's calls aren't the seven the owner approved"
+    write_api.self_check()
+    text = (SCRIPTS / "openmetadata_write_api.py").read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    words = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    assert not words & {"PUT", "DELETE"}, "the write client names a PUT or a DELETE"
+    senders = {fn.name for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)
+               for node in ast.walk(fn) if isinstance(node, ast.Attribute) and node.attr == "send"
+               and isinstance(node.value, ast.Attribute) and node.value.attr == "_transport"}
+    assert senders == {"_send"}, f"the transport is called outside _send: {sorted(senders)}"
+    assert len([1 for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "Bearer "]) == 1, \
+        "the Authorization header is built in more than one place"
+    transport = write_api.UrllibWriteTransport()
+    assert not [h for h in transport._opener.handlers if isinstance(h, urllib.request.ProxyHandler) and h.proxies] \
+        and any(isinstance(h, write_api._NoRedirects) for h in transport._opener.handlers), \
+        "the write transport would use a proxy or follow a redirect"
+    base, uid = "http://localhost:8585/api/v1/metrics", "3f2b6c1e-0000-4000-8000-0000000000a6"
+    good = json.dumps([{"op": "add", "path": "/description", "value": "x"}]).encode()
+    refused = [("patchMetric", "DELETE", f"{base}/{uid}", None), ("createMetric", "PUT", base, b"{}"),
+               ("patchMetric", "PATCH", f"{base}/{uid}/vote", good), ("patchMetric", "PATCH", f"{base}/name/x", good),
+               ("patchMetric", "PATCH", f"http://catalog.contoso.example:8585/api/v1/metrics/{uid}", good),
+               ("patchMetric", "PATCH", f"https://localhost:8585/api/v1/metrics/{uid}", good),
+               ("patchMetric", "PATCH", f"http://localhost:8586/api/v1/metrics/{uid}", good),
+               ("workflow", "PUT", "http://localhost:8585/api/v1/governance/workflowDefinitions/name/x/resume", None)]
+    for name, method, url, body in refused:
+        try:
+            write_api.check_request(name, method, url, body, {"description": "/description"})
+        except write_api.NotAllowedCall:
+            continue
+        raise AssertionError(f"{method} {name} was allowed")
+    fo = _fake_openmetadata()
+    fake = fo.RememberingOpenMetadata()
+    with fo.network_blocked():
+        client = _write_client(fake)
+        client.preflight()
+        client.metric(uid)
+        client.metric_named("made_up_name")
+        client.create({"name": "made_up_name", "displayName": "Made up", "description": "Made up."})
+        client.patch(uid, json.loads(good))
+    sent = [(r.method, re.sub(r"/[0-9a-f-]{36}$", "/{id}", r.url.split("?")[0].replace("/name/made_up_name", "/name/{name}")))
+            for r in fake.requests]
+    assert sorted(sent) == sorted((m, "http://127.0.0.1:8585" + p) for m, p in APPROVED_CATALOG_CALLS.values()), \
+        "the seven calls weren't sent as approved"
+    return (f"{len(calls)} calls, each one the owner approved; {len(refused)} others refused before the transport; one sending "
+            "function, one Authorization header, no proxy, no redirect, no PUT or DELETE in the module")
+
+
+@check("catalog", "a catalog write can't hold a status, a person, a tag, a domain, an ID, coverage, a rename or a whole "
+                  "extension, whatever the settings say, and no adapter says a status is writable")
+def _():
+    import copy
+    import openmetadata_write_api as write_api
+    from countersign_core import catalog
+    from countersign_core.catalog_openmetadata import ReadStopped
+    from countersign_core.settings import load_setting
+    block = load_setting(_om_project("om_write_paths"), "catalog")
+    paths = write_api.writable_paths(block)
+    assert set(paths.values()) == {"/description", "/extension/exclusions", "/extension/numerator", "/extension/denominator",
+                                   "/extension/dataSource"}, "the demo's writable fields aren't the five the owner approved"
+    never = ("entityStatus", "owners", "reviewers", "domains", "tags", "extension", "certification")
+    shell = {"name": "made_up", "displayName": "Made up", "description": "Made up."}
+    tries = 0
+    for key in (*never, "status", "experts", "provider", "lifeCycle"):
+        tries += 1
+        try:
+            write_api.check_create({**shell, key: "Approved"})
+        except write_api.NotAllowedCall:
+            continue
+        raise AssertionError(f"a new metric could carry {key}")
+    for path in (*(f"/{k}" for k in never), "/extension/metricId", "/extension/models", "/name", "/displayName", "/metricType",
+                 "/owners/0", "/extension/"):
+        for op in ("add", "replace", "remove", "test"):
+            tries += 1
+            change = {"op": op, "path": path, **({} if op == "remove" else {"value": "x"})}
+            try:
+                write_api.check_patch([change], paths, undo=True)
+            except write_api.NotAllowedCall:
+                continue
+            raise AssertionError(f"a patch could {op} {path}")
+    for field in ("entityStatus", "owners", "extension", "extension.metricId", "extension.models", "extension.entityStatus",
+                  "extension.owners", "displayName"):
+        tries += 1
+        twisted = copy.deepcopy(block)
+        twisted["attribute_map"]["numerator"]["name"] = field
+        try:
+            write_api.writable_paths(twisted)
+        except ReadStopped:
+            continue
+        raise AssertionError(f"a setting could make {field} writable")
+    for capabilities in (catalog.NO_CATALOG, catalog.FIXTURE_CAPABILITIES, catalog.OPENMETADATA_CAPABILITIES):
+        assert not capabilities.status_writable, "an adapter says Countersign may set a status"
+    return f"{tries} attempts refused before anything was sent; only the description and four custom properties can be patched"
+
+
+@check("catalog", "offline mode and CI refuse a catalog write before .env is read; the writer's and the reader's tokens never "
+                  "mix, and neither ever appears")
+def _():
+    import os
+    from unittest import mock
+    import openmetadata_api as read_api
+    import openmetadata_write_api as write_api
+    from countersign_core.catalog_openmetadata import PartFailed, ReadStopped
+    from countersign_core.settings import load_setting
+    fo = _fake_openmetadata()
+    project = _om_project("om_write_offline")
+    block = load_setting(project, "catalog")
+    (project.root / ".env").write_text(f"{read_api.ENV_KEY}={fo.FAKE_TOKEN}\n{write_api.ENV_KEY}={fo.WRITER_TOKEN}\n",
+                                       encoding="utf-8")
+    opened, real_read = [], Path.read_text
+
+    def spy(self, *a, **k):
+        if self.name == ".env":
+            opened.append(str(self))
+        return real_read(self, *a, **k)
+    texts = []
+    for variable in ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE"):
+        clean = {k: v for k, v in os.environ.items() if k not in ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE")}
+        with mock.patch.dict(os.environ, {**clean, variable: "1"}, clear=True), mock.patch.object(Path, "read_text", spy), \
+                mock_network_refused():
+            try:
+                write_api.connect(project, block)
+            except write_api.Offline as e:
+                texts.append(str(e))
+            else:
+                raise AssertionError(f"with {variable} the write client was built")
+    assert not opened, "offline mode or CI opened .env"
+    assert read_api.read_env_file(project.root / ".env") == {read_api.ENV_KEY: fo.FAKE_TOKEN}, \
+        "the read client picks up the writer's token"
+    try:
+        write_api.connect(project, block, transport=fo.RememberingOpenMetadata(), now=fo.NOW,
+                          env={read_api.ENV_KEY: fo.FAKE_TOKEN, write_api.ENV_KEY: fo.FAKE_TOKEN})
+    except ReadStopped as e:
+        texts.append(str(e))
+    else:
+        raise AssertionError("the read bot's token was accepted for writing")
+    shell = {"name": "made_up", "displayName": "Made up", "description": "Made up."}
+    with fo.network_blocked():
+        for step in (400, 401, 403, 404, 409, 500, "timeout", "refused", "not_json"):
+            fake = fo.RememberingOpenMetadata({"createMetric": [step]})
+            client = _write_client(fake)
+            client.preflight()
+            try:
+                client.create(shell)
+            except (write_api.WriteRefused, write_api.WriteUnknown, ReadStopped, PartFailed) as e:
+                texts.append(str(e))
+            else:
+                raise AssertionError(f"a create that met {step} passed as written")
+            assert fake.calls.count("createMetric") == 1, f"a write was sent again after {step}"
+            used = {r.headers["Authorization"] for r in fake.requests}
+            assert used == {"Bearer " + fo.WRITER_TOKEN}, "a write used another token"
+            texts += [repr(client), *map(repr, fake.requests)]
+    joined = "\n".join(texts)
+    for secret in (fo.WRITER_TOKEN, fo.FAKE_TOKEN, "Jordan Sample", "Planted text"):
+        assert secret not in joined, "a token, a person or a server's message appeared"
+    return (f"refused with CI, TF_BUILD and COUNTERSIGN_OFFLINE, .env unopened; the read bot's token is refused for writing; "
+            f"{len(texts)} messages hold no token and nothing from a server's message; no write is sent twice")
+
+
+@check("catalog", "only apply_catalog.py may load the catalog write client: not an AI-side script, the MCP server, the review "
+                  "app, scan_catalog.py, the pipeline or CI")
+def _():
+    module = "openmetadata_write_api"
+    users = [f.relative_to(SCRIPTS).as_posix() for f in sorted(SCRIPTS.rglob("*.py"))
+             if "__pycache__" not in f.parts and module in f.read_text(encoding="utf-8")
+             and f.name not in (f"{module}.py", Path(__file__).name)]
+    assert set(users) <= {CATALOG_WRITE_COMMAND}, f"{', '.join(users)} name the catalog write client"
+    loaded = _loaded_by(*AI_SCRIPTS, "scan_catalog", "openmetadata_api")
+    assert module not in loaded, "an AI-side script, scan_catalog.py or the read client loads the catalog write client"
+    workflows = sorted((PROJECT_ROOT / ".github" / "workflows").glob("*.yml"))
+    for path in (PROJECT_ROOT / "run_pipeline.ps1", PROJECT_ROOT / "run_app.ps1", *workflows):
+        text = path.read_text(encoding="utf-8")
+        assert module not in text and "OPENMETADATA_WRITE_JWT" not in text, f"{path.name} names the catalog write client"
+    return (f"{len(users)} command(s) load it; {', '.join(AI_SCRIPTS)}, scan_catalog.py and the read client don't, and the "
+            f"pipeline, the app's launcher and {len(workflows)} workflow file(s) never name it")
 
 
 def main() -> None:

@@ -147,3 +147,137 @@ class FakeOpenMetadata:
             afters = [(p.get("paging") or {}).get("after") for p in pages]
             index = afters.index(query["after"]) + 1
         return self._answer(name, 200, pages[index])
+
+
+# ---------------------------------------------------------------- a catalog that remembers (Connectors C8d)
+
+WRITER_TOKEN = make_token(NOW + dt.timedelta(days=5), "countersign-writer", "countersign-writer@contoso.example")
+WRITER_ENV = {"OPENMETADATA_WRITE_JWT": WRITER_TOKEN, api.ENV_KEY: FAKE_TOKEN}
+WRITER_RIGHTS = ("Create", "EditDescription", "EditCustomFields")
+NEW_ID = "3f2b6c1e-0000-4000-8000-0000000000f1"
+
+
+def permissions(on_metric: tuple[str, ...] = WRITER_RIGHTS, elsewhere: tuple[str, ...] = (), access: str = "allow",
+                view: tuple[str, ...] = ("ViewAll",)) -> dict:
+    """A permissions answer in the recorded shape: these operations on metrics and elsewhere, the rest not allowed."""
+    known = (*WRITER_RIGHTS, "EditAll", "EditOwners", "EditStatus", "Delete")
+
+    def rows(allowed: tuple[str, ...]) -> list:
+        return ([{"operation": v, "access": "allow"} for v in view]
+                + [{"operation": o, "access": access if o in allowed else "notAllow"} for o in dict.fromkeys((*known, *allowed))])
+    return {"data": [{"resource": "metric", "permissions": rows(on_metric)},
+                     {"resource": "glossaryTerm", "permissions": rows(elsewhere)}]}
+
+
+class RememberingOpenMetadata:
+    """The seven calls of openmetadata_write_api against the made-up metrics, which change when they are written.
+
+    script: call name -> steps used before the normal answer, one per call: "ok", "refused", "timeout" (nothing happened),
+    "timeout_after" (it happened, and the answer was lost), "not_json" (the same, with an answer that can't be read) or a
+    status number (nothing happened). new_status: what the catalog sets on a new metric. after_write: called with a metric
+    once it is written, as a workflow might. before_send: called with each call's name, to change something in between.
+    """
+
+    def __init__(self, script: dict[str, list] | None = None, *, version: str = "2.1.2", whoami: str = "whoami_200",
+                 rights: object = None, new_status: str = "Unprocessed", after_write=None, before_send=None):
+        import copy
+        self.script = {k: list(v) for k, v in (script or {}).items()}
+        self.version, self.whoami = version, whoami
+        self.rights = permissions() if rights is None else rights
+        self.new_status, self.after_write, self.before_send = new_status, after_write, before_send
+        self.metrics = {m["id"]: m for page in copy.deepcopy(list_pages("metrics")) for m in page["data"]}
+        self.requests: list = []
+
+    @staticmethod
+    def name_of(request) -> str:
+        path = urllib.parse.urlsplit(request.url).path.removeprefix("/api/v1")
+        fixed = {"/system/version": "version", "/users/loggedInUser": "whoami", "/permissions": "permissions"}
+        if path in fixed:
+            return fixed[path]
+        if path.startswith("/metrics/name/"):
+            return "metricByName"
+        return {"POST": "createMetric", "PATCH": "patchMetric"}.get(request.method, "metricById")
+
+    @property
+    def calls(self) -> list[str]:
+        return [self.name_of(r) for r in self.requests]
+
+    @staticmethod
+    def _answer(body: object, status: int = 200) -> api.Response:
+        return api.Response(status, {"Content-Type": "application/json"}, json.dumps(body).encode("utf-8"))
+
+    def _error(self, status: int) -> api.Response:
+        # a real message can hold a value and an address: tests prove neither is ever repeated
+        return self._answer({"code": status, "message": "Principal: Jordan Sample may not change 'Planted text'"}, status)
+
+    def send(self, request) -> api.Response:
+        self.requests.append(request)
+        name = self.name_of(request)
+        if self.before_send:
+            self.before_send(name)
+        step = (self.script.get(name) or ["ok"]).pop(0)
+        if step == "refused":
+            raise api.ConnectionRefused("connection refused")
+        if step == "timeout":
+            raise api.TransportTimeout("no answer (timeout)")
+        if isinstance(step, int):
+            return self._error(step)
+        answer = self._do(name, request)
+        if step == "timeout_after":
+            raise api.TransportTimeout("no answer (timeout)")
+        return api.Response(200, {}, b"<html>") if step == "not_json" else answer
+
+    def _do(self, name: str, request) -> api.Response:
+        if name == "version":
+            return self._answer(dict(RESPONSES["version_200"]["body"], version=self.version))
+        if name == "whoami":
+            return self._answer(RESPONSES[self.whoami]["body"])
+        if name == "permissions":
+            return self._answer(self.rights)
+        last = urllib.parse.urlsplit(request.url).path.rsplit("/", 1)[-1]
+        if name == "metricByName":
+            found = next((m for m in self.metrics.values() if m["name"] == last), None)
+            return self._answer(found) if found else self._error(404)
+        if name == "createMetric":
+            body = json.loads(request.body)
+            if any(m["name"] == body["name"] for m in self.metrics.values()):
+                return self._error(409)
+            new = {"id": NEW_ID, "fullyQualifiedName": body["name"], **body, "entityStatus": self.new_status, "version": 0.1,
+                   "owners": [], "reviewers": [], "domains": [], "tags": [], "deleted": False}
+            self.metrics[NEW_ID] = new
+            return self._written(new, 201)
+        if last not in self.metrics:
+            return self._error(404)
+        metric = self.metrics[last]
+        if name == "metricById":
+            return self._answer(metric)
+        return self._patch(metric, json.loads(request.body))
+
+    def _patch(self, metric: dict, changes: list) -> api.Response:
+        import copy
+        new = copy.deepcopy(metric)
+        for change in changes:
+            *above, key = change["path"].strip("/").split("/")
+            place = new
+            for part in above:
+                if part not in place:
+                    return self._error(400)
+                place = place[part]
+            if change["op"] == "test":
+                if place.get(key) != change["value"]:
+                    return self._error(400)
+            elif change["op"] == "remove":
+                if key not in place:
+                    return self._error(400)
+                del place[key]
+            else:
+                place[key] = change["value"]
+        new["version"] = round(new["version"] + 0.1, 1)
+        metric.clear()
+        metric.update(new)
+        return self._written(metric, 200)
+
+    def _written(self, metric: dict, status: int) -> api.Response:
+        if self.after_write:
+            self.after_write(metric)
+        return self._answer(metric, status)

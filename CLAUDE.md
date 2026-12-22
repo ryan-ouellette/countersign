@@ -20,6 +20,8 @@ only signed metadata counts. This repo is the reference implementation on public
   scan and the tenant capture), which may reach `api.powerbi.com`, `api.fabric.microsoft.com` (GET only) and
   `login.microsoftonline.com` only. Nothing calls Microsoft Graph. `scripts/openmetadata_api.py` (the catalog read,
   C8b) may reach only `localhost` and `127.0.0.1` on port 8585, over http, GET only, and never in CI or offline.
+  `scripts/openmetadata_write_api.py` (C8d) may reach the same two hosts and port, only through its seven `ALLOWED_CALLS` (GET,
+  one POST and one PATCH on metrics), with its own bot's token.
 - **Only allowed AI providers are called.** The gateway calls only providers listed in `adapters.ai_providers`
   in `organization.yml`, read from this repo's file on every call; anything else is refused and logged as
   `blocked_provider`. An empty list means Countersign calls no model (agents over MCP aren't covered by the
@@ -113,8 +115,12 @@ only signed metadata counts. This repo is the reference implementation on public
 - **The catalog read only reads.** `scan_catalog.py --read --live` (the owner, by hand) reads through
   `scripts/openmetadata_api.py`'s `ALLOWED_CALLS` with the bot token `OPENMETADATA_JWT` from `.env` only, never printed or
   saved; only a bot's token, never an admin's; people are kept as hashed refs and counted; nothing goes to AI or the
-  ledger, and nothing is written to the catalog. Never make a real OpenMetadata call while building or testing: use the
+  ledger, and the read writes nothing to the catalog. Never make a real OpenMetadata call while building or testing: use the
   fixture and `tests/fake_openmetadata.py`.
+
+- **Catalog writes are the owner's, and only signed values** (C8d). Only the owner runs `apply_catalog.py --write` or `--undo` (commit
+  2), and a write holds only what a person signed. Countersign never sets a catalog status, never deletes a metric, and never writes a
+  person, a metric ID or what a model covers. Never make a real write while building or testing.
 
 ## Environment
 
@@ -197,6 +203,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/metric_ending.py` | The metric ending (C8c, commit 2): the shape only, which any part may load. `split`, `ends_like`, `build` and the check of `catalog.ending`; the endings Countersign wrote are also known by their hashes in the write log. The person's side (`pbi_links.py`) works out the expected ending and its status |
 | `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. From C8b: `--read --live` for `openmetadata` (by hand; otherwise a dry run), `--compare-fixture`. Nothing to AI or the ledger |
 | `scripts/openmetadata_api.py` + `scripts/countersign_core/catalog_openmetadata.py` | The local OpenMetadata read (C8b): the client (allow-list, token from `.env`, retries, stops, budget, paging) and the call plan with no network of its own (version, bot and rights checks, custom properties, the lists, responses' shapes, `--compare-fixture`). Tested only through `tests/fake_openmetadata.py` with the network blocked |
+| `scripts/openmetadata_write_api.py` | Writing to the local OpenMetadata (C8d, commit 1): the seven approved calls, what a new metric and a patch may hold (never a status, a person, an ID, coverage or a rename), the writer bot's exact rights checked before any write, a write never sent twice (`WriteUnknown`: read it back). Only `apply_catalog.py` (commit 2) may load it. Tested only through `tests/fake_openmetadata.RememberingOpenMetadata` with the network blocked |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
 | `scripts/countersign_core/repo_addresses.py` | Which email addresses may be written in the repo: listed signers anywhere, reserved example domains only under `fixtures/` and `tests/` |
@@ -214,7 +221,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8c done; C8d (writes to the catalog) next
+## Current work: Connectors phase, step C8 (the catalog), C8d (writes to the catalog), commit 1 built
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -439,6 +446,11 @@ MCP server don't get them. **Commit 4 is the owner's real run** (2026-12-22): th
 choice signed (ledger 104 entries), three endings and four link annotations written into the FEC model, and Desktop kept every byte on
 save. The FEC fingerprint is `d67f08ee14addc11` and the catalog checks are 50 passed, 16 failed, 6 not checked, 4 nothing to check (76
 rows). C8c is done.
+C8d is `docs/plans/catalog_writes.md` (approved 2026-12-22 with all twelve recommendations and the seven calls; four commits, the fourth
+being C8e, the owner's real write, aimed at 2027-01-13). **Commit 1 is built:** the write client (`scripts/openmetadata_write_api.py`), its
+own token `OPENMETADATA_WRITE_JWT` (never the reader's), the check that the writer bot has exactly its four rights, `Capabilities.status_writable`
+(false everywhere), a fake server that remembers what is written (`tests/fake_openmetadata.py`), and step 12 of the setup doc. No command uses
+the client yet. Commit 3 waits for the owner's step P2 (what status a new metric gets).
 
 ## Earlier: step 2, the review app
 
