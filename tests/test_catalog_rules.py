@@ -8,6 +8,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import shutil
 import unittest
 
 from tests.support import MODEL_FIXTURE_REL, ROOT, ScanProject
@@ -75,10 +76,13 @@ class CatalogChecksTest(ScanProject):
         self.assertEqual(self.report().counts(), {"passed": 31, "failed": 14, "not checked": 8, "nothing to check": 4})
 
     def test_the_pipelines_comparison_with_the_fec_model_too(self):
+        # the FEC model's links are signed in the real ledger, so this throwaway project gets a copy of it
+        shutil.copy2(ROOT / "governance" / "signoffs.jsonl", self.project.root / "governance" / "signoffs.jsonl")
+        shutil.copytree(ROOT / "governance" / "signed", self.project.root / "governance" / "signed", dirs_exist_ok=True)
         self.set("model_source.folders", [MODEL_FIXTURE_REL, str(ROOT / "powerbi" / "FEC.SemanticModel")])
         code, out = self.run_cli("--checks", "--expect-fixture")
         self.assertEqual(code, 0, out)
-        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (65 rows;", out)
+        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (76 rows;", out)
         self.assertIn("[FAIL] catalog.metric_table  fec: 3 business-metric measures, no table with a METRIC_ID column.", out)
 
     def test_a_difference_from_the_pinned_rows_exits_3(self):

@@ -58,6 +58,12 @@ schema 3, no new field, and all 100 entries stay valid.
 **How the numbers below were worked out.** I copied the repo's committed files to a scratch folder outside it, added five
 made-up FEC metrics and three annotations there, and ran today's reader and checks. The lines C8c adds are counted by hand.
 
+**Commit 4 is built** (the owner's real run, 2026-12-22). Three links and one supporting choice were signed in one batch, and three
+endings and four annotations were written: 14 lines added to one file, none changed. **Desktop kept every byte when it opened and saved
+the model,** which settles row 6 of section 0 (custom annotations on a measure). The catalog checks came out as expected, 50 / 16 / 6 / 4
+(76 rows), and the FEC model fingerprint is now `d67f08ee14addc11`.
+
+
 ## 1. Expected numbers
 
 | | Now | Commit 1 | Commit 2 | Commit 3 | Commit 4 (your run) |
@@ -69,7 +75,7 @@ made-up FEC metrics and three annotations there, and ran today's reader and chec
 | Ledger entries | 100 | 100 | 100 | 100 | **104** (3 links, 1 supporting choice) |
 | FEC items in the model | 45 of 45 | same | same | same | same, plus 3 links, 3 endings, 1 choice |
 | FEC model checks (passed / failed / not checked / nothing) | 59 / 0 / 0 / 49 | same | same | same | same |
-| FEC model fingerprint | `4b4e013c76103986` | same | same | same | **moves**, pinned after your write |
+| FEC model fingerprint | `4b4e013c76103986` | same | same | same | `d67f08ee14addc11` (measured) |
 | Contoso model fingerprint | `cb80b6d644d0f45d` | same | same | same | same |
 | Catalog checks on the fixture | 19 / 7 / 6 / 3 (35 rows) | 29 / 18 / 6 / 6 (59) | 29 / 18 / 6 / 8 (61) | 31 / 19 / 6 / 9 (65) | **50 / 16 / 6 / 4 (76)** |
 | Catalog checks on your local catalog | 12 / 8 / 6 / 2 (28 rows) | | | | about **31 / 8 / 7 / 1 (47)** |
@@ -114,8 +120,8 @@ committed, append-only ledger. So a link can't be "local only", and CI has to be
 
 ```
 Metrics in read 20261230T101500Z-openmetadata-a1b2c3, catalog adce0b99 (made up)
-  MET-0001  Total independent expenditures       Approved   0b6f0000-0000-4000-8000-000000000001
-  MET-0003  Candidates targeted                  In Review  0b6f0000-0000-4000-8000-000000000003
+  MET-0001  Total independent expenditures       Approved   370336f8-b9a0-4d04-8987-7ac7187f2ea1
+  MET-0003  Candidates targeted                  In Review  ca0430c7-dc91-497e-bd0c-3d27145c3602
 ```
 
 **Side effects.** Contoso's three annotations change their `catalog` value to `adce0b99` (annotations are in no fingerprint).
@@ -168,7 +174,7 @@ As approved, one signed definition per measure. Its ID uses the lineageTag, so r
 ```json
 {"kind": "pbi_link", "item": "pbilink:fec:7f2b4a9f-7cba-4223-b28c-5b9dadea2350", "model": "fec",
  "lineage_tag": "7f2b4a9f-7cba-4223-b28c-5b9dadea2350", "catalog": "adce0b99",
- "metric": "0b6f0000-0000-4000-8000-000000000003", "classification": "business_metric"}
+ "metric": "ca0430c7-dc91-497e-bd0c-3d27145c3602", "classification": "business_metric"}
 ```
 
 A supporting measure has `"classification": "supporting_measure"` and no `catalog` or `metric`. **Not covered:** the measure's

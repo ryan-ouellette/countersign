@@ -214,7 +214,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8c commit 3 built; commit 4 (the owner's real run) next
+## Current work: Connectors phase, step C8 (the catalog), C8c done; C8d (writes to the catalog) next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -424,8 +424,8 @@ signed metric links and the business or supporting choice (R-056, R-057; `pbi_li
 `docs/metric_links.md`): `sign.py sign --link`, `--batch --kind link`, `status --kind link`, `revoke "pbilink:..."`; a signed
 choice wins over the convention everywhere; `catalog.id` (the demo's and the owner's local catalog are both `demo`, key
 `adce0b99`; `null` in the template refuses signing links); `scan_catalog.py --metrics`; the check `catalog.link.signed`; R-060
-check 1 counts only signed links in the model; and the owner's five FEC metrics in the made-up catalog, with made-up stable IDs
-until commit 4. No link is signed in the real ledger yet, and Claude never signs one, dry runs included.
+check 1 counts only signed links in the model; and the owner's five FEC metrics in the made-up catalog, with their real
+stable IDs (commit 4). Claude never signs a link, dry runs included.
 **Commit 2 is built:** the metric ending ("Metric: Net revenue (MET-0101)", setting `catalog.ending`). The model reader splits it off
 every measure's description (`metric_ending.py`), so the rubric, AI drafting, evidence and signing see the body only, and a text that
 ends like one is refused. Its statuses (in model, missing, out of date, without a signed link, waits, not checked) sit beside the
@@ -435,8 +435,10 @@ under an earlier template is known by its hash in the write log. **Commit 3 is b
 measure's outermost calculation and format against the metric's type and unit; only a clear mismatch fails, anything unclear is not
 checked; `catalog.coverage.definition_words` stays reserved, for a person), and catalog definitions as the first evidence for a public
 model's Power BI drafts (`catalog_evidence.py`; existing content kind `evidence`, policy fingerprint unchanged). dbt metrics and the
-MCP server don't get them. The catalog checks are now 31 passed, 19 failed, 6 not checked, 9 nothing to check (65 rows). Next: the
-owner's real run (commit 4).
+MCP server don't get them. **Commit 4 is the owner's real run** (2026-12-22): three links and one supporting
+choice signed (ledger 104 entries), three endings and four link annotations written into the FEC model, and Desktop kept every byte on
+save. The FEC fingerprint is `d67f08ee14addc11` and the catalog checks are 50 passed, 16 failed, 6 not checked, 4 nothing to check (76
+rows). C8c is done.
 
 ## Earlier: step 2, the review app
 

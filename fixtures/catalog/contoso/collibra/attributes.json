@@ -764,7 +764,7 @@
       "name": "Definition"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "Total dollars that outside spenders (super PACs, other PACs, party committees, groups and individuals) reported spending to support or oppose federal candidates without coordinating with the campaigns. This money is spent about candidates, never given to them. Each transaction counts once: when a filing is amended, only the latest version counts. Filings set aside after review (seeds/filing_reviews.csv, decision exclude) are not counted."
@@ -778,7 +778,7 @@
       "name": "Metric ID"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "MET-0001"
@@ -792,7 +792,7 @@
       "name": "Calculation Type"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "SUM"
@@ -806,7 +806,7 @@
       "name": "Unit"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "DOLLARS"
@@ -820,7 +820,7 @@
       "name": "Calculation Methodology"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "SUM(amount)"
@@ -834,7 +834,7 @@
       "name": "Exclusion Criteria"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "None."
@@ -848,7 +848,7 @@
       "name": "Data Source"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000001",
+      "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
       "resourceType": "Asset"
      },
      "value": "FEC bulk independent expenditures, 2024 cycle"
@@ -862,7 +862,7 @@
       "name": "Definition"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "Total independent expenditures, under the same rules as total_independent_expenditures, where the spender reported opposing the candidate. Counts money spent to defeat a candidate. Does not count spending that supports candidates, or rows with no support/oppose code. Shows $0, not a blank, for a slice with no opposing spending."
@@ -876,7 +876,7 @@
       "name": "Metric ID"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "MET-0002"
@@ -890,7 +890,7 @@
       "name": "Calculation Type"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "SUM"
@@ -904,7 +904,7 @@
       "name": "Unit"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "DOLLARS"
@@ -918,7 +918,7 @@
       "name": "Calculation Methodology"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "SUM(CASE WHEN support_oppose = 'oppose' THEN amount ELSE 0 END)"
@@ -932,7 +932,7 @@
       "name": "Exclusion Criteria"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "None."
@@ -946,7 +946,7 @@
       "name": "Data Source"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000002",
+      "id": "12816900-ab39-4232-af60-908778aaf5db",
       "resourceType": "Asset"
      },
      "value": "FEC bulk independent expenditures, 2024 cycle"
@@ -960,7 +960,7 @@
       "name": "Definition"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "Candidates."
@@ -974,7 +974,7 @@
       "name": "Metric ID"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "MET-0003"
@@ -988,7 +988,7 @@
       "name": "Calculation Type"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "COUNT"
@@ -1002,7 +1002,7 @@
       "name": "Unit"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "COUNT"
@@ -1016,7 +1016,7 @@
       "name": "Calculation Methodology"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "COUNT(DISTINCT candidate_id)"
@@ -1030,7 +1030,7 @@
       "name": "Exclusion Criteria"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "None."
@@ -1044,7 +1044,7 @@
       "name": "Data Source"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000003",
+      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
      "value": "FEC bulk independent expenditures, 2024 cycle"
@@ -1058,7 +1058,7 @@
       "name": "Definition"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "Opposing spending divided by total spending, under the same rules as total_independent_expenditures, as a fraction from 0 to 1. Shows 0 when a slice has spending but none of it opposes; shows no value when there is no spending at all."
@@ -1072,7 +1072,7 @@
       "name": "Metric ID"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "MET-0004"
@@ -1086,7 +1086,7 @@
       "name": "Calculation Type"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "RATIO"
@@ -1100,7 +1100,7 @@
       "name": "Unit"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "PERCENTAGE"
@@ -1114,7 +1114,7 @@
       "name": "Calculation Methodology"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "independent_expenditures_opposing / total_independent_expenditures"
@@ -1128,7 +1128,7 @@
       "name": "Exclusion Criteria"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "None."
@@ -1142,7 +1142,7 @@
       "name": "Numerator"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "independent_expenditures_opposing"
@@ -1156,7 +1156,7 @@
       "name": "Data Source"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000004",
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
       "resourceType": "Asset"
      },
      "value": "FEC bulk independent expenditures, 2024 cycle"
@@ -1170,7 +1170,7 @@
       "name": "Definition"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "Independent expenditures, under the same rules as total_independent_expenditures, made by committees registered with the FEC as super PACs (independent expenditure-only committees, type O). Does not include hybrid PACs, which FEC reports separately."
@@ -1184,7 +1184,7 @@
       "name": "Metric ID"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "MET-0005"
@@ -1198,7 +1198,7 @@
       "name": "Calculation Type"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "SUM"
@@ -1212,7 +1212,7 @@
       "name": "Unit"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "DOLLARS"
@@ -1226,7 +1226,7 @@
       "name": "Calculation Methodology"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "SUM(amount) WHERE committee_category = 'super_pac'"
@@ -1240,7 +1240,7 @@
       "name": "Exclusion Criteria"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "None."
@@ -1254,7 +1254,7 @@
       "name": "Data Source"
      },
      "asset": {
-      "id": "0b6f0000-0000-4000-8000-000000000005",
+      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
       "resourceType": "Asset"
      },
      "value": "FEC bulk independent expenditures, 2024 cycle"

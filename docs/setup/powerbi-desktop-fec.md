@@ -35,6 +35,10 @@ if it rewrites either column, the pin in `tests/test_fec_model.py` shows it.
 `scripts/apply_model.py`, then opened, checked and saved the model in Desktop: all 45 items are signed and in the model, the checks
 find **59 passed, 0 failed, 0 not checked, 49 nothing to check**, and Desktop changed no other file.
 
+**Links and endings written (2026-12-22, C8c).** The owner wrote three metric endings and four signed link annotations into
+`Independent Expenditures.tmdl` (14 lines added), then opened and saved the model in Desktop, which kept the file byte for byte. The
+checks still find 59 passed, 0 failed, 0 not checked.
+
 ## Why Parquet
 
 Desktop can't read the DuckDB file (`data/fec.duckdb`) without an ODBC driver. An ODBC driver needs administrator

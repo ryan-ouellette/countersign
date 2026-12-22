@@ -3,22 +3,34 @@ table 'Independent Expenditures'
 	lineageTag: 4e7937fe-1a17-4b51-b647-cfa3889761fc
 
 	/// Total dollars of independent expenditures reported to the FEC for the 2024 cycle, counting each transaction once after amendments.
+	///
+	/// Metric: Total independent expenditures (MET-0001)
 	measure 'Total Independent Expenditures' = SUM('Independent Expenditures'[amount])
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
 		displayFolder: Spending
 		lineageTag: 09112ee9-d2a0-490b-a282-3fc22d99fe65
 
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"370336f8-b9a0-4d04-8987-7ac7187f2ea1","id":"MET-0001","signed":"sha256:cf0e3ff2"}
+
 	/// Total dollars of independent expenditures reported to defeat a candidate for the 2024 cycle, in US dollars. Excludes spending supporting candidates and rows lacking a support or oppose code. Counts money spent to defeat a candidate once after amendments, showing $0 rather than blank when there is no opposing spending.
+	///
+	/// Metric: Independent expenditures opposing (MET-0002)
 	measure 'Independent Expenditures Opposing' = CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose")
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
 		displayFolder: Spending
 		lineageTag: b0830f84-665f-401f-9514-67841b02bba8
 
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"12816900-ab39-4232-af60-908778aaf5db","id":"MET-0002","signed":"sha256:baab0c08"}
+
 	/// Number of distinct candidates that independent expenditures supported or opposed, counted by FEC candidate ID.
+	///
+	/// Metric: Candidates targeted (MET-0003)
 	measure 'Candidates Targeted' = DISTINCTCOUNT('Independent Expenditures'[candidate_id])
 		formatString: #,0
 		displayFolder: Spending
 		lineageTag: 7f2b4a9f-7cba-4223-b28c-5b9dadea2350
+
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"ca0430c7-dc91-497e-bd0c-3d27145c3602","id":"MET-0003","signed":"sha256:864c84a8"}
 
 	/// Row count used by other measures.
 	measure _Rows = COUNTROWS('Independent Expenditures')
@@ -26,6 +38,8 @@ table 'Independent Expenditures'
 		isHidden
 		displayFolder: Helpers
 		lineageTag: 327ff638-1e7a-46a1-a34e-c3b8541d2f99
+
+		annotation Countersign_MetricLink = {"v":1,"classification":"supporting_measure","signed":"sha256:a49b5081"}
 
 	column ie_id
 		dataType: string

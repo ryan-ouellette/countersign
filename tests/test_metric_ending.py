@@ -619,7 +619,10 @@ class Bytes(unittest.TestCase):
     def test_add_then_take_out_gives_the_same_bytes(self):
         for what, folder in self.copies():
             with self.subTest(what):
-                self.change(folder, lambda m: mw.Block(m.full_description, keep=True, link=mw.Link(None)))
+                # start with no ending and no link: the FEC model has the owner's (C8c, commit 4)
+                self.change(folder, lambda m: mw.Block(m.description, link=mw.Link(None)) if m.ending
+                            else mw.Block(m.full_description, keep=True, link=mw.Link(None)))
+                self.assertFalse([m.key for m in model_at(folder).measures if m.ending or m.metric_link])
                 before = {p.name: p.read_bytes() for p in folder.glob("definition/tables/*.tmdl")}
                 changes = self.change(folder, lambda m: mw.Block(me.add_to(m.description or "Words.", ENDING), link=mw.Link(self.VALUE)))
                 self.assertTrue(changes)
@@ -665,7 +668,7 @@ class SignedFecTexts(unittest.TestCase):
         from countersign_core.settings import load_setting
         rule = me.rule_from(load_setting(Project(), "catalog"))
         texts = [json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "governance" / "signed").glob("*.json")]
-        texts = [t for t in texts if str(t.get("kind", "")).startswith("pbi_") and t.get("model") == "fec"]
+        texts = [t for t in texts if str(t.get("kind", "")).startswith("pbi_") and t["kind"] != ml.KIND and t.get("model") == "fec"]
         self.assertGreaterEqual(len({t["item"] for t in texts}), 45)
         self.assertFalse([t["item"] for t in texts if rule.ends_like(t["description"])])
 

@@ -14,7 +14,7 @@ from countersign_core.project import Project
 from countersign_core.service_scan import identity_patterns_for
 
 FEC = ROOT / "powerbi" / "FEC.SemanticModel"
-FEC_FINGERPRINT = "4b4e013c76103986"      # with the 42 signed descriptions written (C7); the same with CRLF (Desktop) or LF (a Linux checkout) line endings
+FEC_FINGERPRINT = "d67f08ee14addc11"      # with the 42 signed descriptions (C7) and the 4 signed links and 3 metric endings (C8c) written; the same with CRLF (Desktop) or LF (a Linux checkout) line endings
 MARTS = {"Independent Expenditures": "fct_independent_expenditures", "Candidates": "dim_candidates",
          "Committees": "dim_committees"}
 

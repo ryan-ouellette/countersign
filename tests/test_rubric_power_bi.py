@@ -9,7 +9,7 @@ import unittest
 
 from tests.support import ROOT
 
-from countersign_core import ledger, pbi_items
+from countersign_core import catalog, catalog_fixture, ledger, metric_link, pbi_items, pbi_links
 from countersign_core.fingerprint import fingerprint
 from countersign_core.project import Project
 from countersign_core.rubric import load_rubric, rubric_version
@@ -56,15 +56,25 @@ class SignedItemsStaySigned(unittest.TestCase):
         signed = {i for i, e in latest.items() if e.get("action") != "revoke"}
         self.assertTrue(signed)
         power_bi = {i for i in signed if pbi_items.is_pbi(i)}          # their statuses come from the model files
-        found = pbi_items.statuses(self.project, pbi_items.load(self.project))
+        models = pbi_items.load(self.project)
+        found = pbi_items.statuses(self.project, models)
         self.assertEqual({i: found[i].status for i in power_bi if found[i].status not in (ledger.SIGNED, pbi_items.NOT_IN_MODEL)},
                          {})
-        signed -= power_bi
+        links = {i for i in signed if metric_link.is_link(i)}          # so do these (C8c), judged with the committed catalog
+        found = {s.item: s for s in pbi_links.statuses(self.project, models, self._catalog())}
+        self.assertEqual({i: found[i].status for i in links if found[i].status not in (ledger.SIGNED, pbi_links.NOT_IN_MODEL)}, {})
+        signed -= power_bi | links
         statuses = {i: self.result.statuses[i].status for i in signed if i in self.result.statuses}
         self.assertEqual(set(statuses), signed, "a signed item is no longer found in the project")
         self.assertEqual({i: s for i, s in statuses.items() if s != ledger.SIGNED}, {})
         self.assertEqual(self.result.by_status(ledger.OLDER_RUBRIC), [])
         self.assertEqual(self.result.by_status(ledger.EDITED), [])
+
+    def _catalog(self):
+        """The made-up catalog as committed (it has the owner's five FEC metrics under their real IDs), so no saved read is needed."""
+        config = catalog.config_for(self.project)
+        read = catalog_fixture.FixtureCatalog(ROOT / catalog_fixture.FIXTURE_DIR, config).read()
+        return pbi_links.Catalog(key=read.catalog_key, metrics={m["uid"]: m for m in read.as_dict()["metrics"]})
 
     def _store(self):
         from countersign_core.ledger_store import ledger_store

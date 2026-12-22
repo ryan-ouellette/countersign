@@ -5697,8 +5697,12 @@ def _():
     source = PROJECT_ROOT / "powerbi" / "FEC.SemanticModel"
     folder = TMP / "catalog_links" / "FEC.SemanticModel"
     shutil.copytree(source, folder, ignore=shutil.ignore_patterns(".pbi"))      # never a .pbi folder
+    for path in (folder / "definition" / "tables").glob("*.tmdl"):              # the owner's own links (C8c, commit 4) come out first
+        text = re.sub(r"\n\t\tannotation Countersign_MetricLink = [^\n]*(?=\n)", "", path.read_text(encoding="utf-8"))
+        path.write_bytes(text.encode("utf-8"))
     before = pm.read_model(str(folder), folder, 1 << 20, identity_patterns())
     assert not before.problem and before.measures, f"test setup: the FEC model copy can't be read ({before.problem})"
+    assert not any(m.metric_link for m in before.measures), "test setup: a link was left in the copy without links"
 
     def definitions(model):
         out = {}

@@ -525,7 +525,7 @@
      }
     },
     {
-     "id": "0b6f0000-0000-4000-8000-000000000001",
+     "id": "370336f8-b9a0-4d04-8987-7ac7187f2ea1",
      "name": "total_independent_expenditures",
      "fullyQualifiedName": "total_independent_expenditures",
      "displayName": "Total independent expenditures",
@@ -564,7 +564,7 @@
       "language": "SQL",
       "code": "SUM(amount)"
      },
-     "href": "http://localhost:8585/api/v1/metrics/0b6f0000-0000-4000-8000-000000000001",
+     "href": "http://localhost:8585/api/v1/metrics/370336f8-b9a0-4d04-8987-7ac7187f2ea1",
      "provider": "user",
      "changeDescription": {
       "fieldsAdded": [
@@ -592,7 +592,7 @@
      }
     },
     {
-     "id": "0b6f0000-0000-4000-8000-000000000002",
+     "id": "12816900-ab39-4232-af60-908778aaf5db",
      "name": "independent_expenditures_opposing",
      "fullyQualifiedName": "independent_expenditures_opposing",
      "displayName": "Independent expenditures opposing",
@@ -631,7 +631,7 @@
       "language": "SQL",
       "code": "SUM(CASE WHEN support_oppose = 'oppose' THEN amount ELSE 0 END)"
      },
-     "href": "http://localhost:8585/api/v1/metrics/0b6f0000-0000-4000-8000-000000000002",
+     "href": "http://localhost:8585/api/v1/metrics/12816900-ab39-4232-af60-908778aaf5db",
      "provider": "user",
      "changeDescription": {
       "fieldsAdded": [
@@ -668,7 +668,7 @@
   {
    "data": [
     {
-     "id": "0b6f0000-0000-4000-8000-000000000003",
+     "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
      "name": "candidates_targeted",
      "fullyQualifiedName": "candidates_targeted",
      "displayName": "Candidates targeted",
@@ -707,7 +707,7 @@
       "language": "SQL",
       "code": "COUNT(DISTINCT candidate_id)"
      },
-     "href": "http://localhost:8585/api/v1/metrics/0b6f0000-0000-4000-8000-000000000003",
+     "href": "http://localhost:8585/api/v1/metrics/ca0430c7-dc91-497e-bd0c-3d27145c3602",
      "provider": "user",
      "changeDescription": {
       "fieldsAdded": [
@@ -735,7 +735,7 @@
      }
     },
     {
-     "id": "0b6f0000-0000-4000-8000-000000000004",
+     "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
      "name": "share_of_spending_opposing",
      "fullyQualifiedName": "share_of_spending_opposing",
      "displayName": "Share of spending opposing",
@@ -775,7 +775,7 @@
       "language": "SQL",
       "code": "independent_expenditures_opposing / total_independent_expenditures"
      },
-     "href": "http://localhost:8585/api/v1/metrics/0b6f0000-0000-4000-8000-000000000004",
+     "href": "http://localhost:8585/api/v1/metrics/7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
      "provider": "user",
      "changeDescription": {
       "fieldsAdded": [
@@ -803,7 +803,7 @@
      }
     },
     {
-     "id": "0b6f0000-0000-4000-8000-000000000005",
+     "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
      "name": "super_pac_independent_expenditures",
      "fullyQualifiedName": "super_pac_independent_expenditures",
      "displayName": "Super PAC independent expenditures",
@@ -842,7 +842,7 @@
       "language": "SQL",
       "code": "SUM(amount) WHERE committee_category = 'super_pac'"
      },
-     "href": "http://localhost:8585/api/v1/metrics/0b6f0000-0000-4000-8000-000000000005",
+     "href": "http://localhost:8585/api/v1/metrics/ac4442f5-f7eb-48ff-b063-e7f151478eea",
      "provider": "user",
      "changeDescription": {
       "fieldsAdded": [

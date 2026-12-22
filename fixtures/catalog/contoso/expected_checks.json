@@ -1,10 +1,10 @@
 {
   "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
   "counts": {
-    "passed": 31,
-    "failed": 19,
+    "passed": 50,
+    "failed": 16,
     "not checked": 6,
-    "nothing to check": 9
+    "nothing to check": 4
   },
   "rows": [
     {
@@ -172,71 +172,149 @@
     {
       "rule": "catalog.link.signed",
       "group": "model fec",
-      "subject": "fec",
-      "status": "nothing to check",
+      "subject": "Independent Expenditures[Total Independent Expenditures]",
+      "status": "passed",
       "reasons": [],
       "notes": [
-        "no link signed or in the model"
+        "signed as MET-0001 Total independent expenditures"
+      ]
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "signed as MET-0002 Independent expenditures opposing"
+      ]
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Candidates Targeted]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "signed as MET-0003 Candidates targeted; In Review in the catalog. A link doesn't need an approved metric"
+      ]
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model fec",
+      "subject": "Independent Expenditures[_Rows]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "signed as supporting measure"
       ]
     },
     {
       "rule": "catalog.link.ending",
       "group": "model fec",
-      "subject": "fec",
-      "status": "nothing to check",
+      "subject": "Independent Expenditures[Total Independent Expenditures]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.link.ending",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.link.ending",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Candidates Targeted]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Total Independent Expenditures]",
+      "status": "passed",
       "reasons": [],
       "notes": [
-        "no metric signed for a measure, and no metric ending"
+        "links MET-0001 Total independent expenditures: a sum, shown as dollars"
       ]
     },
     {
       "rule": "catalog.coverage.definition_fit",
       "group": "model fec",
-      "subject": "fec",
-      "status": "nothing to check",
+      "subject": "Independent Expenditures[Independent Expenditures Opposing]",
+      "status": "passed",
       "reasons": [],
       "notes": [
-        "no measure links to a catalog metric"
+        "links MET-0002 Independent expenditures opposing: a sum, shown as dollars"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Candidates Targeted]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0003 Candidates targeted: a count, shown as a whole number"
       ]
     },
     {
       "rule": "catalog.coverage.unknown_to_catalog",
       "group": "model fec",
-      "subject": "fec",
-      "status": "nothing to check",
+      "subject": "Independent Expenditures[Total Independent Expenditures]",
+      "status": "passed",
       "reasons": [],
       "notes": [
-        "no measure links to a catalog metric"
+        "links MET-0001 Total independent expenditures"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0002 Independent expenditures opposing"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Candidates Targeted]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0003 Candidates targeted"
       ]
     },
     {
       "rule": "catalog.coverage.unlinked_metric",
       "group": "model fec",
       "subject": "MET-0001 Total independent expenditures",
-      "status": "failed",
-      "reasons": [
-        "the catalog says fec covers it, but no measure links to it"
-      ],
+      "status": "passed",
+      "reasons": [],
       "notes": []
     },
     {
       "rule": "catalog.coverage.unlinked_metric",
       "group": "model fec",
       "subject": "MET-0002 Independent expenditures opposing",
-      "status": "failed",
-      "reasons": [
-        "the catalog says fec covers it, but no measure links to it"
-      ],
+      "status": "passed",
+      "reasons": [],
       "notes": []
     },
     {
       "rule": "catalog.coverage.unlinked_metric",
       "group": "model fec",
       "subject": "MET-0003 Candidates targeted",
-      "status": "failed",
-      "reasons": [
-        "the catalog says fec covers it, but no measure links to it"
-      ],
+      "status": "passed",
+      "reasons": [],
       "notes": []
     },
     {
@@ -252,11 +330,31 @@
     {
       "rule": "catalog.coverage.one_metric_two_measures",
       "group": "model fec",
-      "subject": "fec",
-      "status": "nothing to check",
+      "subject": "MET-0001 Total independent expenditures",
+      "status": "passed",
       "reasons": [],
       "notes": [
-        "no usable link"
+        "linked from Independent Expenditures[Total Independent Expenditures]"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model fec",
+      "subject": "MET-0002 Independent expenditures opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "linked from Independent Expenditures[Independent Expenditures Opposing]"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model fec",
+      "subject": "MET-0003 Candidates targeted",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "linked from Independent Expenditures[Candidates Targeted]"
       ]
     },
     {
