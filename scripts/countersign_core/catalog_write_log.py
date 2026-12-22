@@ -8,6 +8,10 @@ log without loading the writer.
     read_log(project)              (entries, why the log can't be read)
     last_change(entries, metric, field)   the newest write or undo of one field, or None
     last_write(project)            one line for the Status screen
+    created(entries, catalog)      the metrics Countersign's own creates made: stable ID -> when, and the status word the catalog
+                                   gave. That word is the one plain text in the log: the checks need it to tell a status the
+                                   catalog gave by default from one a person set
+    last_shell(entries, catalog, shell)   what became of one signed shell, or None
     counts(entries)                the numbers the AI exposure report shows
 """
 
@@ -22,8 +26,9 @@ from .fingerprint import sha256_text
 from .project import Project
 
 WRITTEN, UNDONE, REFUSED, LEFT_OUT, NOT_KNOWN = "written", "undone", "refused", "left_out", "not_known"
-EVENTS = (WRITTEN, UNDONE, REFUSED, LEFT_OUT, NOT_KNOWN)
-CHANGES = (WRITTEN, UNDONE, NOT_KNOWN)                 # events after which the catalog may hold something else
+CREATED = "created"
+EVENTS = (WRITTEN, CREATED, UNDONE, REFUSED, LEFT_OUT, NOT_KNOWN)
+CHANGES = (WRITTEN, CREATED, UNDONE, NOT_KNOWN)                 # events after which the catalog may hold something else
 
 
 def value_sha(value: str | None) -> str | None:
@@ -40,7 +45,10 @@ def when(at: str) -> dt.datetime | None:
 
 
 def _item_ok(item: Any, event: str) -> bool:
-    if not isinstance(item, dict) or not isinstance(item.get("metric"), str):
+    if not isinstance(item, dict) or not isinstance(item.get("metric", item.get("shell")), str):
+        return False
+    if event == CREATED and not (isinstance(item.get("metric"), str) and isinstance(item.get("shell"), str)
+                                 and isinstance(item.get("status"), (str, type(None)))):
         return False
     if event not in CHANGES:
         return True
@@ -91,9 +99,39 @@ def last_change(entries: list[dict], catalog: str, metric: str, field: str) -> C
         if entry["event"] not in CHANGES or entry.get("catalog") != catalog:
             continue
         for item in entry["items"]:
-            if item["metric"] == metric and field in item["fields"]:
+            if item.get("metric") == metric and field in item["fields"]:
                 return Change(entry["event"], when(entry["at"]), *item["fields"][field], entry.get("backup_id"))
     return None
+
+
+@dataclass(frozen=True)
+class Created:
+    at: dt.datetime
+    metric: str | None                                 # None: no answer came, so its ID isn't known
+    status: str | None                                 # the catalog's own word; None: not known
+    name_sha: str | None                               # finds it by name when its ID isn't known
+    shell: str = ""
+
+
+def _made(entry: dict, item: dict) -> Created:
+    return Created(when(entry["at"]), item.get("metric"), item.get("status"), item.get("name"), item["shell"])
+
+
+def creates(entries: list[dict], catalog: str | None) -> list[Created]:
+    """Every create that happened or may have, oldest first."""
+    return [_made(e, i) for e in entries if e["event"] in (CREATED, NOT_KNOWN) and e.get("catalog") == catalog
+            for i in e["items"] if i.get("shell")]
+
+
+def last_shell(entries: list[dict], catalog: str | None, shell: str) -> Created | None:
+    return next((c for c in reversed(creates(entries, catalog)) if c.shell == shell), None)
+
+
+def created(entries: list[dict], catalog: str | None, metrics: list[dict]) -> dict[str, Created]:
+    """Stable ID -> its create, among the metrics of a read. One whose answer never came is found by its name."""
+    by_name = {value_sha(m.get("name")): m["uid"] for m in metrics}
+    found = {c.metric or by_name.get(c.name_sha): c for c in creates(entries, catalog)}
+    return {uid: c for uid, c in found.items() if uid is not None}
 
 
 def counts(entries: list[dict]) -> dict[str, int]:
@@ -105,7 +143,7 @@ def counts(entries: list[dict]) -> dict[str, int]:
         return sum(len(e["items"]) for e in of(event))
 
     return {"writes": len({e.get("backup_id") for e in of(WRITTEN)}), "metrics": metrics(WRITTEN),
-            "fields": sum(len(i["fields"]) for e in of(WRITTEN) for i in e["items"]),
+            "fields": sum(len(i["fields"]) for e in of(WRITTEN) for i in e["items"]), "created": metrics(CREATED),
             "undos": len({e.get("backup_id") for e in of(UNDONE)}), "put_back": sum(len(i["fields"]) for e in of(UNDONE) for i in e["items"]),
             "refusals": len(of(REFUSED)), "not_known": metrics(NOT_KNOWN)}
 
@@ -118,9 +156,11 @@ def last_write(project: Project) -> str:
     if not done:
         return "Last write to the catalog: none yet"
     last = done[-1]
-    run = [e for e in done if e.get("backup_id") == last.get("backup_id")]
+    run = [e for e in done if e.get("backup_id") == last["backup_id"]] if last.get("backup_id") else [last]
     total = sum(len(e["items"]) for e in run if e["event"] != NOT_KNOWN)
     unknown = sum(len(e["items"]) for e in run if e["event"] == NOT_KNOWN)
+    new = sum(len(e["items"]) for e in run if e["event"] == CREATED)
     undo = any(e["event"] == UNDONE or e.get("undoes") for e in run)
-    return (f"Last write to the catalog: {total} metric(s) {'put back' if undo else 'written'} on {last['at'][:10]} by "
+    return (f"Last write to the catalog: {total} metric(s) {'put back' if undo else 'written'}"
+            + (f", {new} of them new," if new else "") + f" on {last['at'][:10]} by "
             f"{last.get('run_by')}" + (f"; not checked: whether {unknown} more changed isn't known" if unknown else ""))

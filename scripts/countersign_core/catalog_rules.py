@@ -22,7 +22,9 @@ Model checks, one line per model, measure or covered metric:
                                                     person. Always "not built", left out of the roll-up
     catalog.coverage.one_metric_two_measures (R-060 4)  a metric is linked from one measure only
 Metric checks, one line per catalog metric:
-    catalog.metric.status (R-052)                   its status is in catalog.statuses (a status not in it: not checked)
+    catalog.metric.status (R-052)                   its status is in catalog.statuses (a status not in it: not checked). A metric
+                                                    Countersign created that the catalog called approved by itself fails until a
+                                                    saved read saw its status change (catalog_default.py)
     catalog.metric.required_attributes (R-059)      every required attribute is filled in (required_for_ratios: when its
                                                     calculation type is a ratio), from in progress on; candidates and
                                                     retired metrics have nothing to check
@@ -47,8 +49,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from . import catalog, catalog_entry, catalog_store, formula_fit, metric_link, rules
-from .catalog_openmetadata import case_words, coverage_gap, missing_property_for
+from . import catalog, catalog_default, catalog_entry, catalog_store, catalog_write_log, formula_fit, metric_link, rules
+from .catalog import missing_property_for
+from .catalog_openmetadata import case_words, coverage_gap
 from .project import Project
 from .rubric import check_rule, load_rubric
 from .settings import load_setting
@@ -477,8 +480,10 @@ def metric_description_rule(project: Project) -> dict:
 
 
 def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: Mapping[str, Any], rubric_rule: dict,
-                     vague: Mapping[str, Any], switches: Mapping[str, bool]) -> list[Finding]:
+                     vague: Mapping[str, Any], switches: Mapping[str, bool],
+                     log: tuple[list[dict], str | None]) -> list[Finding]:
     out: list[Finding] = []
+    created = catalog_default.states(log[0], saved)
     part = (saved.get("parts") or {}).get("metrics") or {}
     if part.get("state") != catalog_store.PRESENT:
         why = f"part metrics is {part.get('state', 'missing')}" + (f" ({part['why']})" if part.get("why") else "")
@@ -494,8 +499,7 @@ def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: M
             unmapped = "it has no status in the catalog"
         elif meaning is None:
             unmapped = f"status {json.dumps(status)} isn't in catalog.statuses: add it to the map"
-        out.append(Finding(STATUS, "metrics", subject, rules.NOT_CHECKED if unmapped else rules.PASSED,
-                           [unmapped] if unmapped else [], [] if unmapped else [f"{status}: {meaning}"]))
+        out.append(_status_finding(metric, subject, unmapped, created.get(metric["uid"]), log[1], block))
 
         if not switches["required_attributes"]:
             out.append(Finding(REQUIRED, "metrics", subject, rules.NOT_CHECKED, ["catalog.checks.required_attributes is false"]))
@@ -537,6 +541,21 @@ def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: M
             problems = description_problems(metric.get("description"), rubric_rule, phrases)
             out.append(Finding(DESCRIPTION, "metrics", subject, rules.FAILED if problems else rules.PASSED, problems))
     return out
+
+
+def _status_finding(metric: Mapping[str, Any], subject: str, unmapped: str | None, created: catalog_default.Created | None,
+                    log_problem: str | None, block: Mapping[str, Any]) -> Finding:
+    if unmapped:
+        return Finding(STATUS, "metrics", subject, rules.NOT_CHECKED, [unmapped])
+    status, meaning = metric.get("status"), metric.get("meaning")
+    if log_problem and meaning == catalog_default.ACCEPTED:
+        return Finding(STATUS, "metrics", subject, rules.NOT_CHECKED, [f"whether Countersign created it can't be told: {log_problem}"])
+    found = catalog_default.verdict(created, metric, block["statuses"])
+    words = [catalog_default.words(found, status)] if found else []
+    if found in (catalog_default.PROBLEM, catalog_default.NOT_KNOWN):
+        result = rules.FAILED if found == catalog_default.PROBLEM else rules.NOT_CHECKED
+        return Finding(STATUS, "metrics", subject, result, words, [f"{status}: {meaning}", catalog_default.NEXT])
+    return Finding(STATUS, "metrics", subject, rules.PASSED, [], [f"{status}: {meaning}", *words])
 
 
 def _held_findings(entries: catalog_entry.Facts) -> list[Finding]:
@@ -614,7 +633,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
                 report.findings += _record_only(record, block, saved, switches)
         rubric_rule = metric_description_rule(project)
         vague = load_setting(project, "model_checks.descriptions.vague")
-        report.findings += _metric_findings(read, saved, block, rubric_rule, vague, switches)
+        report.findings += _metric_findings(read, saved, block, rubric_rule, vague, switches, catalog_write_log.read_log(project))
         report.findings += _held_findings(entries)
         if switches["changed_since_last_read"]:
             report.change_lines = _change_lines(saved, read)

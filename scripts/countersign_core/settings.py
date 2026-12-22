@@ -651,6 +651,19 @@ def _whole_number(low: int, high: int) -> Check:
     return check
 
 
+def _catalog_signers(key: str, value: Any, _: Project) -> list[str]:
+    """{signer ID: user:<12 hex>}. Only the hash: a catalog's own ID for a person never goes in a file."""
+    if not isinstance(value, dict):
+        return [f"{key}: must be a map from a signer ID to user:<12 hex digits>, or {{}}, found {_kind(value)}"]
+    bad = sum(1 for who, ref in value.items() if not isinstance(who, str) or not _SIGNER_ID.fullmatch(who)
+              or not isinstance(ref, str) or not re.fullmatch(r"user:[0-9a-f]{12}", ref))
+    problems = [f"{key}: {bad} line(s) aren't a signer ID with user:<12 hex digits> (python scripts/review_catalog.py person makes the "
+                "hash)"] if bad else []
+    if not bad and len(set(value.values())) != len(value):
+        problems.append(f"{key}: two signers have the same catalog user")
+    return problems
+
+
 def _days(key: str, value: Any, _: Project) -> list[str]:
     if _is_int(value) and value >= 1:
         return []
@@ -1488,6 +1501,9 @@ SHAPE: dict = {
         "writeback": {
             "enabled": Leaf(_flag, "built; writing signed entries into the catalog (C8d, apply_catalog.py); false: dry runs only"),
             "keep_backups": Leaf(_whole_number(1, 1000), "built; backups kept in backups/catalog/ (git-ignored)"),
+        },
+        "approvals": {
+            "signers": Leaf(_catalog_signers, "built on made-up answers; signer ID to a hash of their catalog user ID (R-019, C8d)"),
         },
     },
     "conventions": {

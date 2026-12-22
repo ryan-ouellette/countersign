@@ -28,7 +28,7 @@ REQUIRED = {                                   # (section, option) -> required v
 LAUNCHER_FLAGS = ("--server.address 127.0.0.1", "--browser.gatherUsageStats false", "--server.headless true",
                   "--client.toolbarMode minimal")
 APP_DIR = "review_app"
-AI_SIDE = {"ai_gateway", "draft_metric", "draft_model", "mcp_server"}
+AI_SIDE = {"ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server"}
 
 
 def config_path(project: Project) -> Path:

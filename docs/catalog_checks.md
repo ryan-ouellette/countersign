@@ -115,6 +115,12 @@ progress, accepted or retired. `catalog.statuses` lists your catalog's words for
 not checked, with the word, so you can add it to the list. Who owns the status, and what "Approved" does and doesn't
 prove, is below ("The status belongs to the catalog").
 
+A metric Countersign created gets its first status from the catalog, not from a person. While that status is an accepted one, the check fails with
+"Approved by catalog default, nobody signed off", and the metric isn't counted as certified. It clears when a saved read shows another status.
+Approved again after that passes, with a note that who approved it isn't recorded. If the catalog gave it another status and it is accepted
+later with no change seen in between, the check is not checked. Metrics Countersign didn't create aren't covered by this.
+`docs/catalog_writes.md` says how to clear it.
+
 **Required attributes** (`catalog.metric.required_attributes`, R-059). Every attribute marked `required` in
 `catalog.attribute_map` should be filled in; one marked `required_for_ratios` only when the metric's calculation type
 is a ratio. This applies from "in progress" on: a candidate is still being defined, and a retired metric is done, so
@@ -172,10 +178,26 @@ owner's local OpenMetadata 2.1.2 (2026-12-21):
   'MetricApprovalWorkflow' and changes only through it").
 - Resuming the workflow after suspending it approved the metrics again. For the demo it is suspended and stays so.
 
+- With the workflow **suspended**, a new metric is Approved at once too (2026-12-22).
+
 **So "Approved" may not mean that a person approved it.** The demo's status map reads Approved as accepted, and
 `certified_by: status` counts accepted as certified, so a metric the workflow approved by itself counts as certified in
 the catalog's numbers. In a real catalog, give metrics reviewers, or use `certified_by: attribute`. This never touches
 Countersign's own sign-off: only a named person's signature in the ledger counts there.
+
+### Signed and approved by the same person
+
+The Status screen counts signed metrics that the signer also approved in the catalog (R-019). Separation of duties is off, so nothing is blocked.
+Only a finished approval that names a person counts, made after the text was signed: a status doesn't, and neither does whoever last edited the
+metric. People are matched by a hash and never named, and the count never goes in the ledger.
+
+**Today this says "not checked".** Reading approvals from a real catalog isn't built: that call needs the owner's own yes. The matching is
+tested on made-up answers. To prepare for it, `catalog.approvals.signers` joins a signer ID to the hash of their catalog user. This command asks for
+the user's ID, prints the hash and saves nothing:
+
+```powershell
+python scripts\review_catalog.py person
+```
 
 ## On the made-up catalog
 

@@ -350,6 +350,9 @@ workflow 'MetricApprovalWorkflow' and changes only through it"). So:
 3. Set the three other statuses with `Set-MetricStatuses` (8.7).
 4. **Leave it suspended.** Resuming it approves the metrics again.
 
+A metric added while it is suspended is Approved at once too. When Countersign made that metric (step 12), its checks call this a problem until you
+set the metric to In Review and **read the catalog once while it's In Review** (`docs/catalog_writes.md`).
+
 This is for the local demo only. In a real catalog, leave the workflow alone: it is how people approve metrics.
 
 ### 8.6 The data model service

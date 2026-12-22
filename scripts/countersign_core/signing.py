@@ -26,7 +26,8 @@ signs the description the model already holds instead of a draft.
 
 A Power BI measure's metric link, or the choice that it is a supporting measure (pbilink:...; pbi_links.py, C8c), is planned
 with plan_link and goes through the same commit, batch and revoke. So is a catalog entry (catalogentry:...;
-catalog_entries.py, C8d), with plan_catalog: which values a catalog metric's fields should hold.
+catalog_entries.py, C8d), with plan_catalog: which values a catalog metric's fields should hold; or, a shell (catalogshell:...;
+catalog_shells.py), a new metric to make from a measure.
 
 Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
 """
@@ -36,7 +37,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import catalog_entries, catalog_entry, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
+from . import catalog_entries, catalog_entry, catalog_shells, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
 from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
@@ -270,6 +271,19 @@ def plan_link(project: Project | None, wish: pbi_links.Wish, signer: str, *, ide
                     rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, wish=wish)
 
 
+def _is_shell_ref(ref: str) -> bool:
+    """A shell is named by its measure: the metric has no ID yet."""
+    return catalog_entry.is_shell(ref) or pbi_items.is_pbi(ref)
+
+
+def _to_sign_catalog(state: catalog_entries.State, ref: str, signer: str, known: list) -> catalog_entries.ToSign:
+    return catalog_shells.to_sign(state, ref) if _is_shell_ref(ref) else catalog_entries.to_sign(state, ref, signer, known)
+
+
+def _best_guesses(item: Item) -> list[str]:
+    return [a for a, f in item.definition["fields"].items() if f["from"] == catalog_entry.BEST_GUESS]
+
+
 def _entry_check(ready: catalog_entries.ToSign, signer: str, signed_on: str) -> ItemCheck:
     check = ItemCheck(ready.item, ready.status, signed_on, list(ready.problems), catalog=ready, not_checked=list(ready.not_checked))
     if ready.owners and signer not in ready.owners:
@@ -279,9 +293,10 @@ def _entry_check(ready: catalog_entries.ToSign, signer: str, signed_on: str) -> 
 
 def plan_catalog(project: Project | None, refs: list[str], signer: str, *, identity: Identity | None = None,
                  today: dt.date | None = None, role: str | None = None, source: IdentitySource | None = None,
-                 now: dt.datetime | None = None) -> SignPlan:
-    """Prepared catalog entries (C8d), each named by its metric's ID. Checks everything, writes nothing, calls no catalog.
-    identity, source and now: tests only."""
+                 now: dt.datetime | None = None, confirm_best_guess: bool = False) -> SignPlan:
+    """Prepared catalog entries (C8d), each named by its metric's ID, and shells, each named by its measure. Checks everything, writes
+    nothing, calls no catalog. confirm_best_guess: the person says they reviewed the AI drafts that cite nothing. identity, source and
+    now: tests only."""
     project = project or Project()
     head = ledger_store(project).head()
     who, problems, ctx = _context(project, signer, identity, role, {}, source)
@@ -289,13 +304,17 @@ def plan_catalog(project: Project | None, refs: list[str], signer: str, *, ident
     known = catalog_entries.statuses(state)
     checks, skipped = {}, []
     for ref in dict.fromkeys(refs):
-        ready = catalog_entries.to_sign(state, ref, signer, known)
+        ready = _to_sign_catalog(state, ref, signer, known)
         if ready.already:
             skipped.append(f"{ready.key} ({ready.label}): already signed")
         elif ready.item is None:
             problems += [f"{ready.key}: {p}" for p in ready.problems] + [f"{ready.key}: not checked: {n}" for n in ready.not_checked]
         else:
-            checks[ready.key] = _entry_check(ready, signer, (today or dt.date.today()).isoformat())
+            check = checks[ready.key] = _entry_check(ready, signer, (today or dt.date.today()).isoformat())
+            guesses = _best_guesses(ready.item)
+            if guesses and not confirm_best_guess:
+                check.problems.append(f"{', '.join(guesses)}: a best guess: no evidence cited. Read it, then sign with "
+                                      "--confirm-best-guess")
     if not checks and not problems:
         problems.append("nothing to sign")
     return SignPlan(project, signer, who.identity, "sign", list(checks.values()), problems, skipped, rubric_version(ctx.rubric),
@@ -414,7 +433,7 @@ def commit(plan: SignPlan) -> list[dict]:
     if entries:
         state = catalog_entries.load(plan.project, plan.now)
         known = catalog_entries.statuses(state)
-        if any(catalog_entries.to_sign(state, c.item.id, plan.signer, known) != c.catalog for c in entries):
+        if any(_to_sign_catalog(state, c.item.id, plan.signer, known) != c.catalog for c in entries):
             raise ledger.LedgerConflict("Not signed: an entry's file, its source, the model or the catalog's metric changed since it "
                                         "was shown. Look at it again. Nothing was written.")
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
@@ -443,6 +462,8 @@ def _sign_entry(plan: SignPlan, check: ItemCheck, who: dict, signed_at: str) -> 
     }
     if check.pbi is not None and check.item.definition["basis"] in pbi_items.NOTES:
         entry["note"] = pbi_items.NOTES[check.item.definition["basis"]]
+    if check.catalog is not None and _best_guesses(check.item):
+        entry["note"] = pbi_items.NOTES["best_guess"]
     return entry
 
 
@@ -460,7 +481,8 @@ BULK_DEFAULT = ("unsigned", "edited", "older-rubric", "changed-in-model")   # a 
 BULK_DBT_KINDS = ("model", "dimension", "entity", "metric")    # never a filing review: each is its own decision
 LINK = "link"                              # metric links (C8c): only when asked for, never along with descriptions
 CATALOG_ENTRY = "catalog-entry"            # catalog entries (C8d): the same
-APART = (LINK, CATALOG_ENTRY)
+CATALOG_SHELL = "catalog-shell"            # new catalog metrics from measures (C8d): the same
+APART = (LINK, CATALOG_ENTRY, CATALOG_SHELL)
 BULK_KINDS = (*pbi_items.KINDS, *APART, *BULK_DBT_KINDS)
 
 
@@ -553,6 +575,8 @@ def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, 
         _pick_links(picked, signer, filters, signed_on, wanted)
     if filters.kind == CATALOG_ENTRY:
         _pick_entries(picked, signer, filters, signed_on, wanted)
+    if filters.kind == CATALOG_SHELL:
+        _pick_shells(picked, signer, filters, signed_on, wanted)
     for (model, owner), count in picked.not_owned.items():
         why = f"the owner is {owner}" if owner else "the model has no owner, so each item is signed on its own"
         picked.left_out.append(LeftOut(f"{count} item(s) of {model}", why))
@@ -707,25 +731,54 @@ def _pick_entries(picked: _Picked, signer: str, filters: BatchFilters, signed_on
         runs = state.runs(uid)
         if filters.model is not None and not any(filters.takes(r.key) for r in runs):
             continue
-        ready = catalog_entries.to_sign(state, uid, signer, known)
-        if ready.already:
-            picked.already.append(ready.key)
+        _pick_prepared(picked, catalog_entries.to_sign(state, uid, signer, known), revoked, runs[0].name if runs else "", signer, signed_on,
+                       wanted)
+
+
+def _pick_shells(picked: _Picked, signer: str, filters: BatchFilters, signed_on: str, wanted: set[str]) -> None:
+    """Every prepared shell (review_catalog.py shell) whose metric wasn't made yet."""
+    state = catalog_entries.load(picked.ctx.project)
+    picked.known |= {run.key for run in state.models.runs}
+    if state.catalog.problem:
+        picked.left_out.append(LeftOut("every new metric", f"not checked: the catalog: {state.catalog.problem}"))
+        return
+    known = {s.item: s.status for s in catalog_shells.statuses(state)}
+    names: dict[str, list[str]] = {}
+    for shell in catalog_shells.prepared(state):
+        model = catalog_entry.parse_shell(shell)[0]
+        if not filters.takes(model) or known.get(shell) == catalog_shells.CREATED:
             continue
-        if ready.owners and signer not in ready.owners:
-            key = (runs[0].name, " or ".join(ready.owners))
-            picked.not_owned[key] = picked.not_owned.get(key, 0) + 1
-            continue
-        status = ledger.REVOKED if ready.key in revoked else ledger.UNSIGNED
-        if status not in wanted:
-            picked.other_status[status] = picked.other_status.get(status, 0) + 1
-            continue
-        if ready.item is None or ready.problems or ready.not_checked:
-            picked.left_out.append(LeftOut(ready.label or ready.key, _why(ready.problems, ready.not_checked)))
-            continue
-        picked.checks[ready.key] = _entry_check(ready, signer, signed_on)
-        picked.shown_as[ready.key] = ready.label
-        if ready.attention:
-            picked.attention[ready.key] = list(ready.attention)
+        ready = catalog_shells.to_sign(state, shell)
+        _pick_prepared(picked, ready, {s for s, status in known.items() if status == ledger.REVOKED}, model, signer, signed_on, wanted)
+        if shell in picked.checks:
+            names.setdefault(ready.item.definition["fields"]["name"]["value"], []).append(shell)
+    for same in names.values():
+        for shell in same if len(same) > 1 else []:
+            picked.attention.setdefault(shell, []).append(f"{len(same)} new metrics in this set have the same name")
+
+
+def _pick_prepared(picked: _Picked, ready: catalog_entries.ToSign, revoked: set[str], model: str, signer: str, signed_on: str,
+                   wanted: set[str]) -> None:
+    """One prepared entry or shell, by the rules every item in a batch follows."""
+    if ready.already:
+        picked.already.append(ready.key)
+        return
+    if ready.owners and signer not in ready.owners:
+        key = (model, " or ".join(ready.owners))
+        picked.not_owned[key] = picked.not_owned.get(key, 0) + 1
+        return
+    status = ledger.REVOKED if ready.key in revoked else ledger.UNSIGNED
+    if status not in wanted:
+        picked.other_status[status] = picked.other_status.get(status, 0) + 1
+        return
+    if ready.item is None or ready.problems or ready.not_checked:
+        picked.left_out.append(LeftOut(ready.label or ready.key, _why(ready.problems, ready.not_checked)))
+        return
+    picked.checks[ready.key] = _entry_check(ready, signer, signed_on)
+    picked.shown_as[ready.key] = ready.label
+    guesses = _best_guesses(ready.item)
+    if ready.attention or guesses:
+        picked.attention[ready.key] = [*ready.attention, *([f"a best guess: {', '.join(guesses)}"] if guesses else [])]
 
 
 def _why(problems: list[str], not_checked: list[str]) -> str:
@@ -753,8 +806,10 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
         problems.append(f"no model is called {filters.model} (known: {', '.join(sorted(picked.known)) or 'none'})")
     reasons = {o.item: o.reason for o in picked.left_out}
     by_measure = {measure: item_id for item_id, measure in picked.shown_as.items()}
-    by_measure |= {name: key for key, c in picked.checks.items() if c.catalog is not None
+    by_measure |= {name: key for key, c in picked.checks.items() if c.item.kind == catalog_entry.KIND
                    for name in (c.item.definition["metric"], c.catalog.label.split(" ")[0])}
+    by_measure |= {c.item.definition["fields"]["name"]["value"]: key for key, c in picked.checks.items()
+                   if c.item.kind == catalog_entry.SHELL_KIND}
     for name in dict.fromkeys(by_measure.get(n, n) for n in include):
         if name in picked.attention:
             picked.checks[name].exception = True
@@ -898,6 +953,13 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         parsed = catalog_entry.parse_id(ref)
         owners = {r.owner for r in state.runs(parsed[1])} if parsed and parsed[0] == state.catalog.key else set()
         may = {*owners, latest["signer"]} - {None} if latest else set()
+        owner = None if not may or signer in may else " or ".join(sorted(may))
+    elif catalog_entry.is_shell(ref):                         # the same. A metric that was made stays in the catalog
+        item_id, latest = ref, catalog_entries.latest(project, catalog_entry.is_shell).get(ref)
+        kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
+        has_signature = latest is not None and latest.get("action") == "sign"
+        model = (catalog_entry.parse_shell(ref) or ("",))[0]
+        may = {*(r.owner for r in pbi_items.load(project).runs if r.key == model), latest["signer"]} - {None} if latest else set()
         owner = None if not may or signer in may else " or ".join(sorted(may))
     else:
         items = load_items(project)

@@ -468,7 +468,7 @@ def _():
 # ---------------------------------------------------------------- the core stays free of AI
 
 CORE = SCRIPTS / "countersign_core"
-AI_MODULES = {"ai_gateway", "draft_metric", "draft_model", "mcp_server"}   # the gateway and the scripts that load it
+AI_MODULES = {"ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server"}   # the gateway and the scripts that load it
 
 
 @check("structure", "countersign_core imports nothing from the AI gateway")
@@ -530,8 +530,9 @@ def _():
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
-                  "pbi_review", "model_writeback", "catalog_entries", "catalog_writes"}
-AI_SCRIPTS = ("ai_gateway", "draft_metric", "draft_model", "mcp_server")
+                  "pbi_review", "model_writeback", "catalog_entries", "catalog_writes", "catalog_shells",
+                  "catalog_approvals"}
+AI_SCRIPTS = ("ai_gateway", "draft_catalog", "draft_metric", "draft_model", "mcp_server")
 
 
 @check("structure", "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, "
@@ -1080,7 +1081,7 @@ IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource",
                       "acting", "current"}
 NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/review_catalog.py",
                      "scripts/apply_catalog.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
-                     "scripts/draft_model.py", "scripts/ai_gateway.py",
+                     "scripts/draft_model.py", "scripts/draft_catalog.py", "scripts/ai_gateway.py",
                      *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
 
@@ -2099,7 +2100,7 @@ def _():
 def _():
     scan_side = ["countersign_core/service_scan.py", "countersign_core/scan_store.py", "scan_service.py",
                  "powerbi_admin_api.py"]
-    forbidden = ("ai_gateway", "mcp_server", "draft_metric", "draft_model", "mcp")
+    forbidden = ("ai_gateway", "mcp_server", "draft_metric", "draft_model", "draft_catalog", "mcp")
     offenders = []
     for rel in scan_side:
         tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
@@ -3408,7 +3409,8 @@ def _():
     source = (SCRIPTS / "countersign_core" / "service_rules.py").read_text(encoding="utf-8")
     imported = {n.module or "" for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)} | {
         a.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Import) for a in n.names}
-    banned = {"ledger", "ledger_store", "signing", "snapshots", "ai_gateway", "draft_metric", "draft_model", "mcp_server"}
+    banned = {"ledger", "ledger_store", "signing", "snapshots", "ai_gateway", "draft_metric", "draft_model", "draft_catalog",
+              "mcp_server"}
     found = sorted(m for m in imported if m.split(".")[-1] in banned)
     assert not found, f"service_rules.py imports {', '.join(found)}"
     project = _scan_project("rules_ledger")
@@ -3572,7 +3574,7 @@ def _():
     import mcp_server
     from countersign_core import scan_store
     from countersign_core import service_rules as sr
-    ai_side = ("ai_gateway.py", "mcp_server.py", "draft_metric.py", "draft_model.py")
+    ai_side = ("ai_gateway.py", "mcp_server.py", "draft_metric.py", "draft_model.py", "draft_catalog.py")
     for name in ai_side:
         tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
         modules = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
@@ -4627,17 +4629,20 @@ def _():
 @check("model drafting", "Power BI pieces reach a model only through Gateway.send, and the model readers import nothing "
                          "from the AI side")
 def _():
-    tree = ast.parse((SCRIPTS / "draft_model.py").read_text(encoding="utf-8"))
-    names = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "ai_gateway" for a in n.names}
-    allowed = {"PROVIDERS", "Gateway", "GatewayBlocked", "Item", "ProviderRefused", "RateLimited", "load_env"}
-    assert names <= allowed, f"draft_model.py imports {sorted(names - allowed)} from the gateway"
-    called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
-    assert "send" in called and not called & {"responder", "urlopen", "_http_json", "_log"}, "a way round Gateway.send"
-    indexed = [n for n in ast.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
-               and n.value.id == "PROVIDERS"]
-    assert not indexed, "draft_model.py picks a provider's call itself"
+    drafters = ("draft_model.py", "draft_catalog.py")
+    for name in drafters:
+        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        names = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "ai_gateway" for a in n.names}
+        allowed = {"PROVIDERS", "Gateway", "GatewayBlocked", "Item", "ProviderRefused", "RateLimited", "load_env"}
+        assert names <= allowed, f"{name} imports {sorted(names - allowed)} from the gateway"
+        called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+        assert "send" in called and not called & {"responder", "urlopen", "_http_json", "_log"}, f"{name}: a way round Gateway.send"
+        indexed = [n for n in ast.walk(tree) if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+                   and n.value.id == "PROVIDERS"]
+        assert not indexed, f"{name} picks a provider's call itself"
     readers = ("scan_model.py", "countersign_core/pbip_model.py", "countersign_core/model_rules.py",
-               "countersign_core/model_pieces.py", "countersign_core/model_levels.py", "countersign_core/model_drafting.py")
+               "countersign_core/model_pieces.py", "countersign_core/model_levels.py", "countersign_core/model_drafting.py",
+               "countersign_core/catalog_drafting.py", "countersign_core/catalog_entry_file.py")
     outside = AI_MODULES | {"urllib", "http", "socket", "requests", "httpx", "ssl"}
     for rel in readers:
         for node in ast.walk(ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))):
@@ -4645,7 +4650,7 @@ def _():
                     [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else []
             bad = [n for n in found if n.split(".")[0] in outside]
             assert not bad, f"{rel} imports {bad}"
-    return f"draft_model.py calls only Gateway.send; {len(readers)} reader and core modules name no AI or network module"
+    return f"{' and '.join(drafters)} call only Gateway.send; {len(readers)} reader and core modules name no AI or network module"
 
 
 @check("ci", "a saved answer for the Power BI drafter works only in a test run, and the pipeline only dry-runs it")
@@ -6580,7 +6585,7 @@ def _catalog_write(project, plan, fake, at=None):
     with fo.network_blocked():
         target = apply_catalog.OpenMetadataTarget(project, plan.catalog.key, transport=fake, clock=SimulatedClock(),
                                                   env={**fo.WRITER_ENV, "OPENMETADATA_WRITE_JWT": token})
-        return cw.run(plan, len(plan.metrics), target, (lambda: at) if at else cw._now)
+        return cw.run(plan, plan.total, target, (lambda: at) if at else cw._now)
 
 
 def _edit_catalog_read(project, change) -> None:
@@ -6731,6 +6736,239 @@ def _():
         path.write_text(good, encoding="utf-8")
     assert not fake.requests, "something was sent"
     return "made up, another adapter, CI, not public, switched off, old and partial: each stops every write before a call"
+
+
+NEW_MEASURE = "pbi:contoso-sales:measure:Sales:Average Net Order Value"
+NEW_MEASURE_TEXT = "Average amount of one order after returns, in US dollars. Orders that were cancelled before shipping are not counted."
+
+
+def _shell_project(name: str):
+    """A throwaway project whose model has one measure the made-up catalog has no metric for, with its description signed."""
+    from countersign_core import signing
+    project, sam = _link_project(name)
+    sales = next((project.root / "fixtures" / "powerbi_model" / "contoso").glob("*/definition/tables/Sales.tmdl"))
+    text, at = sales.read_text(encoding="utf-8"), "\tmeasure 'Order Count'"
+    assert text.count(at) == 1, "test setup: the made-up model has no Order Count"
+    sales.write_bytes(text.replace(at, f"\t/// {NEW_MEASURE_TEXT}\n\tmeasure 'Average Net Order Value' = AVERAGE(Sales[Amount])\n"
+                                       "\t\tformatString: \\$#,0.00\n\t\tlineageTag: 0c0a0000-0000-4000-8000-000000000109\n\n"
+                                       + at).encode("utf-8"))
+    plan = signing.plan_sign(project, [NEW_MEASURE], "sam-sample", identity=sam, from_model=True)
+    assert plan.ok, f"test setup: the measure wasn't signed ({plan.problems} {[c.problems for c in plan.checks]})"
+    signing.commit(plan)
+    return project, sam
+
+
+@check("catalog", "no new catalog metric is prepared, signed or made for a measure with the same name in the catalog, or a near match nobody "
+                  "turned down")
+@_made_up_accepted
+def _():
+    import yaml
+    from countersign_core import catalog_entries as ce, catalog_shells as shells, catalog_writes as cw, signing
+    project, sam = _shell_project("shell_match")
+
+    def refused(turned_down, measure=NEW_MEASURE) -> str:
+        try:
+            shells.prepare(ce.load(project), measure, turned_down)
+        except ce.EntryError as e:
+            return str(e)
+        raise AssertionError(f"a new metric was prepared for {measure}")
+    assert "nobody turned down" in refused([]), "a near match was passed over in silence"
+    assert "with this name already" in refused(["MET-0101", "MET-0103"], "pbi:contoso-sales:measure:Sales:Net Revenue"), \
+        "a same name was passed over once it was turned down"
+    done = shells.prepare(ce.load(project), NEW_MEASURE, ["MET-0103"])
+    good = yaml.safe_load(done.path.read_text(encoding="utf-8"))
+    for what, change in (("a taken name", {"name": "NET_REVENUE"}), ("a taken display name", {"display_name": "net revenue"}),
+                         ("a near match taken out of the file", {"turned_down": []})):
+        done.path.write_text(yaml.safe_dump(good | change), encoding="utf-8")
+        plan = signing.plan_catalog(project, [NEW_MEASURE], "sam-sample", identity=sam)
+        assert not plan.ok, f"{what} could be signed"
+    done.path.write_text(yaml.safe_dump(good), encoding="utf-8")
+    plan = signing.plan_catalog(project, [NEW_MEASURE], "sam-sample", identity=sam)
+    assert plan.ok, f"test setup: the new metric wasn't signed ({plan.problems} {[c.problems for c in plan.checks]})"
+    signing.commit(plan)
+    assert len(cw.plan_write(project, identity=sam).creates) == 1, "test setup: nothing to make"
+    fake = _fake_openmetadata().RememberingOpenMetadata()
+    fake.metrics["3f2b6c1e-0000-4000-8000-0000000000a1"]["name"] = "average_net_order_value"        # taken since the read
+    _catalog_write(project, cw.plan_write(project, identity=sam), fake)
+    assert "createMetric" not in fake.calls, "a metric was made although its name was taken since the read"
+    return "a same name, a near match nobody turned down, a file edited afterwards and a name taken since the read: each refused"
+
+
+def _policy_with_log(project) -> Path:
+    """The real policy, with its audit log in the throwaway project."""
+    import yaml
+    policy = yaml.safe_load((PROJECT_ROOT / "governance" / "ai_policy.yml").read_text(encoding="utf-8"))
+    policy["audit_log"] = str(project.root / "audit.jsonl")
+    path = project.root / "check_ai_policy.yml"
+    path.write_text(yaml.safe_dump(policy), encoding="utf-8")
+    return path
+
+
+@check("catalog", "no AI-side script can prepare, sign or write a catalog entry: draft_catalog.py only drafts empty fields into an unsigned "
+                  "file, and the pipeline never drafts for real")
+@_made_up_accepted
+def _():
+    import contextlib
+    import io
+    from unittest import mock
+    import draft_catalog
+    from countersign_core import catalog_evidence, catalog_writes as cw, signing
+    from countersign_core.catalog_entry_file import entry_path, read_entry
+    assert {"catalog_entries", "catalog_shells", "catalog_writes", "signing"} <= PERSON_MODULES, "the entry code isn't on the person's side"
+    reached = _loaded_by(*AI_SCRIPTS) & ({f"countersign_core.{m}" for m in PERSON_MODULES}
+                                         | {"review_catalog", "apply_catalog", "sign", "openmetadata_write_api"})
+    assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
+    project, sam = _link_project("draft_entry")
+    net = "3f2b6c1e-0000-4000-8000-0000000000a1"
+
+    def empty(saved):
+        next(m for m in saved["read"]["metrics"] if m["uid"] == net)["attributes"].pop("exclusion_rules", None)
+    _edit_catalog_read(project, empty)
+    from countersign_core import settings_edit
+    settings_edit.set_value(project.settings, "model_drafting.evidence.dbt", "off")
+    key = json.loads(max((project.root / "scans" / "catalog").glob("*.json")).read_text(encoding="utf-8"))["catalog_key"]
+    ledger = project.root / "governance" / "signoffs.jsonl"
+    before = ledger.read_bytes() if ledger.exists() else None
+    answer = ("- field: exclusion_rules\n  text: Cancelled orders are left out.\n  best_guess: true\n"
+              "- field: status\n  text: Approved\n  best_guess: true\n")
+    gateway = draft_catalog.Gateway(policy_path=_policy_with_log(project), env={}, responder=lambda system, prompt, model: answer)
+    with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(catalog_evidence.dbt_state, "stand_ins_accepted", return_value=True):
+        code = draft_catalog.main(["draft", "--where", "MET-0101", "--field", "exclusion_rules", "--provider", "claude"], project, gateway)
+    assert code == 0, "test setup: nothing was drafted"
+    fields = read_entry(entry_path(project, key, net))["fields"]
+    assert {a: f["from"] for a, f in fields.items()} == {"exclusion_rules": "best_guess"}, f"the file holds {sorted(fields)}"
+    assert (ledger.read_bytes() if ledger.exists() else None) == before, "drafting changed the ledger"
+    plan = cw.plan_write(project, identity=sam)
+    assert not plan.metrics and not plan.creates, "an unsigned draft would be written"
+    assert not signing.plan_catalog(project, ["MET-0101"], "sam-sample", identity=sam).ok, "a best guess can be signed unconfirmed"
+    for rel in ("run_pipeline.ps1", ".github/workflows/checks.yml"):
+        calls = [x for x in (PROJECT_ROOT / rel).read_text(encoding="utf-8").splitlines() if "draft_catalog.py" in x]
+        assert all("--dry-run" in x for x in calls), f"{rel} drafts for real"
+    return f"{', '.join(AI_SCRIPTS)} load nothing that prepares, signs or writes; a draft stays unsigned, unwritten and flagged"
+
+
+@check("catalog", "\"signed and approved by the same person\" names no one, is never in the ledger, and is never 0 when nothing could be read")
+@_made_up_accepted
+def _():
+    from countersign_core import catalog_approvals as ca, settings_edit, status
+    from countersign_core.catalog import person_ref
+    project, _, _ = _entry_project("approvals")
+    sam_id = "9d0c0000-0000-4000-8000-0000000000a1"
+    ref = person_ref("user", sam_id)
+    ledger = project.root / "governance" / "signoffs.jsonl"
+    before, shown = ledger.read_bytes(), []
+
+    def says(approvals) -> list[str]:
+        _edit_catalog_read(project, lambda saved: saved.update(approvals=approvals))
+        found = [x for x in status._catalog(project).lines if "pproved by" in x or "approval" in x]
+        shown.extend(found)
+        assert found, "the Status screen says nothing about approvals"
+        return found
+    step = {"finished": True, "outcome": "Approved", "at": "2100-01-01T00:00:00Z", "by": {"id": sam_id, "type": "user", "name": "Sam Sample"}}
+    metrics = ["3f2b6c1e-0000-4000-8000-0000000000a1", "3f2b6c1e-0000-4000-8000-0000000000a3"]
+    zero = re.compile(r"same person: 0")
+    assert "isn't set" in says([])[0], "with no signers set, a count is shown"
+    settings_edit.set_value(project.settings, "catalog.approvals.signers", {"sam-sample": ref})
+    unread = ([], [{**step, "metric": m, "by": None} for m in metrics], [{**step, "metric": m, "finished": False} for m in metrics],
+              [{**step, "metric": metrics[0], "by": {"id": "someone-else", "type": "user"}}])
+    for approvals in unread:
+        said = says(approvals)
+        assert "not checked" in said[0] and not any(zero.search(x) for x in said), f"an unread approval counts: {said}"
+    assert "same person: 2 (separation of duties is off)" in says([{**step, "metric": m} for m in metrics])[0], "the count is wrong"
+    joined = "\n".join(shown)
+    for secret in ("Sam", "sam-sample", sam_id, ref, ref.split(":")[1], "someone-else"):
+        assert secret not in joined, "a person appears in the approval lines"
+    assert ledger.read_bytes() == before, "counting approvals changed the ledger"
+    assert ref.encode() not in before and "catalog_approvals" not in (SCRIPTS / "countersign_core" / "ledger.py").read_text(encoding="utf-8")
+    return f"{len(shown)} lines hold counts only; {len(unread) + 1} unread cases say not checked, never 0; the ledger is unchanged"
+
+
+@check("catalog", "the Collibra payloads name no host, hold no status or person, and are loaded by tests only")
+def _():
+    module = "catalog_collibra_write"
+    text = (SCRIPTS / "countersign_core" / f"{module}.py").read_text(encoding="utf-8")
+    assert not re.search(r"https?://", text), "a host is named"
+    tree = ast.parse(text)
+    loaded = {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} \
+        | {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert loaded <= {"__future__", "dataclasses", "typing"}, f"the payload builder loads {', '.join(sorted(loaded))}"
+    users = [f.name for f in SCRIPTS.rglob("*.py") if "__pycache__" not in f.parts and f.name not in (f"{module}.py", Path(__file__).name)
+             and module in f.read_text(encoding="utf-8")]
+    assert not users, f"{', '.join(users)} name the Collibra payloads"
+    from countersign_core import catalog_collibra_write as cc
+    from countersign_core.catalog_writes import FieldChange, MetricChange, NewMetric
+    ids = cc.Ids("domain", "type", "workflow", {"Definition": "t1", "Status": "t2", "owner": "t3"})
+    new = NewMetric("s", "l", {a: {"field": f, "value": "x"} for a, f in (("name", "name"), ("display_name", "displayName"),
+                                                                       ("description", "Definition"))}, "f")
+    calls = [cc.new_metric(new, ids), *cc.new_metric_fields("a", new, ids), cc.submit("a", ids),
+             *cc.changed_fields(MetricChange("a", "l", None, {}, [FieldChange("description", "Definition", None, "x")], "f"), ids, [])]
+    allowed = {"name", "displayName", "domainId", "typeId", "assetId", "value", "workflowDefinitionId", "businessItemIds", "businessItemType"}
+    for call in calls:
+        assert set(call.body) <= allowed and call.path.startswith("/rest/2.0/") and call.method in ("POST", "PATCH"), f"{call.path} holds more"
+    refused = [lambda k=k: cc.not_built(k) for k in ("owner", "status", "relation")]
+    refused += [lambda n=n: cc.changed_fields(MetricChange("a", "l", None, {}, [FieldChange("numerator", n, None, "x")], "f"), ids, [])
+                for n in ("Status", "owner")]
+    for attempt in refused:
+        try:
+            attempt()
+        except cc.CannotSend:
+            continue
+        raise AssertionError("a status or a person could be put in a payload")
+    return f"{len(calls)} payloads hold no status, person or host; {len(refused)} attempts refused; no script names the module"
+
+
+@check("catalog", "a status Countersign's own create caused is never shown as a person's approval: a problem in the write report and the checks, "
+                  "not certified, until a read sees it changed")
+@_made_up_accepted
+def _():
+    import datetime as dt
+    from countersign_core import catalog_default, catalog_entries as ce, catalog_rules, catalog_shells as shells, catalog_store
+    from countersign_core import catalog_writes as cw, signing
+    from countersign_core.catalog import config_for
+    from countersign_core.catalog_openmetadata_write import metric_now
+    fo = _fake_openmetadata()
+    project, sam = _shell_project("default_status")
+    shells.prepare(ce.load(project), NEW_MEASURE, ["MET-0103"])
+    signing.commit(signing.plan_catalog(project, [NEW_MEASURE], "sam-sample", identity=sam))
+    fake = fo.RememberingOpenMetadata(new_status="Approved")
+    result = _catalog_write(project, cw.plan_write(project, identity=sam), fake)
+    assert len(result.done) == 1 and not result.ok, "the write report passes a metric nobody approved"
+    assert (result.done[0].problem or "").startswith("Approved by catalog default, nobody signed off"), "the words changed"
+    moment = dt.datetime.now(dt.timezone.utc)
+
+    def read_as(word):
+        """The next saved read, with this status, carrying over what the one before saw."""
+        nonlocal moment
+        moment += dt.timedelta(seconds=2)
+        fake.metrics[fo.NEW_ID]["entityStatus"] = word
+        previous = catalog_store.latest_for(project, "fixture")
+
+        def change(saved):
+            saved["started_at"] = saved["finished_at"] = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+            others = [m for m in saved["read"]["metrics"] if m["uid"] != fo.NEW_ID]
+            now = metric_now(fake.metrics[fo.NEW_ID], config_for(project), saved["catalog_key"]) | {"models": [], "terms": []}
+            saved["read"]["metrics"] = [*others, now]
+            saved["counts"]["metrics_certified"] = sum(1 for m in saved["read"]["metrics"] if m["certified"])
+            for part in ("created", "created_problem"):
+                saved.pop(part, None)
+            saved["counts"].pop("metrics_not_approved", None)
+            catalog_default.carry(project, saved, previous)
+        _edit_catalog_read(project, change)
+        saved = catalog_store.latest_for(project, "fixture")
+        report = catalog_rules.run(project, moment, entries=shells.signed_facts(project, moment))
+        line = next(f for f in report.findings if f.rule_id == catalog_rules.STATUS and "Average net order value" in f.subject)
+        others = sum(1 for m in saved["read"]["metrics"] if m["certified"] and m["uid"] != fo.NEW_ID)
+        return line, saved["counts"]["metrics_certified"] - others
+    for _again in range(2):
+        line, certified = read_as("Approved")
+        assert line.status == "failed" and line.reasons == ["Approved by catalog default, nobody signed off"] and certified == 0, "the catalog's default passes as approval"
+    line, certified = read_as("In Review")
+    assert line.status == "passed" and certified == 0, "a changed status doesn't clear the problem"
+    line, certified = read_as("Approved")
+    assert line.status == "passed" and catalog_default.CLEARED_WORDS in line.notes and certified == 1, "a later approval isn't told apart"
+    assert not {r.method for r in fake.requests} - {"GET", "POST"}, "something else than the create was sent"
+    assert all(b"Status" not in (r.body.encode() if isinstance(r.body, str) else r.body or b"") for r in fake.requests), "a status was sent"
+    return "the write fails, two reads fail it and leave it uncertified; it passes only after a read saw another status, and says so"
 
 
 def main() -> None:

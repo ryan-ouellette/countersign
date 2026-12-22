@@ -78,7 +78,7 @@ from . import ledger
 from . import rules
 from . import scan_changed
 from . import scan_store
-from . import catalog_entries, catalog_write_log, model_levels, model_rules, model_write_log, pbi_items, pbi_links, service_rules
+from . import catalog_approvals, catalog_entries, catalog_shells, catalog_write_log, model_levels, model_rules, model_write_log, pbi_items, pbi_links, service_rules
 from . import service_scan as scan
 from . import tenant_capture
 from .dbt_state import dbt_access, stale_files
@@ -535,7 +535,7 @@ def _link_signing(project: Project) -> list[str]:
 
 def _entry_signing(project: Project) -> list[str]:
     try:
-        return catalog_entries.report(project).lines
+        return [*catalog_entries.report(project).lines, *catalog_shells.report(project).lines]
     except SettingsError as e:
         return ["Not checked: the settings can't be read: " + (e.problems[0] if e.problems else str(e))]
 
@@ -564,6 +564,10 @@ def _catalog(project: Project, now: dt.datetime | None = None) -> CatalogSection
     section.stale = catalog_store.freshness(saved, max_age, now)
     section.lines = [line.strip() for line in catalog_store.summary_lines(saved)[2:]
                      if not line.strip().startswith("Models:")]
+    try:
+        section.lines += catalog_approvals.lines(project, saved)
+    except SettingsError as e:
+        section.lines.append(f"{catalog_approvals.TITLE}: not checked: {e.problems[0] if e.problems else e}")
     _catalog_checks(project, section, now)
     return section
 
@@ -572,7 +576,7 @@ def _catalog_checks(project: Project, section: CatalogSection, now: dt.datetime 
     from . import catalog_rules
     try:
         report = catalog_rules.run(project, now, links=pbi_links.facts(project, now),
-                                   entries=catalog_entries.facts(project, now))
+                                   entries=catalog_shells.signed_facts(project, now))
     except SettingsError as e:
         section.check_problem = e.problems[0] if e.problems else str(e)
         return

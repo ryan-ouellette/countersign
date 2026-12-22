@@ -1,4 +1,4 @@
-"""Writing signed entries into the catalog, and undoing it (Connectors C8d, commit 2; docs/catalog_writes.md). No AI, no network
+"""Writing signed entries into the catalog, making signed new metrics, and undoing a write (Connectors C8d; docs/catalog_writes.md). No AI, no network
 and no way to sign: apply_catalog.py hands in the one thing that reaches a catalog, a Target.
 
     plan_write(project, filters, include)   what the newest saved read and the signed entries say should change. No call
@@ -8,14 +8,19 @@ and no way to sign: apply_catalog.py hands in the one thing that reaches a catal
     A Target has   check()                  the release, the bot and its rights, or a stop; may return a warning
                    read(metric)             the metric as it is now, in the shape a saved read has, or None when it is gone
                    write(metric, changes, undo)
+                   named(name)              the metric with this technical name, in the same shape, or None
+                   create(new)              makes one metric from a signed shell, once; the metric as the catalog answered it
 
 What is written is only what a person signed, for a metric that still is what the diff showed. Each metric is read right before its
 write and right after it, and is refused alone when anything moved: its version, its status or any governed field. A write is sent
 once. When no answer comes, the metric is read back: written, not written, or not known. Anything unexpected stops the run; what
 is done stays done, and is in the log.
 
+A new metric gets the status the catalog chooses. When that status counts as accepted, the run says so as a problem: nobody approved
+it (catalog_default.py). A create is never undone: Countersign deletes no metric.
+
 A backup (git-ignored backups/catalog/) holds the previous values of the written fields and nothing else. The log
-(governance/catalog_writes.jsonl, committed) holds IDs and hashes only. Nothing here sets a status, writes a name, an ID, a person or
+(governance/catalog_writes.jsonl, committed) holds IDs and hashes, and the status word a new metric was given. Nothing here sets a status, writes a name, an ID, a person or
 what a model covers, or deletes a metric.
 """
 
@@ -30,8 +35,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
-from . import catalog_entries as ce, catalog_entry, catalog_store, ledger, pbi_links, runtime, scan_store
-from .catalog_write_log import CHANGES, LEFT_OUT, NOT_KNOWN, REFUSED, UNDONE, WRITTEN, value_sha
+from . import catalog_default, catalog_entries as ce, catalog_entry, catalog_shells, catalog_store, ledger, pbi_items, pbi_links, runtime
+from . import scan_store
+from .catalog_write_log import CHANGES, CREATED, LEFT_OUT, NOT_KNOWN, REFUSED, UNDONE, WRITTEN, value_sha
 from .identity import Identity, acting
 from .ledger_store import ledger_store
 from .project import DEFAULT_ROOT, Project
@@ -39,10 +45,13 @@ from .settings import load_setting
 
 BACKUP_ID = re.compile(r"\d{8}T\d{6}Z(?:-\d{3})?")
 CHANGED_SINCE = "changed in the catalog since the diff was shown: read the catalog again"
+NEVER_DELETED = ("it was created by this write. Countersign never deletes a metric. To retire it, set it to Deprecated in the catalog, "
+                 "by hand")
 NOT_WRITTEN, NOT_RIGHT = "not written", "written, but not as signed"
 LEFT_OUT_WORDS = {"revoked": "revoked", "not_checked": "not checked", "changed": "changed in the catalog", "undone": "undone before",
                   "older_rubric": "signed under an older rubric", "fails_rules": "fails the rules", "not_yours": "someone else's",
-                  "not_ours": "no longer what was written", "gone": "gone"}
+                  "not_ours": "no longer what was written", "gone": "gone", "created": "made by this write",
+                  "cant_create": "can't be created now", "same_name": "the same name"}
 
 
 class WritesError(ValueError):
@@ -69,6 +78,8 @@ class Target(Protocol):
     def check(self) -> str | None: ...
     def read(self, metric: str) -> dict | None: ...
     def write(self, metric: str, changes: list["FieldChange"], undo: bool) -> None: ...
+    def named(self, name: str) -> dict | None: ...
+    def create(self, new: "NewMetric") -> dict: ...
 
 
 # ---------------------------------------------------------------- a plan
@@ -99,10 +110,28 @@ class MetricChange:
     signed_on: str = ""
 
 
+@dataclass
+class NewMetric:
+    """A signed shell: a metric to make."""
+    shell: str                                        # its item ID
+    label: str
+    fields: dict[str, dict]                           # attribute -> {"field", "value", "from"}, as signed
+    entry: str                                        # the signed fingerprint
+    signed_on: str = ""
+    turned_down: tuple[str, ...] = ()                 # the near matches, as people read them
+
+    @property
+    def name(self) -> str:
+        return self.fields["name"]["value"]
+
+    def value(self, attribute: str) -> str:
+        return self.fields[attribute]["value"]
+
+
 @dataclass(frozen=True)
 class LeftOut:
     label: str
-    metric: str
+    metric: str                                       # the stable ID, or a shell's item ID
     reason: Reason
 
 
@@ -124,6 +153,7 @@ class Plan:
     problems: list[Reason] = field(default_factory=list)         # stop everything, the dry run included
     write_problems: list[Reason] = field(default_factory=list)   # stop a real write; a dry run only shows them
     metrics: list[MetricChange] = field(default_factory=list)
+    creates: list[NewMetric] = field(default_factory=list)
     left_out: list[LeftOut] = field(default_factory=list)
     already: int = 0                                  # signed fields the catalog holds
     over_limit: int = 0
@@ -134,6 +164,11 @@ class Plan:
     @property
     def stops(self) -> list[Reason]:
         return self.problems + self.write_problems
+
+    @property
+    def total(self) -> int:
+        """What the person types: the metrics changed and the metrics made."""
+        return len(self.metrics) + len(self.creates)
 
     @property
     def fields(self) -> int:
@@ -194,6 +229,12 @@ def _start(project: Project, event: str, identity: Identity | None, now: dt.date
 def _find(plan: Plan, wanted: tuple[str, ...]) -> set[str]:
     found = set()
     for name in wanted:
+        if catalog_entry.is_shell(name) or pbi_items.is_pbi(name):     # a new metric has no ID yet: it is named by its measure
+            shell = catalog_shells.shell_of(plan.state, name)
+            if shell is None:
+                raise WritesError("no measure like this has a signed shell")
+            found.add(shell)
+            continue
         try:
             found.add(ce.find_metric(plan.state, name))
         except ce.EntryError as e:
@@ -248,7 +289,7 @@ def plan_write(project: Project, filters: Filters = Filters(), include: tuple[st
         plan.already += len(s.named(ce.IN_CATALOG))
         if s.status == ce.IN_CATALOG:
             continue
-        if filters.limit is not None and len(plan.metrics) >= filters.limit:
+        if filters.limit is not None and plan.total >= filters.limit:
             plan.over_limit += 1
             continue
         if s.named(ce.CHANGED_IN_CATALOG) or s.named(ce.TAKEN_OUT):
@@ -258,9 +299,47 @@ def plan_write(project: Project, filters: Filters = Filters(), include: tuple[st
             s.metric, s.label, saved.get("display_id"), saved,
             [FieldChange(f.attribute, s.definition["fields"][f.attribute]["field"], f.current, f.value, f.origin)
              for f in s.fields if f.state != ce.IN_CATALOG], s.entry["fingerprint"], str(s.entry.get("signed_on") or "")))
+    _plan_creates(plan, filters, only, version)
     for uid in included - used:
         raise WritesError(f"{plan.catalog.label(uid)} can't be added back: nothing signed for it was changed or undone in the catalog")
     return plan
+
+
+def _plan_creates(plan: Plan, filters: Filters, only: set[str], version: int) -> None:
+    """The signed shells that have no metric yet, each worked out again from its measure."""
+    for s in catalog_shells.statuses(plan.state):
+        named = s.item in only
+        if (only and not named) or (not named and s.status in (ledger.REVOKED, catalog_shells.CREATED)):
+            continue
+        why = _why_not_create(plan, s, version)
+        if why is None and s.definition["fields"]["name"]["value"] in {n.name for n in plan.creates}:
+            why = Reason("same_name", "another new metric in this run has the same name")
+        if why is not None:
+            plan.left_out.append(LeftOut(s.label, s.item, why))
+        elif filters.limit is not None and plan.total >= filters.limit:
+            plan.over_limit += 1
+        else:
+            plan.creates.append(NewMetric(
+                s.item, s.label.removeprefix("new metric "), dict(s.definition["fields"]), s.entry["fingerprint"],
+                str(s.entry.get("signed_on") or ""), tuple(plan.catalog.label(u) for u in s.definition["turned_down"])))
+
+
+def _why_not_create(plan: Plan, s: catalog_shells.ShellStatus, version: int) -> Reason | None:
+    if s.status == ledger.REVOKED:
+        return Reason("revoked", "its signature was revoked")
+    if s.status == catalog_shells.CREATED:
+        return Reason("created", f"it was created already: {s.reason}")
+    if s.status == catalog_shells.NOT_CHECKED:
+        return Reason("not_checked", f"not checked: {s.reason}")
+    if plan.run_by is not None and not catalog_shells.may_act(plan.state, s, plan.run_by):
+        return Reason("not_yours", "you didn't sign it and don't own its Power BI model")
+    if int(s.entry.get("rubric_version") or 0) < version:
+        return Reason("older_rubric", f"signed under rubric version {s.entry.get('rubric_version')}; the rubric is at {version}: "
+                                      "sign it again")
+    ready = catalog_shells.writable(plan.state, s)
+    if ready.not_checked:
+        return Reason("not_checked", f"not checked: {'; '.join(ready.not_checked)}")
+    return Reason("cant_create", "; ".join(ready.problems)) if ready.problems or ready.item is None else None
 
 
 # ---------------------------------------------------------------- backups, and planning an undo
@@ -277,6 +356,10 @@ def _read_backup(path: Path) -> dict:
         if data["backup_id"] != path.stem or data["made_for"] not in (WRITTEN, UNDONE) or not isinstance(data["catalog"], str):
             raise damaged
         for item in data["items"]:
+            if "shell" in item:                                        # a metric made by the run: nothing to put back
+                if set(item) != {"shell"} or not isinstance(item["shell"], str):
+                    raise damaged
+                continue
             if not isinstance(item["metric"], str) or not item["before"] or not all(
                     a in catalog_entry.FIELDS and (v is None or isinstance(v, str)) for a, v in item["before"].items()):
                 raise damaged
@@ -298,8 +381,10 @@ def backups(project: Project) -> list[BackupInfo]:
         try:
             data = _read_backup(path)
             what = "a write" if data["made_for"] == WRITTEN else f"the undo of {data.get('undoes')}"
-            line = (f"before {what} by {data.get('run_by')}: {len(data['items'])} metric(s), "
-                    f"{sum(len(i['before']) for i in data['items'])} field(s)")
+            new = sum(1 for i in data["items"] if "shell" in i)
+            line = (f"before {what} by {data.get('run_by')}: {len(data['items']) - new} metric(s), "
+                    f"{sum(len(i.get('before') or {}) for i in data['items'])} field(s)"
+                    + (f"; and {new} new metric(s), which can't be undone" if new else ""))
         except WritesError as e:
             line = str(e)
         found.append(BackupInfo(path.stem, line))
@@ -321,11 +406,17 @@ def plan_undo(project: Project, backup_id: str, filters: Filters = Filters(), *,
     if plan.problems:
         return plan
     only = _find(plan, filters.items)
-    wrote = {i["metric"]: (e, i) for e in plan.state.log if e.get("backup_id") == backup_id and e["event"] in CHANGES
+    wrote = {i.get("shell") or i["metric"]: (e, i) for e in plan.state.log if e.get("backup_id") == backup_id and e["event"] in CHANGES
              for i in e["items"]}
     finished = catalog_store._when(plan.catalog.saved.get("finished_at"))
     latest = ce.latest_entries(project)
     for item in saved["items"]:
+        if "shell" in item:
+            made = wrote.get(item["shell"], (None, {}))[1].get("metric")
+            if item["shell"] in wrote and (not only or only & {item["shell"], made}):
+                label = plan.catalog.label(made) if made in plan.catalog.metrics else item["shell"]
+                plan.left_out.append(LeftOut(label, made or item["shell"], Reason("created", NEVER_DELETED)))
+            continue
         uid = item["metric"]
         if (only and uid not in only) or uid not in wrote:
             continue                                                   # saved, and then never written
@@ -370,11 +461,18 @@ def plan_undo(project: Project, backup_id: str, filters: Filters = Filters(), *,
 
 @dataclass
 class Done:
-    change: MetricChange
+    change: MetricChange | NewMetric
     result: str                                       # WRITTEN or UNDONE, REFUSED, NOT_KNOWN, NOT_WRITTEN or NOT_RIGHT
     why: str = ""
     versions: tuple[str | None, str | None] = (None, None)
     statuses: tuple[str | None, str | None] = (None, None)
+    metric: str | None = None                         # a new metric's stable ID
+    problem: str | None = None                        # the catalog calls it approved, and nobody approved it
+    new_text: bool = False                            # it is accepted, and the text it holds now was never approved
+
+    @property
+    def made(self) -> bool:
+        return isinstance(self.change, NewMetric)
 
 
 @dataclass
@@ -383,7 +481,7 @@ class Outcome:
     backup_id: str | None = None
     warning: str | None = None
     stopped: str | None = None                        # why the run ended early
-    not_reached: list[MetricChange] = field(default_factory=list)
+    not_reached: list[MetricChange | NewMetric] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
     def count(self, *results: str) -> int:
@@ -391,7 +489,8 @@ class Outcome:
 
     @property
     def ok(self) -> bool:
-        return bool(self.done) and not self.stopped and not self.notes and all(d.result in (WRITTEN, UNDONE) for d in self.done)
+        return bool(self.done) and not self.stopped and not self.notes and all(
+            d.result in (WRITTEN, UNDONE, CREATED) and not d.problem for d in self.done)
 
 
 def _now() -> dt.datetime:
@@ -415,8 +514,10 @@ def _version(text: Any) -> float | str | None:
         return text
 
 
-def _ids(plan: Plan, m: MetricChange) -> dict[str, Any]:
+def _ids(plan: Plan, m: MetricChange | NewMetric) -> dict[str, Any]:
     """The IDs only. An ID people see is left out when it doesn't look like one."""
+    if isinstance(m, NewMetric):
+        return {"shell": m.shell, "entry": m.entry}
     shown = m.display_id if m.display_id and re.fullmatch(r"[A-Za-z0-9._-]{1,40}", m.display_id) else None
     return {"metric": m.metric, "id": shown, "entry": m.entry}
 
@@ -425,11 +526,12 @@ def log_refusal(plan: Plan, clock: Callable[[], dt.datetime] = _now) -> None:
     """A real attempt that was stopped before any call. Without a catalog key there is nothing it could have changed."""
     if plan.catalog.key is not None:
         for reason in plan.stops:
-            _log(plan, REFUSED, [_ids(plan, m) for m in plan.metrics], clock(), reason=reason.code, undoes=plan.undoes)
+            _log(plan, REFUSED, [_ids(plan, m) for m in (*plan.metrics, *plan.creates)], clock(), reason=reason.code, undoes=plan.undoes)
 
 
 def _signature(plan: Plan) -> list[tuple]:
-    return [(m.metric, m.entry, m.saved.get("version"), m.saved.get("status"), tuple(m.changes)) for m in plan.metrics]
+    return [(m.metric, m.entry, m.saved.get("version"), m.saved.get("status"), tuple(m.changes)) for m in plan.metrics] \
+        + [(n.shell, n.entry) for n in plan.creates]
 
 
 def moved_since(saved: Mapping[str, Any], now: Mapping[str, Any] | None, attributes: list[str]) -> str | None:
@@ -463,12 +565,13 @@ def _new_backup(project: Project, at: dt.datetime) -> Path:
     return project.catalog_backups_dir / f"{stamp}.json"
 
 
-def _save_backup(plan: Plan, path: Path, metrics: list[MetricChange]) -> None:
+def _save_backup(plan: Plan, path: Path, metrics: list[MetricChange | NewMetric]) -> None:
     """The previous values of the fields about to be written, saved before each write and read back."""
     if not scan_store.is_git_ignored(plan.project, path):
         raise WritesError(f"{plan.project.rel(path)} is not git-ignored, so nothing was written: add backups/ to .gitignore")
     data = {"backup_id": path.stem, "catalog": plan.catalog.key, "made_for": plan.event, "undoes": plan.undoes, "run_by": plan.run_by,
-            "items": [{"metric": m.metric, "before": {c.attribute: c.before for c in m.changes}} for m in metrics]}
+            "items": [{"shell": m.shell} if isinstance(m, NewMetric) else
+                      {"metric": m.metric, "before": {c.attribute: c.before for c in m.changes}} for m in metrics]}
     part = path.with_suffix(".part")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -518,6 +621,7 @@ def _one(plan: Plan, m: MetricChange, target: Target, done: Done, save: Callable
     done.versions, done.statuses = (done.versions[0], after.get("version")), (done.statuses[0], after.get("status"))
     if _holds(after, m.changes, "after"):
         done.result, done.why = plan.event, ""
+        done.new_text = not plan.undo and after.get("meaning") == catalog_default.ACCEPTED
     elif not sure and _holds(after, m.changes, "before"):
         done.result = NOT_WRITTEN
     else:
@@ -526,11 +630,49 @@ def _one(plan: Plan, m: MetricChange, target: Target, done: Done, save: Callable
     return after
 
 
+def _make(plan: Plan, n: NewMetric, target: Target, done: Done, save: Callable[[], None]) -> dict | None:
+    """Make one metric. Fills in `done`; returns the metric as it was read afterwards, or None. A create that got no answer is looked
+    up by its name, which was free a moment before, and never sent again."""
+    done.result = REFUSED
+    if target.named(n.name) is not None:
+        done.why = "the catalog has a metric with this name now: read the catalog again"
+        return None
+    save()
+    done.result, sure, made = NOT_KNOWN, True, None
+    try:
+        made = target.create(n)
+        done.metric, done.versions, done.statuses = made["uid"], (None, made.get("version")), (None, made.get("status"))
+    except TargetRefused as e:
+        done.result, done.why = NOT_WRITTEN, str(e)
+        return None
+    except TargetStopped:
+        done.result = NOT_WRITTEN
+        raise
+    except TargetUnknown as e:
+        sure, done.why = False, str(e)
+    try:
+        after = target.read(done.metric) if sure else target.named(n.name)
+    except (TargetFailed, TargetStopped) as e:
+        done.why = "; ".join(x for x in (done.why, f"it couldn't be read back ({e})") if x)
+        after = None
+    if after is None:
+        done.why = done.why or "it couldn't be found again"
+        if not sure:
+            done.why += "; read the catalog again before anything else: it may still turn up there"
+    else:
+        done.metric, done.versions, done.statuses = after["uid"], (None, after.get("version")), (None, after.get("status"))
+        right = all(ce._current(after, a) == f["value"] for a, f in n.fields.items())
+        done.result = CREATED if right else NOT_RIGHT
+        done.why = "" if right else "the catalog holds something else than what was sent: look at it there"
+    done.problem = catalog_default.given_problem(done.statuses[1], plan.state.block["statuses"])
+    return after
+
+
 def run(plan: Plan, count: int, target: Target, clock: Callable[[], dt.datetime] = _now) -> Outcome:
     """Write a plan a person has read. count: the number of metrics they typed. Everything is worked out again first."""
     if plan.stops:
         raise WritesError("; ".join(r.text for r in plan.stops))
-    if not plan.metrics or isinstance(count, bool) or count != len(plan.metrics):
+    if not plan.total or isinstance(count, bool) or count != plan.total:
         raise WritesError("that isn't the number of metrics")
     now = plan.again()
     if now.ledger_head != plan.ledger_head:
@@ -544,7 +686,7 @@ def run(plan: Plan, count: int, target: Target, clock: Callable[[], dt.datetime]
 
     result = Outcome(warning=target.check())
     path, saved, log_name = _new_backup(plan.project, clock()), [], plan.project.rel(plan.project.catalog_writes_log)
-    waiting = list(plan.metrics)
+    waiting: list[MetricChange | NewMetric] = [*plan.metrics, *plan.creates]
     while waiting:
         m = waiting.pop(0)
         done = Done(m, REFUSED)
@@ -556,7 +698,7 @@ def run(plan: Plan, count: int, target: Target, clock: Callable[[], dt.datetime]
             result.backup_id = path.stem
 
         try:
-            after = _one(plan, m, target, done, save)
+            after = (_make if isinstance(m, NewMetric) else _one)(plan, m, target, done, save)
         except TargetFailed as e:
             done.result, done.why = NOT_WRITTEN, f"it couldn't be read ({e})"
         except (WritesError, TargetStopped) as e:
@@ -575,7 +717,8 @@ def run(plan: Plan, count: int, target: Target, clock: Callable[[], dt.datetime]
             break
     result.not_reached = waiting
     if plan.left_out and logged:
-        _log(plan, LEFT_OUT, [{"metric": o.metric, "reason": o.reason.code} for o in plan.left_out], clock(), undoes=plan.undoes)
+        _log(plan, LEFT_OUT, [{"shell" if catalog_entry.is_shell(o.metric) else "metric": o.metric, "reason": o.reason.code}
+                              for o in plan.left_out], clock(), undoes=plan.undoes)
     _prune(plan.project)
     return result
 
@@ -587,6 +730,16 @@ def _log_done(plan: Plan, done: Done, after: dict | None, at: dt.datetime, backu
         _log(plan, REFUSED, [item], at, reason="moved" if done.result == REFUSED else "not_written", undoes=plan.undoes)
         return
     item["version"] = [_version(v) for v in done.versions]
+    if isinstance(m, NewMetric):
+        word = done.statuses[1]
+        item["status"] = word if isinstance(word, str) and re.fullmatch(r"[A-Za-z][A-Za-z _-]{0,39}", word) else None
+        item["name"] = value_sha(m.name)
+        item["fields"] = {a: [None, value_sha(ce._current(after, a) if after is not None else f["value"])]
+                          for a, f in m.fields.items() if a != "name"}
+        if done.metric is not None:
+            item["metric"] = done.metric
+        _log(plan, NOT_KNOWN if done.result == NOT_KNOWN else CREATED, [item], at, backup_id=backup_id)
+        return
     held = {c.attribute: ce._current(after, c.attribute) if after is not None else c.after for c in m.changes}
     item["fields"] = {c.attribute: [value_sha(c.before), value_sha(held[c.attribute])] for c in m.changes}
     _log(plan, plan.event if done.result == NOT_RIGHT else done.result, [item], at, backup_id=backup_id, undoes=plan.undoes)

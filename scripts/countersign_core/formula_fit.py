@@ -3,6 +3,7 @@ formula and format fit the catalog metric it links to? No AI, no file, no catalo
 
     fit(model, measure, calculation_type, unit)   Fit: what doesn't fit, what can't be told, and what does
     formula_kind(model, measure)                  the formula's outermost calculation: SUM, COUNT, AVERAGE, MIN, MAX or RATIO
+    calculation(model, measure)                   the same, with the columns it is over ([amount], not the ones it filters by)
     format_kind(format_string)                    what a format string shows: dollars, another currency, percentage, whole ...
 
 Only a clear mismatch fails. Everything this reader doesn't know (variables, IF, SWITCH, an iterator over a mixed formula, a
@@ -93,6 +94,7 @@ class _Reader:
         self.measures = {m.name.lower(): m for m in model.measures}
         self.columns = {(t.name.lower(), c.name.lower()) for t in model.tables for c in t.columns}
         self.followed: list[str] = []
+        self.over: set[str] = set()              # the columns inside SUM, COUNT and the like
 
     def measure(self, measure) -> str:
         if measure.key in self.followed:
@@ -176,12 +178,17 @@ class _Reader:
             raise Unclear("the formula divides by a fixed number")
         return RATIO
 
+    def _note_columns(self, tokens: list[Token]) -> None:
+        self.over |= {text[1:-1].replace("]]", "]") for kind, text in tokens if kind == "ref"}
+
     def _function(self, name: str, args: list[list[Token]], nesting: int) -> str:
         if name in SIMPLE and len(args) == 1:
+            self._note_columns(args[0])
             return SIMPLE[name]
         if name in ITERATORS and len(args) == 2:
             if not self._plain_row(args[1]):
                 raise Unclear("the formula goes row by row over a mixed formula")
+            self._note_columns(args[1])
             return ITERATORS[name]
         if name == "DIVIDE" and len(args) in (2, 3):
             return self._ratio(args[1])
@@ -195,6 +202,13 @@ class _Reader:
 def formula_kind(model, measure) -> str:
     """The outermost calculation of a measure, following the measures it only passes on. Raises Unclear."""
     return _Reader(model).measure(measure)
+
+
+def calculation(model, measure) -> tuple[str, set[str]]:
+    """(formula_kind, the names of the columns it is over; none for a ratio or a count of rows). Raises Unclear."""
+    reader = _Reader(model)
+    kind = reader.measure(measure)
+    return kind, set() if kind == RATIO else reader.over
 
 
 # ---------------------------------------------------------------- the format

@@ -204,7 +204,10 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. From C8b: `--read --live` for `openmetadata` (by hand; otherwise a dry run), `--compare-fixture`. Nothing to AI or the ledger |
 | `scripts/openmetadata_api.py` + `scripts/countersign_core/catalog_openmetadata.py` | The local OpenMetadata read (C8b): the client (allow-list, token from `.env`, retries, stops, budget, paging) and the call plan with no network of its own (version, bot and rights checks, custom properties, the lists, responses' shapes, `--compare-fixture`). Tested only through `tests/fake_openmetadata.py` with the network blocked |
 | `scripts/openmetadata_write_api.py` | Writing to the local OpenMetadata (C8d, commit 1): the seven approved calls, what a new metric and a patch may hold (never a status, a person, an ID, coverage or a rename), the writer bot's exact rights checked before any write, a write never sent twice (`WriteUnknown`: read it back). Only `apply_catalog.py` may load it. Tested only through `tests/fake_openmetadata.RememberingOpenMetadata` with the network blocked |
-| `scripts/review_catalog.py`, `apply_catalog.py` + `docs/catalog_writes.md` | A person's side of catalog writes (C8d, commit 2), with no AI: prepare, review, check and reject an entry in the git-ignored `drafts/catalog/`; then write signed entries, list backups (`backups/catalog/`, git-ignored) and undo |
+| `scripts/review_catalog.py`, `apply_catalog.py` + `docs/catalog_writes.md` | A person's side of catalog writes (C8d, commit 2), with no AI: prepare, review, check and reject an entry in the git-ignored `drafts/catalog/`; then write signed entries, list backups (`backups/catalog/`, git-ignored) and undo. Commit 3: `match`, `shell` (a new metric from a measure) and `person` (the hash for `catalog.approvals.signers`) |
+| `scripts/draft_catalog.py` + `scripts/countersign_core/catalog_drafting.py`, `catalog_entry_file.py` | AI drafts of a catalog metric's empty fields (C8d, commit 3), through the gateway, from the measures linked to it in a public model; unsigned, in the metric's entry file (which both the drafter and a person's commands read and write). A draft that fails a check isn't saved; the draft log (`"source": "catalog"`) must match it at sign-off |
+| `scripts/countersign_core/catalog_shells.py`, `metric_match.py`, `catalog_default.py` | New metrics from measures (C8d, commit 3): a person's side of a shell (prepare, sign, statuses); the match by name and formula, with no AI; and the status the catalog gave a metric Countersign made, carried from read to read, never shown as a person's approval |
+| `scripts/countersign_core/catalog_approvals.py`, `catalog_collibra_write.py` | Who approved a signed metric (R-019), counts only, on made-up answers; and what a Collibra write would send, pure functions that only tests load |
 | `scripts/countersign_core/catalog_entry.py`, `catalog_entries.py`, `catalog_writes.py`, `catalog_openmetadata_write.py`, `catalog_write_log.py` | Behind them: the entry's shape (any part may load it); a person's side (sources, refusals, statuses, `facts` for the checks); the writer, which reaches a catalog only through the `Target` it is handed; OpenMetadata's patch, as pure functions; and the write log's reader, for the Status screen and the exposure report, which never load the writer |
 | `scripts/countersign_core/catalog.py`, `catalog_fixture.py` + `fixtures/catalog/contoso/` | The governance catalog, read side (C8a): `CatalogSource`, `Capabilities` (what a catalog can't do is not checked), `CatalogConfig` from the `catalog:` block, `parse_openmetadata` and `parse_collibra` (pure functions over recorded pages; parts present, partial or missing with why), people only as `user:`/`team:` hashes, identity patterns withhold a whole value, the metric ending's pattern; the fixture adapter reads the made-up catalog in either shape (`catalog.fixture_shape`). No network, no AI, no ledger |
 | `scripts/countersign_core/settings_edit.py` | Tests and safety checks only: change one setting in a throwaway copy of `organization.yml` by its dotted path, keeping layout and comments; refuses the real file |
@@ -223,7 +226,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8d (writes to the catalog), commit 2 built
+## Current work: Connectors phase, step C8 (the catalog), C8d (writes to the catalog), commit 3 built
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -458,8 +461,12 @@ signed measure's description or typed text, and signed with `sign.py sign --cata
 `apply_catalog.py` (dry run by default; `--write` with the typed count, a read before and after each metric, one patch per metric, never sent
 twice; `--backups`, `--undo`); the write log `governance/catalog_writes.jsonl` (IDs and hashes; made at the first real write); the settings
 `catalog.writeback`; the check `catalog.entry.held` (no line while nothing is signed); and five safety checks. Nothing real has been
-signed or written with it. Claude never signs an entry, dry runs included. Commit 3 waits for the owner's step P2 (what status a new metric
-gets).
+signed or written with it. Claude never signs an entry, dry runs included. **Commit 3 is built** (measure first, R-058): `review_catalog.py match`
+and `shell`, signed new metrics (`catalogshell:<model>:<lineageTag>`, kind `catalog_shell`), made once by `apply_catalog.py`; the catalog marks a new
+metric Approved by itself, so it is a problem ("Approved by catalog default, nobody signed off"), never certified, until a saved read shows another
+status (`catalog_default.py`); AI drafts of a metric's empty fields (`draft_catalog.py`, existing content kinds, policy fingerprint unchanged); who
+approved a signed metric, counted on made-up answers only (`catalog.approvals.signers`, R-019; the live call isn't approved); and Collibra's payloads,
+loaded by tests only. Still seven allowed calls and no status ever set. Commit 4 is C8e, the owner's real run.
 
 ## Earlier: step 2, the review app
 

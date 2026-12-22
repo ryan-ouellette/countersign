@@ -157,11 +157,12 @@ What is already there for the catalog, all recorded only (nothing reads it):
 | R-060 four consistency checks | partly built: checks 1, 2 and 4, and since C8c commit 3 the automatic part of check 3; whether the words fit stays with a person | C8c: check 3's automatic part, signed links |
 | R-061 models missing a metric table | partly built: found from metadata, listed | C8c: the IDs each table should hold |
 | R-059 required attributes | partly built: checked on what the catalog holds | C8d: required before a submit |
-| R-053 weak catalog descriptions | partly built: found (rubric's metric rules) | signed text is written since C8d commit 2; AI drafts for the catalog: C8d commit 3 |
+| R-053 weak catalog descriptions | partly built: found (rubric's metric rules) | signed text is written since C8d commit 2; AI drafts for the catalog since C8d commit 3 (`draft_catalog.py`) |
 | R-063 direct edits in the catalog | built: "changed in the catalog since the last read", and since C8d commit 2 "changed since Countersign wrote it" (`catalog.entry.held`) | done |
 | R-024 catalog first as evidence | built in C8c commit 3, for a public model's Power BI drafts | C8c (section 9) |
 | R-056 signed link, R-057 saved choice | not yet (read only: links found in the model) | C8c |
-| R-058 metrics from measures, R-019, R-020 | not yet | C8d |
+| R-058 metrics from measures | built in C8d commit 3 (`review_catalog.py match` and `shell`, `apply_catalog.py`) | C8e: the owner's real run |
+| R-019, R-020 who approved | partly built: counted on made-up answers (C8d commit 3) | the live call needs the owner's yes |
 | R-092 built-in catalog | not touched; `none` keeps working and the capabilities record keeps the door open | after C8 |
 
 ## 3. The whole of C8
@@ -763,7 +764,7 @@ On the fixture catalog and temporary copies of the made-up and FEC models; no ne
   catalog's workflow**. Its built-in MetricApprovalWorkflow marks a new metric with no reviewers Approved, refuses any
   other status change with 403 while it is active, and approves again when resumed (`docs/catalog_checks.md`). So C8d's
   writes never set a status, and the capabilities need a flag such as `status_writable`, false when a workflow owns the
-  status. **Settled in C8d's plan** (`docs/plans/catalog_writes.md` section 6; commits 1 and 2 are built: `docs/catalog_writes.md`): Countersign creates the metric, reports the
+  status. **Settled in C8d's plan** (`docs/plans/catalog_writes.md` section 6; commits 1 to 3 are built: `docs/catalog_writes.md`): Countersign creates the metric, reports the
   status the catalog gives it, and never calls it a candidate unless the catalog's status means that.
 - **Write log:** `governance/catalog_writes.jsonl` (committed), hashes and IDs only, never a definition for a non-public
   catalog, never a person. **Undo:** a write of the previous values (kept in a git-ignored backup), shown and typed like

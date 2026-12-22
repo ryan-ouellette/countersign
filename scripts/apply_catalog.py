@@ -1,5 +1,6 @@
-"""Write signed catalog entries into the catalog, or undo a write (Connectors C8d). A person's tool: it loads no AI and can't sign,
-and only a person runs a real write. Only signed fields change; Countersign never sets a status and never deletes a metric.
+"""Write signed catalog entries into the catalog, make signed new metrics, or undo a write (Connectors C8d). A person's tool: it loads
+no AI and can't sign, and only a person runs a real write. Only signed fields change; Countersign never sets a status and never deletes a
+metric. When the catalog calls a new metric approved by itself, that is a problem to settle by hand, never an approval.
 
 Usage (from the project root, with the virtual environment active):
     python scripts/apply_catalog.py                              # dry run against the newest saved read. Nothing is sent
@@ -7,7 +8,7 @@ Usage (from the project root, with the virtual environment active):
     python scripts/apply_catalog.py --backups                    # what can be undone
     python scripts/apply_catalog.py --undo <backup ID>           # dry run of an undo; add --write to do it
 
-    --item MET-0003         only this metric; repeatable
+    --item MET-0003         only this metric; repeatable. A new metric is named by its measure: "pbi:<model>:measure:<table>:<measure>"
     --limit 1               at most this many metrics
     --include MET-0004      add back a metric whose signed text was changed or undone in the catalog since it was written
 
@@ -16,7 +17,8 @@ come from the newest saved read. Each metric is read right before its write, and
 token (OPENMETADATA_WRITE_JWT in .env) is read only for --write. Backups are in backups/catalog/ (git-ignored);
 governance/catalog_writes.jsonl records each write (IDs and hashes only). docs/catalog_writes.md explains all of it.
 
-Exit code 0 when the dry run or the write finished; 1 when anything was refused, stopped or isn't known.
+Exit code 0 when the dry run or the write finished; 1 when anything was refused, stopped or isn't known, or when a new metric was
+called approved by the catalog.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import datetime as dt
 import sys
 from typing import Any
 
-from countersign_core import catalog_openmetadata_write as shape, catalog_writes as cw, runtime
+from countersign_core import catalog_default, catalog_openmetadata_write as shape, catalog_writes as cw, runtime
 from countersign_core.catalog import config_for
 from countersign_core.catalog_store import _when
 from countersign_core.ledger import LedgerError
@@ -63,6 +65,25 @@ class OpenMetadataTarget:
         self._answers[metric] = answer
         return None if answer is None else shape.metric_now(answer, self._config, self._key)
 
+    def named(self, name: str) -> dict | None:
+        answer = self._stops(lambda: self._client.metric_named(name))
+        return None if answer is None else shape.metric_now(answer, self._config, self._key)
+
+    def create(self, new: cw.NewMetric) -> dict:
+        try:
+            answer = self._stops(lambda: self._client.create(shape.create_body(new.fields)))
+        except (shape.CannotPatch, self._api.WriteRefused, self._api.NotAllowedCall) as e:
+            raise cw.TargetRefused(str(e)) from None
+        except self._api.WriteUnknown as e:
+            raise cw.TargetUnknown(str(e)) from None
+        try:
+            made = shape.metric_now(answer, self._config, self._key)
+        except Exception:                                              # it was made: only the answer can't be read
+            made = {}
+        if not made.get("uid"):
+            raise cw.TargetUnknown("OpenMetadata's answer couldn't be read")
+        return made
+
     def write(self, metric: str, changes: list[cw.FieldChange], undo: bool) -> None:
         try:
             body = shape.patch(changes, self._client.paths, self._answers[metric], undo)
@@ -93,6 +114,12 @@ def show(plan: cw.Plan, write: bool, now: dt.datetime) -> None:
             print(f"  {c.attribute:<15} " + ("put back from the backup" if plan.undo else f"signed {m.signed_on}, from {c.origin}"))
             _text(plan, "-", c.before)
             _text(plan, "+", c.after)
+    for n in plan.creates:
+        print(f"\n{n.label}        a NEW metric, signed {n.signed_on}")
+        for attribute, f in n.fields.items():
+            print(f"  {attribute}")
+            _text(plan, "+", f["value"])
+        print(f"  near matches turned down: {'; '.join(n.turned_down) or 'none'}")
     if plan.left_out:
         print("\nLeft out:")
         for o in plan.left_out:
@@ -102,10 +129,14 @@ def show(plan: cw.Plan, write: bool, now: dt.datetime) -> None:
         for o in plan.left_out:
             why[o.reason.code] = why.get(o.reason.code, 0) + 1
         words = " (" + ", ".join(f"{n} {cw.LEFT_OUT_WORDS[c]}" for c, n in why.items()) + ")" if why else ""
-        print(f"\n{counted(len(plan.metrics), 'metric')}, {counted(plan.fields, 'field')}."
+        new = f"{counted(len(plan.creates), 'new metric')}"
+        changed = f"{counted(len(plan.metrics), 'metric')}, {counted(plan.fields, 'field')}"
+        print(f"\n{changed + '; ' + new if plan.creates and plan.metrics else new if plan.creates else changed}."
               + ("" if plan.undo else f" Already right: {counted(plan.already, 'field')}.") + f" Left out: {len(plan.left_out)}{words}."
               + (f" {plan.over_limit} more not in this run (--limit)." if plan.over_limit else ""))
         print("Status: Countersign never sets one. Workflow approval is up to the catalog.")
+        if plan.creates:
+            print("The catalog chooses a new metric's status. If it calls it approved, nobody signed that off.")
     for p in plan.problems:
         print(f"\nRefused: {p.text}")
     for p in plan.write_problems:
@@ -125,7 +156,9 @@ def ask_count(count: int) -> bool:
     return typed == str(count)
 
 
-def _status_line(before: str | None, after: str | None) -> str:
+def _status_line(before: str | None, after: str | None, new_text: bool = False) -> str:
+    if new_text:
+        return _status_line(before, after) + f"; {catalog_default.UNAPPROVED_TEXT}"
     if before == after:
         return f"Status: {after or 'none'} (unchanged)"
     return f"Status: the catalog changed it from {before or 'none'} to {after or 'none'} by itself"
@@ -146,29 +179,45 @@ def print_endings(project: Project) -> None:
         print("Metric endings: none is out of date, by the newest read.")
 
 
+def _show_made(plan: cw.Plan, d: cw.Done) -> None:
+    line = f"{d.change.label}: {'created (no ID yet)' if d.result == cw.CREATED else d.result.replace('_', ' ')}."
+    if d.versions[1] is not None:
+        line += f" Version {d.versions[1]}."
+    if d.statuses[1] is not None and not d.problem:
+        line += f" Status: {d.statuses[1]}, given by the catalog."
+    print(line + (f" ({d.why})" if d.why else ""))
+    if d.problem:
+        print(f"PROBLEM: {d.problem}. Countersign never sets a status: {catalog_default.NEXT}.")
+
+
 def show_result(plan: cw.Plan, result: cw.Outcome) -> None:
     if result.warning:
         print(f"Note: {result.warning}")
     for d in result.done:
+        if d.made:
+            _show_made(plan, d)
+            continue
         line = f"{d.change.label}: {'put back' if d.result == cw.UNDONE else d.result.replace('_', ' ')}."
         if d.versions[1] is not None:
-            line += f" Version {d.versions[0]} -> {d.versions[1]}. {_status_line(*d.statuses)}"
+            line += f" Version {d.versions[0]} -> {d.versions[1]}. {_status_line(*d.statuses, d.new_text)}"
         print(line + (f" ({d.why})" if d.why else ""))
     for note in result.notes:
         print(f"LOOK: {note}")
     if result.stopped:
         print(f"Stopped. {counted(len(result.not_reached), 'metric')} not reached. What is done stays done and is in "
               f"{plan.project.rel(plan.project.catalog_writes_log)}.")
-    changed = [d for d in result.done if d.result in (cw.WRITTEN, cw.UNDONE, cw.NOT_KNOWN, cw.NOT_RIGHT)]
+    changed = [d for d in result.done if d.result in (cw.CREATED, cw.WRITTEN, cw.UNDONE, cw.NOT_KNOWN, cw.NOT_RIGHT)]
     if not changed:
         print("Nothing was written.")
         return
-    waiting = [d.change.label.split(" ")[0] for d in changed if d.result == cw.WRITTEN and d.change.saved.get("meaning") != "accepted"]
+    waiting = [d.change.label.split(" ")[0] for d in changed if d.result == cw.WRITTEN and not d.made and d.change.saved.get("meaning") != "accepted"]
     if waiting:
         print(f"Submit for approval in the catalog by hand: {', '.join(waiting)}. Countersign never sets a status.")
     print_endings(plan.project)
     print("Read the catalog again: python scripts\\scan_catalog.py --read --live")
-    if result.backup_id:
+    if any(d.made for d in changed):
+        print("Then, by hand on the new metric's page: its ID, its models and its owner. Its link is signed after the next read.")
+    if result.backup_id and any(not d.made for d in changed):
         print(f"To undo this, after that read: python scripts\\apply_catalog.py --undo {result.backup_id} --write")
 
 
@@ -192,20 +241,20 @@ def run(args: argparse.Namespace, project: Project, *, transport=None, env=None,
     if not args.write:
         if not plan.problems:
             again = f" --undo {args.undo}" if args.undo else ""
-            print("Nothing was sent." + (f" To write: python scripts/apply_catalog.py{again} --write" if plan.metrics else ""))
+            print("Nothing was sent." + (f" To write: python scripts/apply_catalog.py{again} --write" if plan.total else ""))
         return 1 if plan.problems else 0
     if plan.stops:
         cw.log_refusal(plan, (lambda: now) if now is not None else cw._now)
         print("Nothing was sent.")
         return 1
-    if not plan.metrics:
+    if not plan.total:
         print("Nothing to write.")
         return 0
-    if not ask_count(len(plan.metrics)):
+    if not ask_count(plan.total):
         return 1
     try:
         target = OpenMetadataTarget(project, plan.catalog.key, transport=transport, env=env, clock=clock, now=now, notify=print)
-        result = cw.run(plan, len(plan.metrics), target, (lambda: now) if now is not None else cw._now)
+        result = cw.run(plan, plan.total, target, (lambda: now) if now is not None else cw._now)
     except (cw.TargetStopped, cw.TargetFailed) as e:                   # before the first metric: nothing was written
         print(f"{e}")
         print("Nothing was written.")

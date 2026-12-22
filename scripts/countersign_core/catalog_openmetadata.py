@@ -252,16 +252,6 @@ def _rights_words(rights: Mapping[str, Any]) -> str:
     return ", ".join(f"{op} on {n} resource type{'' if n == 1 else 's'}" for op, n in beyond.items())
 
 
-def missing_property_for(saved: Mapping[str, Any], attribute_path: str) -> str | None:
-    """The property name when an attribute's catalog field is a custom property the catalog doesn't define (from the
-    saved read's types answer); otherwise None. For R-059: such an attribute is not checked, never "empty"."""
-    if not isinstance(attribute_path, str) or not attribute_path.startswith("extension."):
-        return None
-    name = attribute_path.split(".")[1]
-    props = ((saved.get("openmetadata") or {}).get("properties") or {}).get("metric") or {}
-    return name if name in (props.get("missing") or []) else None
-
-
 def case_words(saved: Mapping[str, Any], entity: str, name: str) -> str:
     """'a property "datasource" exists: names are case-sensitive', or "" when no near match exists."""
     part = saved.get("openmetadata") if isinstance(saved, Mapping) else None

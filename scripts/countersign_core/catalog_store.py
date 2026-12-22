@@ -292,6 +292,10 @@ def summary_lines(saved: Mapping[str, Any], model_keys: set[str] | None = None, 
     lines.append(f"  Metrics: {c.get('metrics', 0)} ({meanings}; status not in the map "
                  f"{c.get('metrics_status_not_in_map', 0)}; no status {c.get('metrics_no_status', 0)}; certified "
                  f"{c.get('metrics_certified', 0)})")
+    from .catalog_default import summary_line
+    not_approved = summary_line(saved)
+    if not_approved:
+        lines.append(not_approved)
     lines.append(f"           {c.get('metrics_with_id', 0)} with an ID, {c.get('metrics_without_id', 0)} with no ID yet")
     tags = saved.get("metric_tags")
     if isinstance(tags, Mapping):                 # none: a read saved before C8b commit 2, or Collibra's shape

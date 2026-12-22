@@ -179,7 +179,7 @@ class RememberingOpenMetadata:
     """
 
     def __init__(self, script: dict[str, list] | None = None, *, version: str = "2.1.2", whoami: str = "whoami_200",
-                 rights: object = None, new_status: str = "Unprocessed", after_write=None, before_send=None):
+                 rights: object = None, new_status: str = "Approved", after_write=None, before_send=None):
         import copy
         self.script = {k: list(v) for k, v in (script or {}).items()}
         self.version, self.whoami = version, whoami

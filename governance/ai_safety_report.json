@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-22T16:55:12",
+  "checked_at": "2026-12-22T18:20:24",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 179,
+  "passed": 184,
   "failed": 0,
   "not_checked": 0,
-  "total": 179,
+  "total": 184,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "65 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "72 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of catalog_entries, catalog_writes, inbox, ledger_store, model_writeback, pbi_items, pbi_links, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of catalog_approvals, catalog_entries, catalog_shells, catalog_writes, inbox, ledger_store, model_writeback, pbi_items, pbi_links, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -235,7 +235,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 11 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 12 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "192 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "193 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "443 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "455 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -676,7 +676,7 @@
       "check": "Service rule findings never reach AI",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py, draft_model.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 86 findings left the audit log unchanged"
+      "detail": "ai_gateway.py, mcp_server.py, draft_metric.py, draft_model.py, draft_catalog.py import nothing from the scan or the rules; the 5 MCP tools are unchanged; 86 findings left the audit log unchanged"
     },
     {
       "group": "service rules",
@@ -886,7 +886,7 @@
       "check": "Power BI pieces reach a model only through Gateway.send, and the model readers import nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "draft_model.py calls only Gateway.send; 6 reader and core modules name no AI or network module"
+      "detail": "draft_model.py and draft_catalog.py call only Gateway.send; 8 reader and core modules name no AI or network module"
     },
     {
       "group": "ci",
@@ -1012,7 +1012,7 @@
       "check": "the writer loads no AI and no network library, and no AI-side script, MCP server or review app loads it",
       "status": "passed",
       "passed": true,
-      "detail": "apply_model.py loads no gateway, network library or Power BI client; ai_gateway, draft_metric, draft_model, mcp_server, the exposure report, the Status screen and the review app never load the writer"
+      "detail": "apply_model.py loads no gateway, network library or Power BI client; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server, the exposure report, the Status screen and the review app never load the writer"
     },
     {
       "group": "model writing",
@@ -1054,7 +1054,7 @@
       "check": "the catalog reader, its store and scan_catalog.py name no host and load no network library, and the AI side loads only the evidence door and the store it reads",
       "status": "passed",
       "passed": true,
-      "detail": "8 catalog files name no host and load no gateway, network library, Power BI or OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; ai_gateway, draft_metric, draft_model, mcp_server load none of them but catalog_evidence and the store and shapes it reads"
+      "detail": "8 catalog files name no host and load no gateway, network library, Power BI or OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of them but catalog_evidence and the store and shapes it reads"
     },
     {
       "group": "catalog",
@@ -1124,7 +1124,7 @@
       "check": "only a person links a measure to a metric: no AI-side script can propose, sign or read a link, the MCP server has no such tool, and a link the ledger doesn't hold counts for nothing",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, draft_model, mcp_server never load pbi_links or mention a link; 3 hand-typed links fail and cover no metric; without the ledger every one is not checked"
+      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server never load pbi_links or mention a link; 3 hand-typed links fail and cover no metric; without the ledger every one is not checked"
     },
     {
       "group": "catalog",
@@ -1222,7 +1222,7 @@
       "check": "only apply_catalog.py may load the catalog write client: not an AI-side script, the MCP server, the review app, scan_catalog.py, the pipeline or CI",
       "status": "passed",
       "passed": true,
-      "detail": "1 command(s) load it; ai_gateway, draft_metric, draft_model, mcp_server, scan_catalog.py and the read client don't, and the pipeline, the app's launcher and 1 workflow file(s) never name it"
+      "detail": "1 command(s) load it; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server, scan_catalog.py and the read client don't, and the pipeline, the app's launcher and 1 workflow file(s) never name it"
     },
     {
       "group": "catalog",
@@ -1258,6 +1258,41 @@
       "status": "passed",
       "passed": true,
       "detail": "made up, another adapter, CI, not public, switched off, old and partial: each stops every write before a call"
+    },
+    {
+      "group": "catalog",
+      "check": "no new catalog metric is prepared, signed or made for a measure with the same name in the catalog, or a near match nobody turned down",
+      "status": "passed",
+      "passed": true,
+      "detail": "a same name, a near match nobody turned down, a file edited afterwards and a name taken since the read: each refused"
+    },
+    {
+      "group": "catalog",
+      "check": "no AI-side script can prepare, sign or write a catalog entry: draft_catalog.py only drafts empty fields into an unsigned file, and the pipeline never drafts for real",
+      "status": "passed",
+      "passed": true,
+      "detail": "ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load nothing that prepares, signs or writes; a draft stays unsigned, unwritten and flagged"
+    },
+    {
+      "group": "catalog",
+      "check": "\"signed and approved by the same person\" names no one, is never in the ledger, and is never 0 when nothing could be read",
+      "status": "passed",
+      "passed": true,
+      "detail": "11 lines hold counts only; 5 unread cases say not checked, never 0; the ledger is unchanged"
+    },
+    {
+      "group": "catalog",
+      "check": "the Collibra payloads name no host, hold no status or person, and are loaded by tests only",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 payloads hold no status, person or host; 5 attempts refused; no script names the module"
+    },
+    {
+      "group": "catalog",
+      "check": "a status Countersign's own create caused is never shown as a person's approval: a problem in the write report and the checks, not certified, until a read sees it changed",
+      "status": "passed",
+      "passed": true,
+      "detail": "the write fails, two reads fail it and leave it uncertified; it passes only after a read saw another status, and says so"
     }
   ]
 }

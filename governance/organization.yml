@@ -389,6 +389,8 @@ catalog:                                   # the governance catalog (adapters.go
                                            # signed fields, by a person, never in CI; never a status
     enabled: true                          # false: dry runs only
     keep_backups: 20                       # backups kept in backups/catalog/ (git-ignored): 1 to 1000
+  approvals:                               # who approved a signed metric in the catalog (R-019, C8d): counted, never blocked
+    signers: {}                            # signer ID: hash of their catalog user (review_catalog.py person makes it)
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

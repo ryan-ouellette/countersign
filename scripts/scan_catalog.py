@@ -52,7 +52,8 @@ from typing import Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from countersign_core import catalog, catalog_fixture, catalog_openmetadata, catalog_rules, catalog_store, runtime  # noqa: E402
+from countersign_core import catalog, catalog_default, catalog_fixture, catalog_openmetadata, catalog_rules  # noqa: E402
+from countersign_core import catalog_store, runtime  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 
@@ -74,8 +75,8 @@ def _client_module():
 def _signed(project: Project) -> dict:
     """Which metric links (C8c) and catalog entries (C8d) are signed. That is in the ledger, which is loaded only here, to
     read it, for --checks (a safety check holds scan_catalog.py to that)."""
-    from countersign_core import catalog_entries, pbi_links
-    return {"links": pbi_links.facts(project), "entries": catalog_entries.facts(project)}
+    from countersign_core import catalog_shells, pbi_links
+    return {"links": pbi_links.facts(project), "entries": catalog_shells.signed_facts(project)}
 
 
 def _now() -> str:
@@ -218,6 +219,7 @@ def main(argv: list[str] | None = None, project: Project | None = None, *, trans
                                              stand_in=bool(getattr(source, "stand_in", False)), fixture_copy=copy)
             previous = catalog_store.latest_for(project, read.adapter, read.catalog_key)
             record["changes"] = catalog_store.changes_since(record, previous)
+            catalog_default.carry(project, record, previous)
             path = catalog_store.save(project, record)
             saved = catalog_store.load(project, record["run_id"])     # every count printed comes from the saved file
             removed = catalog_store.prune(project, int(block["keep_runs"]))
@@ -255,6 +257,7 @@ def live_read(project: Project, block: Mapping, config: catalog.CatalogConfig, *
             record["responses_seen"] = client.responses_seen()      # shapes only; outside the content fingerprint
             previous = catalog_store.latest_for(project, read.adapter, read.catalog_key)
             record["changes"] = catalog_store.changes_since(record, previous)
+            catalog_default.carry(project, record, previous)
             path = catalog_store.save(project, record, secrets)
             saved = catalog_store.load(project, record["run_id"])
             removed = catalog_store.prune(project, int(block["keep_runs"]))

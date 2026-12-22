@@ -365,9 +365,9 @@ class ReadTest(ScanProject):
         body["customProperties"] = [p for p in body["customProperties"] if p["name"] != "denominator"]
         _, info = self.read(FakeOpenMetadata(bodies={"metricType": body}))
         self.assertEqual(info["properties"]["metric"]["missing"], ["denominator"])
-        self.assertEqual(OM.missing_property_for({"openmetadata": info}, "extension.denominator"), "denominator")
-        self.assertIsNone(OM.missing_property_for({"openmetadata": info}, "extension.numerator"))
-        self.assertIsNone(OM.missing_property_for({"openmetadata": info}, "metricType"))
+        self.assertEqual(C.missing_property_for({"openmetadata": info}, "extension.denominator"), "denominator")
+        self.assertIsNone(C.missing_property_for({"openmetadata": info}, "extension.numerator"))
+        self.assertIsNone(C.missing_property_for({"openmetadata": info}, "metricType"))
 
     def test_the_properties_the_settings_use(self):
         used = OM.properties_used(self.block)

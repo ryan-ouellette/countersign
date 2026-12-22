@@ -26,12 +26,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-import yaml
-
 from . import catalog_entry, catalog_rules, catalog_write_log, ledger, metric_ending, model_drafting as md, model_write_log
 from . import pbi_items, pbi_links, rules, snapshots
-from .catalog_entry import DBT, FIELDS, MEASURE, TYPED, clean, same_words
-from .catalog_openmetadata import case_words, missing_property_for
+from .catalog_entry import AI_DRAFT, DBT, FIELDS, FROM_AI, MEASURE, TYPED, clean, same_words
+from .catalog_entry_file import EntryError, current as _current, entry_path, logged_draft, read_entry, signable, write_entry
+from .catalog import missing_property_for
+from .catalog_openmetadata import case_words
 from .catalog_store import _when
 from .catalog_write_log import value_sha
 from .dbt_state import dbt_access
@@ -60,10 +60,6 @@ DBT_FIELDS = {"description": lambda d: d.get("description"), "numerator": lambda
               "data_source": lambda d: ((d.get("config") or {}).get("meta") or d.get("meta") or {}).get("source_data")}
 
 
-class EntryError(ValueError):
-    """Nothing was written. The message never holds a value."""
-
-
 def _part(value: Any) -> Any:
     return value.get("name") if isinstance(value, Mapping) else value
 
@@ -81,6 +77,7 @@ class State:
     log: list[dict]
     log_problem: str | None
     _dbt: tuple | None = None
+    _links: list | None = None
     _pbi: dict | None = None
 
     def field_name(self, attribute: str) -> str | None:
@@ -99,6 +96,11 @@ class State:
             self._dbt = items, item_statuses(self.project, items), dbt_access(self.project)
         return self._dbt
 
+    def links(self) -> list[pbi_links.LinkStatus]:
+        if self._links is None:
+            self._links = pbi_links.statuses(self.project, self.models, self.catalog)
+        return self._links
+
     def pbi(self) -> dict[str, pbi_items.PbiStatus]:
         if self._pbi is None:
             self._pbi = pbi_items.statuses(self.project, self.models)
@@ -114,13 +116,13 @@ def load(project: Project, now: dt.datetime | None = None, models: pbi_items.Mod
                  log, problem)
 
 
+def latest(project: Project, wanted) -> dict[str, dict]:
+    """Each item's newest ledger entry. wanted: catalog_entry.is_entry or is_shell."""
+    return {k: e for k, e in ledger.latest_by_item(ledger.entries(ledger_store(project))).items() if wanted(k)}
+
+
 def latest_entries(project: Project) -> dict[str, dict]:
-    return {k: e for k, e in ledger.latest_by_item(ledger.entries(ledger_store(project))).items() if catalog_entry.is_entry(k)}
-
-
-def signable(attribute: str, block: Mapping[str, Any]) -> bool:
-    rule = block["attribute_map"].get(attribute)
-    return attribute in FIELDS and rule is not None and rule["filled_by"] == "ai_drafts"
+    return latest(project, catalog_entry.is_entry)
 
 
 def fields_countersign_fills(block: Mapping[str, Any]) -> list[str]:
@@ -192,38 +194,7 @@ def _from_measure(state: State, key: str, attribute: str) -> Source:
     return Source(clean(s.definition["description"]))
 
 
-# ---------------------------------------------------------------- entry files: drafts/catalog/<catalog key>/<metric>.yml
-
-def entry_path(project: Project, catalog_key: str, uid: str) -> Path:
-    return project.catalog_drafts_dir / re.sub(r"[^A-Za-z0-9-]", "_", catalog_key) / f"{re.sub(r'[^A-Za-z0-9-]', '_', uid)}.yml"
-
-
-def read_entry(path: Path) -> dict | None:
-    """{"catalog", "metric", "fields": {attribute: {"from", "value"}}}, or None when there is no file."""
-    if not path.exists():
-        return None
-    broken = EntryError(f"{path.name} can't be read as a catalog entry: prepare it again")
-    try:
-        data = yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        raise broken from None
-    if not isinstance(data, dict) or set(data) != {"catalog", "metric", "fields"} or not isinstance(data["fields"], dict) \
-            or not data["fields"] or not all(isinstance(data[k], str) for k in ("catalog", "metric")):
-        raise broken
-    for attribute, value in data["fields"].items():
-        if attribute not in FIELDS or not isinstance(value, dict) or set(value) != {"from", "value"} \
-                or not isinstance(value["from"], str) or not isinstance(value["value"], (str, type(None))):
-            raise broken
-    return data
-
-
-def _write_entry(path: Path, catalog_key: str, uid: str, fields: dict[str, dict], header: list[str]) -> None:
-    data = {"catalog": catalog_key, "metric": uid,
-            "fields": {a: {"from": fields[a]["from"], "value": fields[a]["value"]} for a in FIELDS if a in fields}}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = md._header(header) + yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110)
-    path.write_bytes(text.encode("utf-8"))
-
+# ---------------------------------------------------------------- entry files (catalog_entry_file.py)
 
 def find_metric(state: State, wanted: str) -> str:
     """The stable ID a person means: an entry's item ID, the ID people see, or the stable ID. Raises EntryError."""
@@ -282,13 +253,12 @@ def prepare(state: State, wanted: str, attributes: list[str], origin: str) -> Pr
                 notes.append(f"{attribute}: the catalog already holds this text")
         fields[attribute] = {"from": origin, "value": text}
     notes = list(dict.fromkeys(notes))
-    header = [f"Catalog entry for {label} ({metric.get('status') or 'no status'}). Not signed: signing is sign.py sign --catalog.",
-              "If you change a value, set its from to: typed. Then: python scripts/review_catalog.py check <the metric's ID>"]
-    _write_entry(path, state.catalog.key, uid, fields, header)
+    write_entry(path, state.catalog.key, uid, fields, f"{label} ({metric.get('status') or 'no status'})")
     return Prepared(uid, label, path, fields, notes)
 
 
-def _carried(state: State, uid: str, notes: list[str]) -> dict[str, dict]:
+def _signed_fields(state: State, uid: str) -> dict[str, dict]:
+    """The fields of the entry that is signed now, as an entry file holds them. Raises EntryError when it can't be read."""
     entry = latest_entries(state.project).get(catalog_entry.entry_id(state.catalog.key, uid))
     if entry is None or entry.get("action") != "sign":
         return {}
@@ -298,13 +268,14 @@ def _carried(state: State, uid: str, notes: list[str]) -> dict[str, dict]:
         signed = None
     if signed is None:
         raise EntryError("not checked: its signed entry can't be read, so its fields can't be carried over")
-    notes.append(f"kept from the signed entry: {', '.join(signed['fields'])}")
-    return {a: {"from": f["from"], "value": f["value"]} for a, f in signed["fields"].items()}
+    return {a: {k: f[k] for k in ("from", "value", "evidence") if k in f} for a, f in signed["fields"].items()}
 
 
-def _current(metric: Mapping[str, Any], attribute: str) -> str | None:
-    value = metric.get("description") if attribute == "description" else (metric.get("attributes") or {}).get(attribute)
-    return value if isinstance(value, str) and value.strip() else None
+def _carried(state: State, uid: str, notes: list[str]) -> dict[str, dict]:
+    kept = _signed_fields(state, uid)
+    if kept:
+        notes.append(f"kept from the signed entry: {', '.join(kept)}")
+    return kept
 
 
 def prepared(state: State) -> list[str]:
@@ -318,13 +289,15 @@ def prepared(state: State) -> list[str]:
 
 def reject(state: State, wanted: str, reason: str, *, identity: Identity | None = None, now: dt.datetime | None = None) -> str:
     """Move an entry file to rejected/. Who comes from the identity source. Returns the new path."""
+    return reject_file(state, entry_path(state.project, state.catalog.key, find_metric(state, wanted)), reason, identity=identity, now=now)
+
+
+def reject_file(state: State, path: Path, reason: str, *, identity: Identity | None = None, now: dt.datetime | None = None) -> str:
     reason = catalog_entry.one_line(reason or "")
     if not reason:
         raise EntryError("Give a reason for rejecting the entry")
-    uid = find_metric(state, wanted)
-    path = entry_path(state.project, state.catalog.key, uid)
     if not path.exists():
-        raise EntryError("nothing is prepared for this metric")
+        raise EntryError("nothing is prepared for it")
     who = acting(state.project, identity=identity)
     if not who.ok:
         raise EntryError("Not rejected: " + "; ".join(who.problems))
@@ -377,6 +350,60 @@ def value_problems(state: State, attribute: str, value: str) -> list[str]:
     return found
 
 
+def cited_now(state: State, uid: str, eid: str) -> tuple[str | None, str | None, str | None]:
+    """(what a source an AI draft cites says now, its level, why that can't be checked), from the models the metric is for."""
+    why = None
+    for run in state.runs(uid):
+        if run.context is None:
+            continue
+        text, problem = md.source_now(run.context, eid)
+        if text is not None:
+            return text, md.source_level(run.context, eid), None
+        why = why or problem
+    return None, None, why
+
+
+def _draft_problems(state: State, attribute: str, value: str, written: Mapping[str, Any], metric: Mapping[str, Any], kept: Mapping[str, dict],
+                    result: ToSign) -> None:
+    """An AI draft is signed as the AI wrote it, citing what it cited, and every source still has to say it. Changed by a person, it
+    is the person's text: from: typed."""
+    evidence = written["evidence"]
+    if (written["from"] == AI_DRAFT) != bool(evidence):
+        result.problems.append(f"{attribute}: it must either cite evidence or be a best guess, never both or neither")
+        return
+    if "drafted_at" not in written:                               # carried over from the signed entry: nothing about it may differ
+        if kept.get(attribute) != dict(written):
+            result.problems.append(f"{attribute}: it isn't the draft that was signed. Draft it again, or set from: typed")
+            return
+        for e in evidence:
+            text, _, why = cited_now(state, metric["uid"], e["id"])
+            if why:
+                result.not_checked.append(f"{attribute}: {e['id']}: {why}")
+            elif text is None or value_sha(text) != e["excerpt_sha256"]:
+                result.attention.append(f"{attribute}: {e['id']} changed since the draft was signed: read it again")
+        return
+    logged = logged_draft(state.project, result.key, attribute, written["drafted_at"])
+    if logged is None:
+        result.not_checked.append(f"{attribute}: the draft log has no line for this draft, so its evidence can't be confirmed: draft it "
+                                  "again, or set from: typed")
+        return
+    if logged.get("text_sha256") != value_sha(value):
+        result.problems.append(f"{attribute}: the text isn't the one the AI drafted: set from: typed if you changed it")
+    if logged.get("basis") != written["from"] or logged.get("evidence_cited") != [e["id"] for e in evidence]:
+        result.problems.append(f"{attribute}: what it cites isn't what the draft log records: draft it again")
+    for e in evidence:
+        text, level, why = cited_now(state, metric["uid"], e["id"])
+        if why:
+            result.not_checked.append(f"{attribute}: {e['id']}: {why}")
+        elif text is None:
+            result.problems.append(f"{attribute}: {e['id']} is gone: draft it again")
+        elif text != e["excerpt"]:
+            result.problems.append(f"{attribute}: {e['id']} changed since it was drafted: draft it again")
+        elif level != SIGNABLE_LEVEL:
+            result.problems.append(f"{attribute}: {e['id']} is {level or 'unclassified'}: only public evidence can go into an entry")
+    result.attention += [f"{attribute}: a conflict for you to resolve: {_safe(state, c)}" for c in written["conflicts"]]
+
+
 def _source_problems(state: State, attribute: str, value: str, origin: str, metric: Mapping[str, Any], result: ToSign) -> None:
     if origin == TYPED:
         names = [str(metric.get(k) or "") for k in ("name", "display_name", "display_id")]
@@ -394,8 +421,8 @@ def _source_problems(state: State, attribute: str, value: str, origin: str, metr
                                "you changed it")
 
 
-def _usable(state: State, uid: str, result: ToSign) -> None:
-    """Whether anything may be signed for this metric: the catalog, the read and the models it is for."""
+def usable_catalog(state: State, result: ToSign) -> None:
+    """Whether anything may be signed for this catalog, by its name, its level and the newest read."""
     catalog = state.catalog
     if not catalog.named:
         result.problems.append("catalog.id isn't set in organization.yml: an entry holds the catalog's name, so give it one first")
@@ -406,6 +433,11 @@ def _usable(state: State, uid: str, result: ToSign) -> None:
     if catalog.level != SIGNABLE_LEVEL:
         result.problems.append(f"the catalog's level is {catalog.level}: only entries for a public catalog can be signed for now, "
                                "because signed text is kept in git")
+
+
+def _usable(state: State, uid: str, result: ToSign) -> None:
+    """Whether anything may be signed for this metric: the catalog, the read and the models it is for."""
+    usable_catalog(state, result)
     if state.models.problem:
         result.not_checked.append(f"who owns the metric: {state.models.problem}")
         return
@@ -441,8 +473,16 @@ def to_sign(state: State, wanted: str, signer: str | None = None, known: list[En
         return result
     metric = state.catalog.metrics[uid]
     _usable(state, uid, result)
+    try:
+        kept = _signed_fields(state, uid)
+    except EntryError as e:
+        kept = {}
+        result.not_checked.append(str(e).removeprefix("not checked: "))
+    absent = {a: f for a, f in kept.items() if a not in data["fields"]}
+    if absent:                                                     # a new signature replaces the whole entry
+        result.notes.append(f"kept from the signed entry: {', '.join(absent)} (to drop a field, revoke the entry first)")
     fields: dict[str, dict] = {}
-    for attribute, written in data["fields"].items():
+    for attribute, written in {**absent, **data["fields"]}.items():
         value = clean(written["value"] or "")
         if not signable(attribute, state.block):
             result.problems.append(f"{attribute} can't be written to the catalog")
@@ -453,8 +493,13 @@ def to_sign(state: State, wanted: str, signer: str | None = None, known: list[En
         if attribute in (metric.get("withheld") or {}):
             result.not_checked.append(f"{attribute}: what the catalog holds now is withheld: a person is inside it")
         result.problems += value_problems(state, attribute, value)
-        _source_problems(state, attribute, value, written["from"], metric, result)
         fields[attribute] = {"field": state.field_name(attribute), "value": value, "from": written["from"]}
+        if written["from"] in FROM_AI:
+            _draft_problems(state, attribute, value, written, metric, kept, result)
+            fields[attribute]["evidence"] = [{"id": e["id"], "excerpt_sha256": e.get("excerpt_sha256") or value_sha(e["excerpt"])}
+                                             for e in written["evidence"]]
+        else:
+            _source_problems(state, attribute, value, written["from"], metric, result)
     if not fields:
         return result
     definition = catalog_entry.definition(state.catalog.key, uid, fields)
@@ -492,14 +537,19 @@ def _safe(state: State, text: str | None) -> str:
     return "(not shown: a person is inside it)" if state.patterns.found_in(text) else text
 
 
+WHERE_FROM = {TYPED: "a person (typed)", AI_DRAFT: "an AI draft", catalog_entry.BEST_GUESS: "an AI draft with no evidence: a BEST GUESS"}
+
+
 def _shown(state: State, metric: Mapping[str, Any], fields: dict[str, dict]) -> list[str]:
     lines = [f"metric: {state.catalog.label(metric['uid'])} ({metric.get('status') or 'no status'})"]
     for attribute, new in fields.items():
         now = _current(metric, attribute)
-        lines.append(f"{attribute}, from {new['from'] if new['from'] != TYPED else 'a person (typed)'}")
+        lines.append(f"{attribute}, from {WHERE_FROM.get(new['from'], new['from'])}")
         same = same_words(now, new["value"])
         lines.append(f"  in the catalog now: {'the same text' if same else catalog_entry.one_line(_safe(state, now))}")
         lines.append("  would be signed:    " + _safe(state, new["value"]).replace("\n", "\n" + " " * 31))
+        for e in new.get("evidence", []):
+            lines.append(f"  cites {e['id']}: {_safe(state, cited_now(state, metric['uid'], e['id'])[0])}")
     return lines
 
 
@@ -603,6 +653,14 @@ def _source_notes(state: State, definition: Mapping[str, Any]) -> list[str]:
     found = []
     for attribute, signed in definition["fields"].items():
         if signed["from"] == TYPED:
+            continue
+        if signed["from"] in FROM_AI:
+            for e in signed["evidence"]:
+                text, _, why = cited_now(state, definition["metric"], e["id"])
+                if why:
+                    found.append(f"{attribute}: whether {e['id']} changed isn't checked")
+                elif text is None or value_sha(text) != e["excerpt_sha256"]:
+                    found.append(f"{attribute}: {e['id']} changed since signing")
             continue
         source = source_now(state, signed["from"], attribute)
         if source.not_checked:

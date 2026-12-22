@@ -1,8 +1,8 @@
 # C8d: writing signed work to the catalog
 
 **Status: approved by the owner on 2026-12-22, with all twelve recommendations (section 17) and the seven calls in section 2.2.**
-**P1 is done** (2026-12-22): the seven calls match OpenMetadata's own API description (below). **Commits 1 and 2 are built.** Commit 3 waits for P2
-(section 13). The plan builds on `docs/plans/catalog.md` section 15 (the outline of C8d) and section 3 (the split), and on C8b and C8c
+**P1 is done** (2026-12-22): the seven calls match OpenMetadata's own API description (below). **Commits 1 to 3 are built.** **P2 is
+done** (2026-12-22): a new metric is Approved at once, and the owner approved what that changes (below and section 6). The plan builds on `docs/plans/catalog.md` section 15 (the outline of C8d) and section 3 (the split), and on C8b and C8c
 (`catalog_openmetadata.md`, `catalog_links.md`).
 
 **What P1 settled.** The file calls itself 2.0.0-SNAPSHOT, a label left in the 2.1.2 build; its metric fields match the release we read.
@@ -30,6 +30,27 @@ on a condition counts as missing when it is needed, and as too much when it isn'
   first.
 - Whoever signed an entry can always revoke it, with no catalog read. So can an owner of a Power BI model the metric is for.
 - `prepare` keeps the fields signed before, because a new signature replaces the whole entry.
+
+**What P2 showed, and what it changed** (approved by the owner on 2026-12-22, before commit 3):
+
+- With MetricApprovalWorkflow suspended, a new metric is **Approved** at once, and still is after its description is edited. My guess,
+  Unprocessed, was wrong, so nothing is added to the status map.
+- **Countersign never presents a status its own create caused as a person's approval.** Such a metric counts as a problem, "Approved by
+  catalog default, nobody signed off", in the write report and in `scan_catalog.py --checks`, and isn't counted as certified, until a
+  person changes the status in the catalog. Section 6 has the clearing rule.
+- **A text written into an approved metric** gets a note in the write report: "nobody has approved the new text in the catalog". A note, not
+  a problem.
+- Countersign still sets no status, and the calls stay the seven of section 2.2.
+
+**What came out differently in commit 3:**
+
+- `draft_catalog.py` saves only drafts that pass their checks, straight into the metric's entry file. It needs a measure in a public model that
+  links to the metric. Fields signed before are kept when the entry is signed again; to drop one, revoke the entry first.
+- An AI draft is signed only as the AI wrote it: its text and citations must match the draft log, and each source must still say the same.
+- Approvals are counted only when made after the text was signed. No saved read holds approvals, so every signed metric says "no approval by a
+  person" until the live call has its own yes. `review_catalog.py person` makes the hash.
+- The Collibra payloads take the writer's own changes (`MetricChange`, `NewMetric`). The ID of a new asset is only known from Collibra's answer, so
+  its fields are a second step.
 
 After C8d, a person can sign what a catalog metric should say, and Countersign writes exactly that into the catalog. A Power BI
 measure with no metric can become a new one: checked for a match, signed lightly, created, linked, then signed in full.
@@ -69,7 +90,7 @@ are counted by hand and say so.
 | | Now | Commit 1 | Commit 2 | Commit 3 | Commit 4 (your run) |
 |---|---|---|---|---|---|
 | Unit tests | 1,687 | about 1,735 | about 1,810 | about 1,880 | about 1,885 |
-| Safety checks | 170 | 174 | 179 | 183 | 183 |
+| Safety checks | 170 | 174 | 179 | 184 | 184 |
 | Rubric | 8/8 | same | same | same | same |
 | Policy fingerprint | `6b3e75fe035a4aeb` | same | same | same | same |
 | Ledger entries | 104 | 104 | 104 | 104 | **112** |
@@ -91,11 +112,11 @@ already allowed (`model_metadata`, `expression`, `evidence`), and nothing in `ai
 | MET-0003's description | 51 | 15 | 6 | 4 | run |
 | MET-0004's denominator | 52 | 14 | 6 | 4 | run |
 | the two new measures, not linked | 52 | 14 | 6 | 4 | run (R-061's line says 5 measures instead of 3) |
-| the new metric, linked, signed and complete, status In Review or Approved | 67 | 13 | 6 | 4 | run, then 6 signature rows by hand |
+| the new metric, linked, signed and complete, status In Review (set by a person) | 67 | 13 | 6 | 4 | run, then 6 signature rows by hand |
 | the new check "the catalog holds what was signed" (section 8), 3 entries | **70** | **13** | **6** | **4** | by hand |
 
-**If the new metric's status is something else**, the last row reads 69 / 13 / 6 / 5 for Draft (R-059 has nothing to check on a candidate), and
-68 / 13 / 8 / 4 for a status that isn't in the map, such as Unprocessed.
+**Until a person changes the new metric's status** from the one the catalog gave it, the last row reads **69 / 14 / 6 / 4**: its status line
+(R-052) fails (section 6).
 
 ## 2. The write client
 
@@ -302,6 +323,9 @@ as trimmed spaces or added markup, the line says so and it counts as **not** wri
 MET-0106 Return rate: written. Version 0.1 -> 0.2. Status: In Review (unchanged)
 ```
 
+If the metric is Approved after the write, the line adds "nobody has approved the new text in the catalog": an edit leaves the status as it is
+(P2), so Approved is about the text before. That is a note too.
+
 If the status did change, it says "the catalog changed the status from Approved to In Review by itself". That is a note, not a failure.
 
 ### 4.4 When the answer never comes
@@ -317,7 +341,8 @@ A write that timed out may have happened. It is never sent again. Countersign re
 {"at":"2026-12-28T14:05:11+00:00","event":"written","catalog":"adce0b99","run_by":"<signer ID>","backup_id":"20261228T140511Z","items":[{"metric":"3f2b6c1e-0000-4000-8000-0000000000a6","id":"MET-0106","entry":"sha256:...","version":[0.1,0.2],"fields":{"denominator":["sha256:...","sha256:..."]}}]}
 ```
 
-IDs and hashes only: never a text, a name, a formula or a catalog person. `run_by` is the signer ID, as in the model write log. Short values
+IDs and hashes only: never a text, a name, a formula or a catalog person. A `created` line also holds the status word the catalog gave the
+new metric, because the checks need it (section 6). `run_by` is the signer ID, as in the model write log. Short values
 such as a denominator's name could be guessed from a hash; that is fine here because only a public catalog can be written.
 
 **The backup** goes to the git-ignored `backups/catalog/`: the previous values of the written fields, nothing else, `keep_backups` of them.
@@ -376,29 +401,51 @@ But the dbt text says what is left out, which is what a catalog definition is fo
 
 ## 6. A new metric's status
 
-**What we know:** with the workflow **running** and no reviewers, a new metric is Approved at once. With it **suspended**, we don't know;
-`Unprocessed` is my best guess (section 0, row 8).
+**What we know:** a new metric is **Approved** at once, with the workflow running (no reviewers) and with it suspended (P2). Nobody approved it.
 
 | Option | Good | Bad |
 |---|---|---|
-| A. Leave the workflow suspended, accept what the catalog sets, and report it | nothing to set up; MET-0003 to MET-0005 keep their statuses; the same code works on any catalog | in the demo no person approves in the catalog |
+| A. Leave the workflow suspended, accept what the catalog sets, and count it as a problem until a person changes it | nothing to set up; MET-0003 to MET-0005 keep their statuses; the same code works on any catalog | in the demo no person approves in the catalog |
 | B. Create with a reviewer, so the workflow makes it In Review | the closest to a real approval | Countersign would send a person or team, which it never does. The workflow must run again |
 | C. Resume the workflow, with reviewers set up by hand | real approvals, and section 9 has something to read | resuming approves metrics again, so MET-0003, MET-0004 and MET-0005 must have reviewers first, and may still move |
 
-**I recommend A for the demo**, with C written down as the setup for a real catalog. Countersign says "candidate" only when the catalog's status maps
-to `candidate`. Otherwise it says what it found:
+**A is what the demo does**, with C written down as the setup for a real catalog.
+
+**The write report** after a create:
 
 ```
-Created: Independent expenditures supporting (no ID yet). The catalog set its status to Unprocessed, which isn't in catalog.statuses:
-not checked until you add it to the map.
+Independent expenditures supporting: created (no ID yet). Version 0.1.
+PROBLEM: Approved by catalog default, nobody signed off. Countersign never sets a status: in the catalog, set it to In Review by hand,
+then read the catalog once while it's In Review.
 ```
 
-```
-Created: Independent expenditures supporting (no ID yet). The catalog set its status to Approved by itself. That isn't a person's
-approval: in this catalog a metric without reviewers approves itself (docs/catalog_checks.md).
-```
+The run then ends with exit code 1, because it left a problem.
 
-**If P2 shows Unprocessed,** I'd map it to `candidate` in the demo's settings: nobody has judged it yet, which is what a candidate is.
+**`--checks`:** the metric's status line (R-052, `catalog.metric.status`) fails with the same words, and the read's certified count leaves the
+metric out and says so. R-059 still looks at it, as at every accepted metric.
+
+**When it clears.** Countersign sees that a status changed, never that a person changed it. So:
+
+| # | Rule |
+|---|---|
+| 1 | The problem stays until a **saved read** shows the metric in another status than the one it was given, and one that doesn't count as accepted, such as In Review |
+| 2 | Approved again after that: the line passes, with the note "its status changed since Countersign created it; who approved it isn't recorded" |
+| 3 | Changed and changed back between two reads: Countersign misses it, and the problem stays. So **read once while it's In Review** |
+| 4 | Each read carries over what the one before saw. If the saved reads are lost, the problem comes back |
+
+**Known gap:** a workflow that is resumed may move the status too, and that clears the problem as well. OpenMetadata has a call that lists a
+metric's versions, which may say who changed what. It would be an eighth call, so it is left out.
+
+**Other cases:**
+
+| The catalog gave | A later read says | Status line |
+|---|---|---|
+| Draft or In Review | the same, or anything that isn't accepted | as for any metric |
+| Draft or In Review | Approved, and no read saw a change in between | not checked: "Countersign can't tell whether a person or the catalog approved it" |
+| a word that isn't in the map | the same | not checked, as for any metric |
+| not known: no answer came to the create, and a metric with that name is there now | Approved | the problem, as above |
+
+A metric Countersign didn't create, such as MET-0001, isn't covered: its status line stays as it is.
 
 ### 6.1 Setup for option A (the demo)
 
@@ -602,6 +649,8 @@ Invoke-WebRequest http://127.0.0.1:8585/swagger.json -OutFile Requirements\openm
 | 4 | edit its description, save, and look at the status again | whether an edit moves it |
 | 5 | delete it, by hand | it's yours; Countersign never deletes |
 
+**Done on 2026-12-22:** Approved right away, and still Approved after the edit. The test metric was deleted.
+
 ### The writer bot (you, right before the real run)
 
 The same screens as steps 5 to 7 of `docs/setup/openmetadata-local.md`.
@@ -738,7 +787,7 @@ python scripts\sign.py sign --batch --kind catalog-shell --signer <your signer I
 python scripts\sign.py sign --batch --kind catalog-shell --signer <your signer ID>
 ```
 
-**11. Create it (you).** Expect **1 new metric**. Type `1`. The last line names the status the catalog gave it.
+**11. Create it (you).** Expect **1 new metric**. Type `1`. Expect the problem "Approved by catalog default, nobody signed off".
 
 ```powershell
 python scripts\apply_catalog.py | Out-File -Encoding utf8 c8e-15-create-dry.txt
@@ -748,11 +797,27 @@ python scripts\apply_catalog.py | Out-File -Encoding utf8 c8e-15-create-dry.txt
 python scripts\apply_catalog.py --write
 ```
 
-**12. In OpenMetadata (you), on the new metric's page:** `metricId` is `MET-0006`, `models` is `fec`, Owners is `FEC Analysts`. Then read again.
+**12. See the problem, then settle it (you).** Read and check first: the new metric's status line fails with the same words.
+
+```powershell
+python scripts\scan_catalog.py --read --live | Out-File -Encoding utf8 c8e-16a-read.txt
+```
+
+```powershell
+python scripts\scan_catalog.py --checks | Out-File -Encoding utf8 c8e-16b-checks.txt
+```
+
+In OpenMetadata, on the new metric's page: `metricId` is `MET-0006`, `models` is `fec`, Owners is `FEC Analysts`, and **set its status to In
+Review**. If the page doesn't let you change the status, use the function in step 8 of `docs/setup/openmetadata-local.md` with this metric's name.
+
+**Read once while it's In Review.** This read is what clears the problem. If you approve the metric before it, Countersign never sees the change
+and the problem stays.
 
 ```powershell
 python scripts\scan_catalog.py --read --live | Out-File -Encoding utf8 c8e-16-read.txt
 ```
+
+Only after that read may you approve it, if you want to. The numbers in section 1 are for In Review.
 
 ```powershell
 python scripts\scan_catalog.py --metrics | Out-File -Encoding utf8 c8e-17-metrics.txt
@@ -829,7 +894,7 @@ existing metrics are fixed first and drafting comes after.
 
 ## 14. Safety checks, tests, docs
 
-**Safety checks: 13 new.**
+**Safety checks: 14 new.**
 
 | Commit | Check |
 |---|---|
@@ -846,6 +911,7 @@ existing metrics are fixed first and drafting comes after.
 | 3 | no AI-side script can prepare, sign or write an entry; `draft_catalog.py` only drafts |
 | 3 | "same person signed and approved" names no one, isn't in the ledger, and is never 0 when nothing could be read |
 | 3 | Collibra payloads name no host, hold no status, and are loaded by tests only |
+| 3 | a status Countersign's own create caused is never shown as a person's approval: a problem in the write report and the checks, not certified, until a read sees it changed |
 
 Two existing ones change: `NON_AI_NETWORK` gains `openmetadata_write_api.py` with the same two hosts, and the pinned AI-side script list
 gains `draft_catalog.py`.
@@ -879,14 +945,15 @@ option C), `docs/catalog_checks.md` (the new check, approvals), `docs/metric_lin
 | **4. Your real run (C8e)** | the two measures in TMDL, your signatures and snapshots, the write logs, the fixture and the pins |
 
 This is your split with one change: **signing the entry sits in commit 2**, because without it nothing signed covers a catalog field.
-Commit 1 waits for P1, commit 3 for P2. One full pipeline run before each commit, named files only, and never your local `organization.yml`
+Commit 1 waited for P1, commit 3 for P2; both are done. One full pipeline run before each commit, named files only, and never your local `organization.yml`
 change, `Requirements/` or your note in `docs/plans/service_scan.md`.
 
 ## 16. Risks
 
 1. **I haven't seen 2.1.2 accept these writes.** Everything "(to confirm)" could differ. P1 comes first for that reason, and the first real
    write is one description and one denominator, both undoable.
-2. **A write may move a status.** An active workflow may review or approve a metric again after an edit. Countersign reports it and can't prevent it.
+2. **A status may not be a person's.** A new metric is Approved by default, and an edit leaves an old approval standing (P2, section 6).
+   **A write may move a status** too. An active workflow may review or approve a metric again after an edit. Countersign reports it and can't prevent it.
 3. **Create can't be undone by Countersign.** The match check, the light sign-off and the typed count come before it.
 4. **Bots and people edit the same text.** The read-back and `test` close most of the gap. If `test` isn't supported, a moment remains.
 5. **The writer bot's rights could be wider than you set,** through the organization's default policy. The write stops and names them.
@@ -908,7 +975,7 @@ change, `Requirements/` or your note in `docs/plans/service_scan.md`.
 5. **The writer bot's rights?** I recommend **view, create, edit description and edit custom properties, on Metric only**. The price: the
    calculation type, unit and formula are set only when a metric is created, so the light sign-off also shows those three (sections 2.3 and 3).
 6. **How does a new metric arrive?** I recommend **option A: leave the workflow suspended, accept the status the catalog gives, and report it**,
-   with option C written down for a real catalog (section 6). If P2 shows `Unprocessed`, map it to candidate.
+   with option C written down for a real catalog (section 6). P2 showed Approved: reported as a problem until a person changes it.
 7. **Renames?** I recommend **out of scope**, with a line that tells you to run `apply_model.py` when an ending is out of date (section 7).
 8. **The two new measures?** I recommend **Share of Spending Opposing (links to MET-0004) and Independent Expenditures Supporting (becomes
    MET-0006)** (section 10).

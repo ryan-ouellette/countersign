@@ -150,6 +150,11 @@ written, and its files are in git, so the names that go into it must be public t
 
 `apply_model.py --undo` takes a write back, note and ending included. `docs/model_drafting.md` explains writing and undoing.
 
+## A measure with no metric to link
+
+`review_catalog.py match` lists the measures without a signed link beside the catalog's metrics with the same or a near name. If none fits, a new
+metric can be made from the measure: `docs/catalog_writes.md`, "Make a new metric from a measure". Link it once it is in the catalog and read.
+
 ## Change your mind
 
 To link another metric, sign the measure again: the new link replaces the old one. To withdraw a link, revoke it with the ID that

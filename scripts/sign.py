@@ -29,6 +29,9 @@ Usage (from the project root):
     python scripts/sign.py status --kind link          # every metric link and its status
     python scripts/sign.py sign --catalog MET-0003 --signer <signer-id>     # a prepared catalog entry (Connectors C8d;
                                                        # review_catalog.py prepare); many: --batch --kind catalog-entry
+    python scripts/sign.py sign --catalog "pbi:<model>:measure:<table>:<measure>" --signer <signer-id>
+                                                       # a prepared new metric (review_catalog.py shell), named by its measure;
+                                                       # many: --batch --kind catalog-shell
     python scripts/sign.py status --kind catalog       # every catalog entry, and whether the catalog holds it
     python scripts/sign.py revoke metric:candidates_targeted --signer <signer-id> --reason "..."
     python scripts/sign.py backfill-snapshots --dry-run   # one-time: store the definitions of imported entries
@@ -53,7 +56,7 @@ import sys
 
 import yaml
 
-from countersign_core import catalog_entries, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
+from countersign_core import catalog_entries, catalog_shells, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
 from countersign_core.items import load_items
 from countersign_core.ledger_store import append_only_problems, ledger_store
 from countersign_core.project import Project
@@ -76,7 +79,8 @@ LINK_LABELS = {ledger.SIGNED: "LINK SIGNED", pbi_links.NOT_IN_MODEL: "LINK NOT I
                ledger.UNSIGNED: "LINK NOT SIGNED", pbi_links.NOT_CHECKED: "LINK NOT CHECKED"}
 CATALOG_LABELS = {catalog_entries.IN_CATALOG: "SIGNED, IN CATALOG", catalog_entries.NOT_IN_CATALOG: "SIGNED, NOT IN CATALOG YET",
                   catalog_entries.CHANGED_IN_CATALOG: "CHANGED IN CATALOG", ledger.REVOKED: "REVOKED",
-                  catalog_entries.NOT_CHECKED: "NOT CHECKED"}
+                  catalog_entries.NOT_CHECKED: "NOT CHECKED", catalog_shells.NOT_CREATED: "SIGNED, NOT CREATED YET",
+                  catalog_shells.CREATED: "CREATED IN CATALOG"}
 
 
 def show_plan(plan: SignPlan, verb: str) -> None:
@@ -351,6 +355,13 @@ def _entry_report(project: Project) -> catalog_entries.Report:
         return catalog_entries.Report(f"the settings can't be read: {e.problems[0] if e.problems else e}", [])
 
 
+def _shell_report(project: Project) -> catalog_shells.Report:
+    try:
+        return catalog_shells.report(project)
+    except SettingsError as e:
+        return catalog_shells.Report(f"the settings can't be read: {e.problems[0] if e.problems else e}", [])
+
+
 def _print_entries(found: catalog_entries.Report) -> None:
     print("  Catalog entries (sign.py status --kind catalog lists them):")
     for line in found.lines:
@@ -387,8 +398,25 @@ def _entry_status(project: Project, model: str | None) -> int:
             continue
         why = "; ".join(ready.problems + [f"not checked: {n}" for n in ready.not_checked])
         print(f"  {'prepared, not signed':<27} {ready.label or ready.key}" + (f"  [{why}]" if why else ""))
+    _shell_status(state, model)
     print("Only \"signed, in catalog\" counts: signed, and the newest read of the catalog holds every signed value.")
     return 0
+
+
+def _shell_status(state: catalog_entries.State, model: str | None) -> None:
+    """The new metrics: signed, then prepared and waiting."""
+    def here(shell: str) -> bool:
+        return not model or same_name(model, shell.split(":")[1])
+
+    for s in catalog_shells.statuses(state):
+        if here(s.item):
+            print(f"  {CATALOG_LABELS[s.status]:<27} {s.label}  by {s.entry['signer']} ({s.entry['signer_role']}) on "
+                  f"{s.entry['signed_on']}{ledger.batch_note(s.entry)}")
+            print(f"  {'':<27} " + (f"{s.reason}; " if s.reason else "") + s.item)
+    for shell, ready in catalog_shells.waiting(state):
+        if here(shell):
+            why = "; ".join(ready.problems + [f"not checked: {n}" for n in ready.not_checked])
+            print(f"  {'prepared, not signed':<27} {ready.label or ready.key}" + (f"  [{why}]" if why else ""))
 
 
 def _link_line(s: pbi_links.LinkStatus) -> str:
@@ -494,6 +522,11 @@ def cmd_verify(args) -> int:
     _print_entries(entries)
     for s in (*entries.changed, *entries.missing):
         print(f"    {CATALOG_LABELS[s.status]} {s.label}  ({s.reason or ', '.join(s.named(s.status))}; {s.item})")
+    shells = _shell_report(project)
+    for line in shells.lines:
+        print(f"    {line}")
+    for s in shells.missing:
+        print(f"    NOT CHECKED {s.label}  ({s.reason}; {s.item})")
     for s in result.by_status(ledger.EDITED):
         print(f"    EDITED      {s.item.id}  (signed by {s.entry['signer']} on {s.entry['signed_on']}; "
               f"the signature no longer counts)")
@@ -512,7 +545,7 @@ def cmd_verify(args) -> int:
     if snap.unreferenced:
         print(f"    {len(snap.unreferenced)} snapshot(s) no ledger entry refers to (not a problem)")
     if args.strict_ledger:
-        return _strict_ledger_result(result, found, links, entries)
+        return _strict_ledger_result(result, found, links, entries, shells)
     if not result.strict_ok or found.edited or links.changed:
         if args.strict:
             print("Ledger check failed (--strict).")
@@ -521,7 +554,7 @@ def cmd_verify(args) -> int:
     return 0
 
 
-def _strict_ledger_result(result, found, links, entries) -> int:
+def _strict_ledger_result(result, found, links, entries, shells) -> int:
     """--strict-ledger: fail on a broken chain, an invalid entry or a damaged snapshot; only warn on items
     edited since signing or signed under an older rubric. On GitHub Actions each warning is also printed as
     a ::warning:: line, so it shows on the run's summary page."""
@@ -532,7 +565,7 @@ def _strict_ledger_result(result, found, links, entries) -> int:
                 + [(s.status[:1].upper() + s.status[1:], s.item) for s in links.changed]
                 + [("Signed link, but not checked", s.item) for s in links.missing]
                 + [("Catalog entry changed in the catalog", s.item) for s in entries.changed]
-                + [("Signed catalog entry, but not checked", s.item) for s in entries.missing])
+                + [("Signed catalog entry, but not checked", s.item) for s in (*entries.missing, *shells.missing)])
     if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
         for title, item_id in warnings:
             print(f"::warning title={title}::{item_id}")
@@ -549,7 +582,7 @@ def _strict_ledger_result(result, found, links, entries) -> int:
 def cmd_sign(args) -> int:
     try:
         if args.catalog:
-            plan = plan_catalog(Project(), args.catalog, args.signer, role=args.role)
+            plan = plan_catalog(Project(), args.catalog, args.signer, role=args.role, confirm_best_guess=args.confirm_best_guess)
         elif args.link:
             plan = plan_link(Project(), pbi_links.Wish(args.link, args.metric, args.supporting), args.signer, role=args.role)
         else:
@@ -661,7 +694,7 @@ def main() -> None:
     p.add_argument("--dry-run", action="store_true", help="Run every check, write nothing")
     p.add_argument("--yes", action="store_true", help="Skip the confirmation prompt")
     p.add_argument("--confirm-best-guess", action="store_true",
-                   help="Power BI drafts that cite no evidence: you reviewed them and sign them anyway")
+                   help="AI drafts that cite no evidence: you reviewed them and sign them anyway")
     p.add_argument("--from-model", action="store_true",
                    help="Power BI items: sign the description the model already holds, instead of a draft")
     p.add_argument("--role", help="Optional; must match your role in governance/signers.yml")
@@ -669,7 +702,8 @@ def main() -> None:
     p.add_argument("--metric", metavar="ID", help="With --link: the catalog metric's ID (MET-0003) or its stable ID")
     p.add_argument("--supporting", action="store_true", help="With --link: it is a supporting measure, not a business metric")
     p.add_argument("--catalog", metavar="METRIC", action="append",
-                   help="A prepared catalog entry, by its metric's ID (MET-0003); repeatable (C8d)")
+                   help="A prepared catalog entry, by its metric's ID (MET-0003), or a prepared new metric, by its measure's item "
+                        "ID; repeatable (C8d)")
     p.add_argument("--batch", action="store_true", help="Sign every item the filters pick (R-093); you type the count")
     p.add_argument("--model", help="With --batch: a Power BI model key or a dbt model name")
     p.add_argument("--kind", choices=BULK_KINDS, help="With --batch: one kind of item")
@@ -707,7 +741,7 @@ def main() -> None:
                 sign_parser.error("--link signs one measure's link on its own")
             if bool(args.metric) == args.supporting:
                 sign_parser.error("--link needs either --metric or --supporting")
-        if args.catalog and (args.items or args.batch or args.link or args.from_model or args.confirm_best_guess):
+        if args.catalog and (args.items or args.batch or args.link or args.from_model):
             sign_parser.error("--catalog signs prepared catalog entries on their own")
         if not args.link and (args.metric or args.supporting):
             sign_parser.error("--metric and --supporting go with --link")
