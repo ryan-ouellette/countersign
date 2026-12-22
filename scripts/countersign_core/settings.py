@@ -1485,6 +1485,10 @@ SHAPE: dict = {
             "weak_descriptions": Leaf(_flag, "built; R-053"),
             "changed_since_last_read": Leaf(_flag, "built; R-063"),
         },
+        "writeback": {
+            "enabled": Leaf(_flag, "built; writing signed entries into the catalog (C8d, apply_catalog.py); false: dry runs only"),
+            "keep_backups": Leaf(_whole_number(1, 1000), "built; backups kept in backups/catalog/ (git-ignored)"),
+        },
     },
     "conventions": {
         "naming": Leaf(_naming, RECORDED),

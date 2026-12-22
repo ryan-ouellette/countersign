@@ -530,7 +530,7 @@ def _():
 
 # signing, signed definitions, the person's screens, and the ledger store (the only thing that can append)
 PERSON_MODULES = {"signing", "snapshots", "inbox", "review", "ledger_store", "pbi_items", "pbi_links",
-                  "pbi_review", "model_writeback"}
+                  "pbi_review", "model_writeback", "catalog_entries", "catalog_writes"}
 AI_SCRIPTS = ("ai_gateway", "draft_metric", "draft_model", "mcp_server")
 
 
@@ -1078,7 +1078,8 @@ IDENTITY_MODULE = "scripts/countersign_core/identity.py"
 # Names only identity.py, tests and the core callers use. The person's entry points and the AI side never do.
 IDENTITY_INTERNALS = {"Identity", "GitIdentity", "GitSigners", "IdentitySource", "SOURCES", "identity_source",
                       "acting", "current"}
-NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
+NO_IDENTITY_FILES = ("scripts/sign.py", "scripts/review_model.py", "scripts/apply_model.py", "scripts/review_catalog.py",
+                     "scripts/apply_catalog.py", "scripts/mcp_server.py", "scripts/draft_metric.py",
                      "scripts/draft_model.py", "scripts/ai_gateway.py",
                      *sorted(f"scripts/review_app/{p.name}" for p in (SCRIPTS / "review_app").glob("*.py")))
 GIT_IDENTITY_READ = re.compile(r"""["']config["']\s*,\s*["']user\.(?:name|email)["']""")
@@ -5766,7 +5767,7 @@ def _():
                                                "pbi_review", "model_writeback", "drafts")}
     assert not reached, f"the catalog reader loads {', '.join(sorted(reached))}"
     # C8c: --checks has to know which links are signed, so each scan script reads the ledger in one named function
-    for script, home in (("scan_catalog.py", "_signed_links"), ("scan_model.py", "_signed_choices")):
+    for script, home in (("scan_catalog.py", "_signed"), ("scan_model.py", "_signed_choices")):
         homes, everywhere = _import_homes(script, PERSON_MODULES)
         assert homes == [home] and everywhere == 1, \
             f"{script} loads signing code outside {home} ({homes}, {everywhere} imports)"
@@ -5781,7 +5782,7 @@ def _():
     assert ledger_file.read_bytes() == before, "reading the catalog changed the ledger"
     assert not (project.root / "governance" / "signoffs.jsonl").exists(), "a catalog read wrote a ledger"
     return (f"the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; "
-            f"--checks looks up signed links in _signed_links only; {len(reads) + 2} reads, --checks and --metrics left "
+            f"--checks looks up signed links and entries in _signed only; {len(reads) + 2} reads, --checks and --metrics left "
             f"governance/signoffs.jsonl unchanged")
 
 
@@ -6511,12 +6512,225 @@ def _():
     assert set(users) <= {CATALOG_WRITE_COMMAND}, f"{', '.join(users)} name the catalog write client"
     loaded = _loaded_by(*AI_SCRIPTS, "scan_catalog", "openmetadata_api")
     assert module not in loaded, "an AI-side script, scan_catalog.py or the read client loads the catalog write client"
+    homes, everywhere = _import_homes(CATALOG_WRITE_COMMAND, {module})
+    assert homes == ["__init__"] and everywhere == 1, f"{CATALOG_WRITE_COMMAND} loads the client before a real write ({homes})"
+    writers = {"apply_catalog", "review_catalog", "countersign_core.catalog_writes", "countersign_core.catalog_openmetadata_write"}
+    reached = _loaded_by(*AI_SCRIPTS, "ai_exposure_report", "countersign_core.status", "scan_catalog") & writers
+    assert not reached, f"an AI-side script, a report or the Status screen's core loads {', '.join(sorted(reached))}"
+    bad = _loaded_by("apply_catalog", "review_catalog") & {*AI_SCRIPTS, "streamlit", "requests", "httpx", "anthropic", "google.genai",
+                                                           "http.client", "urllib.request", "powerbi_admin_api", module}
+    assert not bad, f"the catalog commands load {', '.join(sorted(bad))} before a real write"
     workflows = sorted((PROJECT_ROOT / ".github" / "workflows").glob("*.yml"))
     for path in (PROJECT_ROOT / "run_pipeline.ps1", PROJECT_ROOT / "run_app.ps1", *workflows):
         text = path.read_text(encoding="utf-8")
         assert module not in text and "OPENMETADATA_WRITE_JWT" not in text, f"{path.name} names the catalog write client"
+        assert not [x for x in text.splitlines() if CATALOG_WRITE_COMMAND in x and re.search(r"--(write|undo)\b", x)], \
+            f"{path.name} writes to a catalog"
     return (f"{len(users)} command(s) load it; {', '.join(AI_SCRIPTS)}, scan_catalog.py and the read client don't, and the "
             f"pipeline, the app's launcher and {len(workflows)} workflow file(s) never name it")
+
+
+ENTRY_TEXT = "Total order value after discounts and returns, in US dollars. Orders that were cancelled are not counted."
+ENTRY_METRICS = {"MET-0101": ("description", ENTRY_TEXT), "MET-0103": ("denominator", "Completed orders")}
+
+
+def _type_entry(project, ref: str, attribute: str, text: str) -> None:
+    """What a person does: prepare an entry and type its text in the file."""
+    import yaml
+    from countersign_core import catalog_entries as ce
+    done = ce.prepare(ce.load(project), ref, [attribute], "typed")
+    data = yaml.safe_load(done.path.read_text(encoding="utf-8"))
+    data["fields"][attribute]["value"] = text
+    done.path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def _made_up_accepted(check_function):
+    """Only a test run accepts the made-up catalog; for these checks, in throwaway projects, this answers for it."""
+    import functools
+    from unittest import mock
+
+    @functools.wraps(check_function)
+    def run():
+        from countersign_core import pbi_links
+        with mock.patch.object(pbi_links, "stand_in_accepted", side_effect=lambda p: p.root.resolve() != PROJECT_ROOT.resolve()):
+            return check_function()
+    return run
+
+
+def _entry_project(name: str, sign: bool = True):
+    """A throwaway project with two catalog entries a made-up person signed, and a made-up catalog that remembers writes."""
+    from countersign_core import signing
+    project, sam = _link_project(name)
+    for ref, (attribute, text) in ENTRY_METRICS.items():
+        _type_entry(project, ref, attribute, text)
+    if sign:
+        plan = signing.plan_catalog(project, list(ENTRY_METRICS), "sam-sample", identity=sam)
+        assert plan.ok, f"test setup: the entries weren't signed ({plan.problems} {[c.problems for c in plan.checks]})"
+        signing.commit(plan)
+    return project, sam, _fake_openmetadata().RememberingOpenMetadata()
+
+
+def _catalog_write(project, plan, fake, at=None):
+    import datetime as dt
+    import apply_catalog
+    from countersign_core import catalog_writes as cw
+    from countersign_core.service_scan import SimulatedClock
+    fo = _fake_openmetadata()
+    token = fo.make_token(dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=5), "countersign-writer", "countersign-writer" + "@" + "contoso.example")
+    with fo.network_blocked():
+        target = apply_catalog.OpenMetadataTarget(project, plan.catalog.key, transport=fake, clock=SimulatedClock(),
+                                                  env={**fo.WRITER_ENV, "OPENMETADATA_WRITE_JWT": token})
+        return cw.run(plan, len(plan.metrics), target, (lambda: at) if at else cw._now)
+
+
+def _edit_catalog_read(project, change) -> None:
+    path = max((project.root / "scans" / "catalog").glob("*.json"))
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    change(saved)
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+
+@check("catalog", "only signed values are written to the catalog: an unsigned, revoked or altered entry writes nothing, and an edited "
+                  "draft never changes what is written")
+@_made_up_accepted
+def _():
+    from countersign_core import catalog_entries as ce, catalog_writes as cw
+    from countersign_core.signing import revoke
+    project, sam, fake = _entry_project("entry_unsigned", sign=False)
+    assert not cw.plan_write(project, identity=sam).metrics, "an unsigned entry would be written"
+    project, sam, fake = _entry_project("entry_signed")
+    _type_entry(project, "MET-0101", "description", ENTRY_TEXT + " Edited after signing, and not signed again.")
+    before = {k: dict(m) for k, m in fake.metrics.items()}
+    plan = cw.plan_write(project, identity=sam)
+    assert {(c.attribute, c.after) for m in plan.metrics for c in m.changes} == set(ENTRY_METRICS.values()), \
+        "something else than the signed text would be written"
+    assert _catalog_write(project, plan, fake).ok, "test setup: the write failed"
+    changed = {k for k, m in fake.metrics.items() for f in m if f != "version" and m[f] != before[k].get(f)}
+    assert len(changed) == 2, f"{len(changed)} metrics changed, not the two signed ones"
+    project, sam, fake = _entry_project("entry_altered")
+    for path in project.signed_dir.glob("*.json"):
+        text = path.read_bytes()
+        path.write_bytes(text.replace(b"Total order value", b"Altered order value").replace(b"Completed orders", b"Altered orders"))
+    plan = cw.plan_write(project, identity=sam)
+    assert not plan.metrics and {o.reason.code for o in plan.left_out} == {"not_checked"}, "an altered signed text would be written"
+    project, sam, fake = _entry_project("entry_revoked")
+    for item in list(ce.latest_entries(project)):
+        revoke(project, item, "sam-sample", "a check", identity=sam)
+    assert not cw.plan_write(project, identity=sam).metrics, "a revoked entry would be written"
+    return "unsigned, altered and revoked entries plan no write; the signed text is written though its draft was edited since"
+
+
+@check("catalog", "a catalog metric that changed after the diff was shown is refused alone, and the others are written")
+@_made_up_accepted
+def _():
+    from countersign_core import catalog_writes as cw
+    net = "3f2b6c1e-0000-4000-8000-0000000000a1"
+    moves = {"its text": {"description": "Somebody else's text."}, "its version": {"version": 9.9}, "its status": {"entityStatus": "In Review"},
+             "its unit": {"unitOfMeasurement": "COUNT"}}
+    for what, change in moves.items():
+        project, sam, fake = _entry_project("entry_moved_" + what[4:])
+        plan = cw.plan_write(project, identity=sam)
+        fake.metrics[net].update(change)
+        held = json.dumps(fake.metrics[net], sort_keys=True)
+        result = _catalog_write(project, plan, fake)
+        assert [d.result for d in result.done] == [cw.REFUSED, cw.WRITTEN], f"{what} moved: {[d.result for d in result.done]}"
+        assert json.dumps(fake.metrics[net], sort_keys=True) == held, f"{what} moved, and the metric was written anyway"
+    return f"{len(moves)} kinds of change between the diff and the write: that metric is left alone, the other one is written"
+
+
+@check("catalog", "the catalog write log holds no text, name, formula or catalog person, and backups are git-ignored")
+@_made_up_accepted
+def _():
+    from countersign_core import catalog_writes as cw, scan_store
+    project, sam, fake = _entry_project("entry_log")
+    names = {str(m.get(k)) for m in fake.metrics.values() for k in ("name", "displayName", "description") if m.get(k)}
+    formulas = {m["metricExpression"]["code"] for m in fake.metrics.values() if (m.get("metricExpression") or {}).get("code")}
+    people = {p.get("name") for m in fake.metrics.values() for k in ("owners", "reviewers") for p in m.get(k) or []} - {None}
+    assert formulas and people, "test setup: the made-up catalog has no formula or person to look for"
+    plan = cw.plan_write(project, identity=sam)
+    fake.metrics["3f2b6c1e-0000-4000-8000-0000000000a1"].update(version=9.9)      # one refusal, one write
+    result = _catalog_write(project, plan, fake)
+    text = project.catalog_writes_log.read_text(encoding="utf-8")
+    events = [json.loads(x)["event"] for x in text.splitlines()]
+    assert events == ["refused", "written"], f"the log holds {events}"
+    found = [x for x in (*names, *formulas, *people, *(t for _, t in ENTRY_METRICS.values())) if x in text]
+    assert not found, f"{len(found)} texts, names, formulas or people are in the write log"
+    backup = project.catalog_backups_dir / f"{result.backup_id}.json"
+    assert backup.exists() and scan_store.is_git_ignored(project, backup), "a backup isn't git-ignored"
+    assert "backups/" in (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8"), "backups/ isn't in .gitignore"
+    return f"{len(names)} names and texts, {len(formulas)} formulas and {len(people)} people looked for in the log: none; backups git-ignored"
+
+
+@check("catalog", "undoing a catalog write puts back the previous values, never deletes a metric and adds no ledger entry")
+@_made_up_accepted
+def _():
+    import datetime as dt
+    from countersign_core import catalog_writes as cw
+    project, sam, fake = _entry_project("entry_undo")
+    now = dt.datetime.now(dt.timezone.utc)
+
+    def read_at(when, texts=False):
+        from countersign_core.catalog import config_for
+        from countersign_core.catalog_openmetadata_write import metric_now
+
+        def change(saved):
+            saved["finished_at"] = when.strftime("%Y-%m-%dT%H:%M:%SZ")
+            if texts:
+                known = {m["uid"]: m for m in saved["read"]["metrics"]}
+                saved["read"]["metrics"] = [metric_now(m, config_for(project), saved["catalog_key"])
+                                            | {k: known[m["id"]][k] for k in ("models", "terms")} for m in fake.metrics.values()]
+        _edit_catalog_read(project, change)
+    read_at(now - dt.timedelta(minutes=30))
+
+    def governed():
+        return {k: json.dumps({f: v for f, v in m.items() if f != "version"}, sort_keys=True) for k, m in fake.metrics.items()}
+    before, ledger_bytes = governed(), (project.root / "governance" / "signoffs.jsonl").read_bytes()
+    result = _catalog_write(project, cw.plan_write(project, identity=sam), fake, now - dt.timedelta(minutes=20))
+    assert result.ok and governed() != before, "test setup: nothing was written"
+    read_at(now - dt.timedelta(minutes=10), texts=True)
+    undo = _catalog_write(project, cw.plan_undo(project, result.backup_id, identity=sam), fake, now - dt.timedelta(minutes=5))
+    assert undo.ok and governed() == before, "an undo left the catalog different from before the write"
+    assert (project.root / "governance" / "signoffs.jsonl").read_bytes() == ledger_bytes, "a write or an undo changed the ledger"
+    assert {r.method for r in fake.requests} == {"GET", "PATCH"}, "an undo sent something else than a GET or a PATCH"
+    return f"two fields written and put back, one of them empty before; all {len(before)} metrics still there; the ledger unchanged"
+
+
+@check("catalog", "a made-up, old, partial or non-public catalog is never written outside a test project")
+@_made_up_accepted
+def _():
+    from unittest import mock
+    from countersign_core import catalog_writes as cw, pbi_links, runtime, settings_edit
+    project, sam, fake = _entry_project("entry_never")
+
+    def codes() -> set[str]:
+        return {r.code for r in cw.plan_write(project, identity=sam).stops}
+    assert not codes(), f"test setup: a test project is refused ({codes()})"
+    with mock.patch.object(pbi_links, "stand_in_accepted", return_value=False):
+        assert {"made_up", "adapter"} <= codes(), "a made-up catalog could be written outside a test project"
+    with mock.patch.object(runtime, "in_ci", return_value=True), mock.patch.object(cw, "DEFAULT_ROOT", project.root):
+        assert "ci" in codes(), "CI could write to a catalog"
+    settings = project.settings.read_text(encoding="utf-8")
+    for key, value, code in (("catalog.sensitivity", "internal", "not_public"), ("catalog.writeback.enabled", False, "off")):
+        settings_edit.set_value(project.settings, key, value)
+        plan = cw.plan_write(project, identity=sam)
+        assert code in {r.code for r in plan.stops}, f"{key} {value} doesn't stop a write"
+        try:
+            cw.run(plan, len(plan.metrics), None)
+        except cw.WritesError:
+            pass
+        else:
+            raise AssertionError(f"{key} {value}: it was written")
+        project.settings.write_text(settings, encoding="utf-8")
+    path = max((project.root / "scans" / "catalog").glob("*.json"))
+    good = path.read_text(encoding="utf-8")
+    for what, change in (("old", lambda s: s.update(finished_at="2020-01-01T00:00:00Z")),
+                         ("partial", lambda s: s["parts"].update(metrics={"state": "partial", "why": "made up"}))):
+        _edit_catalog_read(project, change)
+        plan = cw.plan_write(project, identity=sam)
+        assert plan.problems and not plan.metrics, f"a write from an {what} read isn't stopped"
+        path.write_text(good, encoding="utf-8")
+    assert not fake.requests, "something was sent"
+    return "made up, another adapter, CI, not public, switched off, old and partial: each stops every write before a call"
 
 
 def main() -> None:

@@ -1,8 +1,8 @@
 # AI exposure report
 
-Generated 2026-12-22T15:47:37 from `governance/ai_gateway_log.jsonl`.
+Generated 2026-12-22T16:55:13 from `governance/ai_gateway_log.jsonl`.
 Period covered: 2026-11-25T23:33:40 to 2026-12-15T22:53:22 (20 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 174 of 174 passed at 2026-12-22T15:47:36.
+Latest leak tests (`scripts/check_ai_safety.py`): 179 of 179 passed at 2026-12-22T16:55:12.
 
 ## Who received content
 
@@ -80,6 +80,10 @@ Service rule findings delivered to AI: **0** (counted from the audit log). Nothi
 ## Writes to Power BI models
 
 Writes: **2** (42 descriptions, 3 metric endings, 4 metric links). Undos: **0** (0 descriptions). Refusals: 0. Counted from `governance/model_writes.jsonl`. Only descriptions and metric links a person signed, and the metric endings built from those links, are written, by a person, and no AI takes part.
+
+## Writes to the catalog
+
+Writes: **0** (0 fields). Undos: **0** (0 fields). Not known: 0. Refusals: 0. Counted from `governance/catalog_writes.jsonl`. Only text a person signed is written, by a person, and no AI takes part.
 
 ## Policy versions in effect
 

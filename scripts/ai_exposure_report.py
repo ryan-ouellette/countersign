@@ -112,13 +112,28 @@ def model_writes_section(project=None) -> list[str]:
                   f"{signed} are written, by a person, and no AI takes part."]
 
 
+def catalog_writes_section(project=None) -> list[str]:
+    """What Countersign wrote into the catalog (C8d), counted from the committed write log. No AI is involved."""
+    from countersign_core.catalog_write_log import counts, read_log
+    from countersign_core.project import Project
+    project = project or Project()
+    out = ["", "## Writes to the catalog", ""]
+    entries, problem = read_log(project)
+    if problem:
+        return out + [f"Not checked: {problem}."]
+    n = counts(entries)
+    return out + [f"Writes: **{n['writes']}** ({n['fields']} fields). Undos: **{n['undos']}** ({n['put_back']} fields). Not known: "
+                  f"{n['not_known']}. Refusals: {n['refusals']}. Counted from `{project.rel(project.catalog_writes_log)}`. Only text "
+                  "a person signed is written, by a person, and no AI takes part."]
+
+
 def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | None) -> str:
     out = ["# AI exposure report", ""]
     out.append(f"{GENERATED}{dt.datetime.now().isoformat(timespec='seconds')} from "
                f"`{log_path.relative_to(PROJECT_ROOT).as_posix() if log_path.is_relative_to(PROJECT_ROOT) else log_path}`"
                + (f", entries since {since}." if since else "."))
     if not entries:
-        out += ["", "No AI activity has been logged yet."] + service_scan_section(entries) + model_writes_section()
+        out += ["", "No AI activity has been logged yet."] + service_scan_section(entries) + model_writes_section() + catalog_writes_section()
         return "\n".join(out) + "\n"
     out.append(f"Period covered: {entries[0]['at']} to {entries[-1]['at']} ({len(entries)} log entries).")
     if SAFETY_REPORT.exists():
@@ -222,7 +237,7 @@ def build(entries: list[dict], gateway: Gateway, log_path: Path, since: str | No
         out += ["", "## Content agents sent in", "",
                 f"{len(inbound)} submissions scanned: {accepted} accepted, {len(inbound) - accepted} rejected."]
 
-    out += service_scan_section(entries) + model_writes_section()
+    out += service_scan_section(entries) + model_writes_section() + catalog_writes_section()
 
     policies = Counter(e.get("policy_sha256") for e in outbound if e.get("policy_sha256"))
     out += ["", "## Policy versions in effect", "",

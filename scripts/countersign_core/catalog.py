@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Iterable, Mapping
 
 from .project import Project
@@ -99,7 +99,8 @@ class Capabilities:
 NO_CATALOG = Capabilities()
 FIXTURE_CAPABILITIES = Capabilities(metrics=True, terms=True, models=True, coverage=True, status=True,
                                     owners_by_role=True, stamps=True, workflow=False, write=False)
-OPENMETADATA_CAPABILITIES = FIXTURE_CAPABILITIES      # read only in C8b: no workflow, no write
+# Signed fields can be written (C8d, scripts/apply_catalog.py, by hand); no workflow is read.
+OPENMETADATA_CAPABILITIES = replace(FIXTURE_CAPABILITIES, write=True)
 
 
 # ---------------------------------------------------------------- settings

@@ -26,7 +26,7 @@ with this version, allow about two. Times and sizes are estimates.
 | 9 | Point Countersign at it, locally | 2 min |
 | 10 | The three commands | 5 min |
 | 11 | Put things back, and stop it | 2 min |
-| 12 | The writer bot: **only for a real write (C8d)**, not yet | 10 min |
+| 12 | The writer bot: **only for a real write (C8d)** | 10 min |
 
 **Two `.env` files. Don't mix them up:**
 
@@ -564,7 +564,7 @@ until C8e is done.
 
 ## 12. The writer bot (C8d): only for a real write
 
-**Don't do this yet.** No command uses this bot until `scripts/apply_catalog.py` is built (C8d, commit 2). Make it right
+Only `scripts/apply_catalog.py --write` uses this bot (`docs/catalog_writes.md`). A dry run needs no token. Make the bot right
 before a real write, and take it away afterwards. The read bot stays as it is, view only: Countersign never writes with it, and
 refuses to start if both keys hold the same token.
 

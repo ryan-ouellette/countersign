@@ -1,7 +1,7 @@
 # C8d: writing signed work to the catalog
 
 **Status: approved by the owner on 2026-12-22, with all twelve recommendations (section 17) and the seven calls in section 2.2.**
-**P1 is done** (2026-12-22): the seven calls match OpenMetadata's own API description (below). **Commit 1 is built.** Commit 3 waits for P2
+**P1 is done** (2026-12-22): the seven calls match OpenMetadata's own API description (below). **Commits 1 and 2 are built.** Commit 3 waits for P2
 (section 13). The plan builds on `docs/plans/catalog.md` section 15 (the outline of C8d) and section 3 (the split), and on C8b and C8c
 (`catalog_openmetadata.md`, `catalog_links.md`).
 
@@ -18,6 +18,18 @@
 
 **What came out differently in commit 1:** the `write` capability stays false until commit 2, because no command can write yet; a right that depends
 on a condition counts as missing when it is needed, and as too much when it isn't.
+
+**What came out differently in commit 2** (`docs/catalog_writes.md` explains the result to an owner):
+
+- A write that the catalog clearly refused, or that never arrived, is logged as `refused` with the reason code `not_written`. `created` comes with
+  commit 3.
+- After any write the entry shows NOT CHECKED until the catalog is read again, because the newest read is older than the write. An undo needs that
+  read too.
+- When the catalog stores something else than the signed text, the run stops there and says "written, but not as signed".
+- A metric with no custom properties at all is refused for a custom property: Countersign never writes `extension` as a whole. Fill one in by hand
+  first.
+- Whoever signed an entry can always revoke it, with no catalog read. So can an owner of a Power BI model the metric is for.
+- `prepare` keeps the fields signed before, because a new signature replaces the whole entry.
 
 After C8d, a person can sign what a catalog metric should say, and Countersign writes exactly that into the catalog. A Power BI
 measure with no metric can become a new one: checked for a match, signed lightly, created, linked, then signed in full.

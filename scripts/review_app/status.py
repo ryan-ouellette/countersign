@@ -75,6 +75,11 @@ def _ledger(status) -> None:
     for line in status.metric_links:
         (st.warning if "ot checked: " in line else st.write)(line)
     st.caption("Which catalog metric each measure is, or that it is a supporting measure. Only \"signed and in the model\" counts.")
+    st.markdown("**Catalog entries**")
+    for line in [*status.catalog_entries, status.last_catalog_write]:
+        (st.warning if "ot checked: " in line or "not checked" in line else st.write)(line)
+    st.caption("What a person signed for the catalog's own fields. Only \"signed and in the catalog\" counts, and Countersign never sets a "
+               "status there.")
 
 
 def _build(status) -> None:

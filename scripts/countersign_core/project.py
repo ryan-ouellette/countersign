@@ -113,6 +113,21 @@ class Project:
         """Copies of model files from before each write (C7): git-ignored."""
         return self.root / "backups" / "model"
 
+    @property
+    def catalog_writes_log(self) -> Path:
+        """What was written to the catalog (C8d): committed, IDs and hashes only."""
+        return self.governance_dir / "catalog_writes.jsonl"
+
+    @property
+    def catalog_backups_dir(self) -> Path:
+        """The values each catalog write replaced (C8d): git-ignored."""
+        return self.root / "backups" / "catalog"
+
+    @property
+    def catalog_drafts_dir(self) -> Path:
+        """Catalog entries waiting for a signature (C8d): git-ignored."""
+        return self.drafts_dir / "catalog"
+
     def rel(self, path: Path) -> str:
         try:
             return path.resolve().relative_to(self.root.resolve()).as_posix()

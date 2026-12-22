@@ -385,6 +385,10 @@ catalog:                                   # the governance catalog (adapters.go
     required_attributes: true              # R-059: each metric's required attributes are filled in
     weak_descriptions: true                # R-053: catalog descriptions, by rubric.yml's metrics description rule
     changed_since_last_read: true          # R-063: what changed in the catalog since the read before
+  writeback:                               # writing signed entries into the catalog (C8d, scripts/apply_catalog.py). Only
+                                           # signed fields, by a person, never in CI; never a status
+    enabled: true                          # false: dry runs only
+    keep_backups: 20                       # backups kept in backups/catalog/ (git-ignored): 1 to 1000
 
 toggles:                                   # none of these are built yet: each must stay at its default
   separation_of_duties: {default: false, per_model: {}}            # R-019: the Countersign signer can't also be the Collibra approver

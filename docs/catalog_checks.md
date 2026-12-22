@@ -124,6 +124,12 @@ both have nothing to check. A value Countersign withheld because a person is ins
 `governance/rubric.yml` (at least 60 characters, saying what is counted and what is excluded), and not one of the
 placeholder phrases in `model_checks.descriptions.vague`. A description Countersign withheld is not checked.
 
+**Does the catalog hold what was signed?** (`catalog.entry.held`, R-049 and R-063). One line for each metric whose catalog text a
+person signed (`docs/catalog_writes.md`). It passes when the catalog holds every signed value; spacing may differ. It fails when a value
+is signed and not in the catalog yet, or changed there since Countersign wrote it, and names the fields. It is not checked when the metric
+is gone, a value was withheld, the signed text can't be read, or the read is older than the last write. When nothing is signed there is
+no line. A change in the catalog never voids the signature.
+
 ## What changed since the read before
 
 `catalog.metric.changed` (R-063) lists the metrics changed, added or removed in the catalog since the read before, and
@@ -157,7 +163,7 @@ answers, so the owner can see where the fixture differs from their catalog. Setu
 
 ## The status belongs to the catalog
 
-Countersign reads a metric's status and never sets it. On OpenMetadata it is the metric's `entityStatus`. Seen on the
+Countersign reads a metric's status and never sets it, not even when it writes signed text into the metric. On OpenMetadata it is the metric's `entityStatus`. Seen on the
 owner's local OpenMetadata 2.1.2 (2026-12-21):
 
 - A built-in workflow, **MetricApprovalWorkflow**, owns every metric's status. With no reviewers on a metric, it marks the

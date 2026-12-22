@@ -74,6 +74,7 @@ class Catalog:
     named: bool = False                               # catalog.id is set, so a link can hold the catalog's key
     statuses: Mapping[str, str] = field(default_factory=dict)
     level: str = "restricted"                         # catalog.sensitivity
+    saved: Mapping[str, Any] | None = None            # the whole saved read (catalog entries need its properties and time)
 
     def label(self, uid: str | None) -> str:
         metric = self.metrics.get(uid) if uid else None
@@ -101,6 +102,7 @@ def load_catalog(project: Project, now: dt.datetime | None = None) -> Catalog:
         found.problem = str(e)
         return found
     if saved is not None:
+        found.saved = saved
         found.key, found.run_id = saved.get("catalog_key"), saved.get("run_id")
         found.stand_in, found.complete = bool(saved.get("stand_in")), saved.get("complete") is True
     stale = catalog_store.freshness(saved, int(block["max_age_hours"]), now)

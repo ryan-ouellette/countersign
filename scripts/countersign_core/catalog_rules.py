@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from . import catalog, catalog_store, formula_fit, metric_link, rules
+from . import catalog, catalog_entry, catalog_store, formula_fit, metric_link, rules
 from .catalog_openmetadata import case_words, coverage_gap, missing_property_for
 from .project import Project
 from .rubric import check_rule, load_rubric
@@ -66,12 +66,14 @@ STATUS = "catalog.metric.status"
 REQUIRED = "catalog.metric.required_attributes"
 DESCRIPTION = "catalog.metric.description"
 CHANGED = "catalog.metric.changed"
+HELD = "catalog.entry.held"
 MODEL_RULES = (METRIC_TABLE, LINK_SIGNED, LINK_ENDING, UNLINKED, UNKNOWN, FIT, TWO)
 METRIC_RULES = (STATUS, REQUIRED, DESCRIPTION)
-RULE_ORDER = (METRIC_TABLE, MODEL_SHELL, *MODEL_RULES[1:], *METRIC_RULES)
+RULE_ORDER = (METRIC_TABLE, MODEL_SHELL, *MODEL_RULES[1:], *METRIC_RULES, HELD)
 REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", LINK_SIGNED: "R-056", LINK_ENDING: "R-056",
                UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", FIT_WORDS: "R-060 3", TWO: "R-060 4",
-               STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063"}
+               STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063",
+               HELD: "R-049, R-063"}
 SWITCH = {METRIC_TABLE: "metric_table", MODEL_SHELL: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", FIT: "definition_fit",
           TWO: "consistency",
           REQUIRED: "required_attributes", DESCRIPTION: "weak_descriptions"}
@@ -457,6 +459,23 @@ def _present(value: Any) -> bool:
                 or (isinstance(value, str) and not value.strip()))
 
 
+def vague_phrases(vague: Mapping[str, Any]) -> set[str]:
+    """model_checks.descriptions.vague, as plain letters and digits."""
+    return {re.sub(r"[^0-9a-z]+", "", p.lower()) for p in vague["phrases"]} - {""}
+
+
+def description_problems(text: str | None, rubric_rule: dict, phrases: set[str]) -> list[str]:
+    """Why a metric's description isn't good enough (R-053). Never repeats it."""
+    problems = check_rule("description", rubric_rule, text, {})
+    if text and re.sub(r"[^0-9a-z]+", "", text.lower()) in phrases:
+        problems.append("the description is a placeholder: it says nothing")
+    return problems
+
+
+def metric_description_rule(project: Project) -> dict:
+    return dict(((load_rubric(project).get("metrics") or {}).get("rules") or {}).get("description") or {})
+
+
 def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: Mapping[str, Any], rubric_rule: dict,
                      vague: Mapping[str, Any], switches: Mapping[str, bool]) -> list[Finding]:
     out: list[Finding] = []
@@ -465,8 +484,7 @@ def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: M
         why = f"part metrics is {part.get('state', 'missing')}" + (f" ({part['why']})" if part.get("why") else "")
         return [Finding(rule_id, "metrics", "every metric", rules.NOT_CHECKED, [why]) for rule_id in METRIC_RULES]
     attribute_map = block["attribute_map"]
-    phrases = {re.sub(r"[^0-9a-z]+", "", p.lower()) for p in vague["phrases"]}
-    phrases.discard("")
+    phrases = vague_phrases(vague)
     for metric in read.get("metrics") or []:
         subject = _metric_label(metric, metric["uid"])
         withheld = metric.get("withheld") or {}
@@ -516,12 +534,17 @@ def _metric_findings(read: Mapping[str, Any], saved: Mapping[str, Any], block: M
             out.append(Finding(DESCRIPTION, "metrics", subject, rules.NOT_CHECKED,
                                ["the description is withheld: a person is inside it"]))
         else:
-            text = metric.get("description")
-            problems = check_rule("description", rubric_rule, text, {})
-            if text and re.sub(r"[^0-9a-z]+", "", text.lower()) in phrases:
-                problems.append("the description is a placeholder: it says nothing")
+            problems = description_problems(metric.get("description"), rubric_rule, phrases)
             out.append(Finding(DESCRIPTION, "metrics", subject, rules.FAILED if problems else rules.PASSED, problems))
     return out
+
+
+def _held_findings(entries: catalog_entry.Facts) -> list[Finding]:
+    """Whether the catalog holds what a person signed for it (C8d): one line per signed entry, none while nothing is signed."""
+    if entries.problem:
+        return [Finding(HELD, "metrics", "every signed entry", rules.NOT_CHECKED, [entries.problem])]
+    return [Finding(HELD, "metrics", e.label, e.result, [e.why] if e.why else [], [e.note] if e.note else [])
+            for e in entries.entries]
 
 
 def _change_lines(saved: Mapping[str, Any], read: Mapping[str, Any]) -> list[str]:
@@ -546,8 +569,9 @@ def _change_lines(saved: Mapping[str, Any], read: Mapping[str, Any]) -> list[str
 # ---------------------------------------------------------------- everything
 
 def run(project: Project, now: dt.datetime | None = None, where: str | None = None,
-        links: metric_link.Facts = metric_link.NOT_LOOKED_UP) -> CatalogReport:
-    """Every catalog check on the newest saved read. links: which links are signed (pbi_links.facts), looked up by the caller.
+        links: metric_link.Facts = metric_link.NOT_LOOKED_UP, entries: catalog_entry.Facts = catalog_entry.Facts()) -> CatalogReport:
+    """Every catalog check on the newest saved read. links: which links are signed (pbi_links.facts), and entries: the signed
+    catalog entries (catalog_entries.facts), both looked up by the caller.
     Raises SettingsError on a broken setting."""
     from . import pbip_model
     from .model_rules import load_book
@@ -588,9 +612,10 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
         for record in read.get("models") or []:
             if record.get("model_key") not in keys_on_disk and not plan.problem:
                 report.findings += _record_only(record, block, saved, switches)
-        rubric_rule = dict(((load_rubric(project).get("metrics") or {}).get("rules") or {}).get("description") or {})
+        rubric_rule = metric_description_rule(project)
         vague = load_setting(project, "model_checks.descriptions.vague")
         report.findings += _metric_findings(read, saved, block, rubric_rule, vague, switches)
+        report.findings += _held_findings(entries)
         if switches["changed_since_last_read"]:
             report.change_lines = _change_lines(saved, read)
         else:

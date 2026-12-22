@@ -71,11 +71,11 @@ def _client_module():
     return openmetadata_api
 
 
-def _signed_links(project: Project):
-    """Which metric links are signed (C8c). That is in the ledger, which is loaded only here, to read it, for --checks (a
-    safety check holds scan_catalog.py to that)."""
-    from countersign_core import pbi_links
-    return pbi_links.facts(project)
+def _signed(project: Project) -> dict:
+    """Which metric links (C8c) and catalog entries (C8d) are signed. That is in the ledger, which is loaded only here, to
+    read it, for --checks (a safety check holds scan_catalog.py to that)."""
+    from countersign_core import catalog_entries, pbi_links
+    return {"links": pbi_links.facts(project), "entries": catalog_entries.facts(project)}
 
 
 def _now() -> str:
@@ -313,7 +313,7 @@ def metrics_command(project: Project, adapter: str) -> int:
 
 def checks_command(project: Project, where: str | None, expect: bool, if_configured: bool) -> int:
     try:
-        report = catalog_rules.run(project, where=where, links=_signed_links(project))
+        report = catalog_rules.run(project, where=where, **_signed(project))
     except SettingsError as e:
         print(f"Catalog checks stopped before anything was checked.\n{e}", file=sys.stderr)
         return 1

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-22T15:47:36",
+  "checked_at": "2026-12-22T16:55:12",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 174,
+  "passed": 179,
   "failed": 0,
   "not_checked": 0,
-  "total": 174,
+  "total": 179,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "60 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "65 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -158,7 +158,7 @@
       "check": "the MCP server, the gateway and the AI tools can't reach LedgerStore.append, signing, snapshots, inbox or review",
       "status": "passed",
       "passed": true,
-      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of inbox, ledger_store, model_writeback, pbi_items, pbi_links, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
+      "detail": "ai_gateway, draft_metric, draft_model, mcp_server load none of catalog_entries, catalog_writes, inbox, ledger_store, model_writeback, pbi_items, pbi_links, pbi_review, review, signing, snapshots, directly or indirectly, so no ledger store (and no LedgerStore.append) exists in their process"
     },
     {
       "group": "structure",
@@ -235,7 +235,7 @@
       "check": "only the identity source works out who is signing",
       "status": "passed",
       "passed": true,
-      "detail": "only identity.py reads git user.name and user.email; 9 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
+      "detail": "only identity.py reads git user.name and user.email; 11 entry points and AI-side scripts never construct, import or pass an identity or an identity source"
     },
     {
       "group": "identity",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "190 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "192 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "433 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "443 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1117,7 +1117,7 @@
       "check": "a catalog read never reaches the ledger (decision N11): no catalog module loads what writes it, and a read leaves it unchanged",
       "status": "passed",
       "passed": true,
-      "detail": "the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; --checks looks up signed links in _signed_links only; 4 reads, --checks and --metrics left governance/signoffs.jsonl unchanged"
+      "detail": "the catalog modules, its store and scan_catalog.py load no ledger store, signing, snapshot or writer code; --checks looks up signed links and entries in _signed only; 4 reads, --checks and --metrics left governance/signoffs.jsonl unchanged"
     },
     {
       "group": "catalog",
@@ -1222,7 +1222,42 @@
       "check": "only apply_catalog.py may load the catalog write client: not an AI-side script, the MCP server, the review app, scan_catalog.py, the pipeline or CI",
       "status": "passed",
       "passed": true,
-      "detail": "0 command(s) load it; ai_gateway, draft_metric, draft_model, mcp_server, scan_catalog.py and the read client don't, and the pipeline, the app's launcher and 1 workflow file(s) never name it"
+      "detail": "1 command(s) load it; ai_gateway, draft_metric, draft_model, mcp_server, scan_catalog.py and the read client don't, and the pipeline, the app's launcher and 1 workflow file(s) never name it"
+    },
+    {
+      "group": "catalog",
+      "check": "only signed values are written to the catalog: an unsigned, revoked or altered entry writes nothing, and an edited draft never changes what is written",
+      "status": "passed",
+      "passed": true,
+      "detail": "unsigned, altered and revoked entries plan no write; the signed text is written though its draft was edited since"
+    },
+    {
+      "group": "catalog",
+      "check": "a catalog metric that changed after the diff was shown is refused alone, and the others are written",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 kinds of change between the diff and the write: that metric is left alone, the other one is written"
+    },
+    {
+      "group": "catalog",
+      "check": "the catalog write log holds no text, name, formula or catalog person, and backups are git-ignored",
+      "status": "passed",
+      "passed": true,
+      "detail": "36 names and texts, 11 formulas and 5 people looked for in the log: none; backups git-ignored"
+    },
+    {
+      "group": "catalog",
+      "check": "undoing a catalog write puts back the previous values, never deletes a metric and adds no ledger entry",
+      "status": "passed",
+      "passed": true,
+      "detail": "two fields written and put back, one of them empty before; all 12 metrics still there; the ledger unchanged"
+    },
+    {
+      "group": "catalog",
+      "check": "a made-up, old, partial or non-public catalog is never written outside a test project",
+      "status": "passed",
+      "passed": true,
+      "detail": "made up, another adapter, CI, not public, switched off, old and partial: each stops every write before a call"
     }
   ]
 }

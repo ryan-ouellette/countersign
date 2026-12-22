@@ -478,10 +478,10 @@ class CapabilityTest(unittest.TestCase):
             self.assertFalse(capabilities.status_writable)
             self.assertIn("Countersign never sets one", capabilities.cannot("status_writable", "demo"))
 
-    def test_no_command_loads_the_write_client_yet(self):
+    def test_only_apply_catalog_loads_the_write_client(self):
         users = [p.name for p in (ROOT / "scripts").rglob("*.py") if "openmetadata_write_api" in p.read_text(encoding="utf-8")
                  and p.name not in ("openmetadata_write_api.py", "check_ai_safety.py")]
-        self.assertEqual(users, [])
+        self.assertEqual(users, ["apply_catalog.py"])
 
 
 if __name__ == "__main__":

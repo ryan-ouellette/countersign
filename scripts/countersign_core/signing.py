@@ -25,7 +25,8 @@ the dbt rubric rules and tests: see pbi_items.to_sign. A best guess needs confir
 signs the description the model already holds instead of a draft.
 
 A Power BI measure's metric link, or the choice that it is a supporting measure (pbilink:...; pbi_links.py, C8c), is planned
-with plan_link and goes through the same commit, batch and revoke.
+with plan_link and goes through the same commit, batch and revoke. So is a catalog entry (catalogentry:...;
+catalog_entries.py, C8d), with plan_catalog: which values a catalog metric's fields should hold.
 
 Many items at once (R-093): plan_batch and commit_batch, further down, with the same item checks.
 """
@@ -35,7 +36,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import ledger, metric_link, pbi_items, pbi_links, rules, snapshots
+from . import catalog_entries, catalog_entry, ledger, metric_link, pbi_items, pbi_links, rules, snapshots
 from .ledger_store import LedgerStore, ledger_store
 from .dbt_state import DbtAccess, dbt_access, tests_result
 from .identity import Acting, GitIdentity, Identity, IdentitySource, Signer, acting, signer_for  # noqa: F401
@@ -99,6 +100,7 @@ class ItemCheck:
     not_checked: list[str] = field(default_factory=list)   # checks that couldn't run: they block too
     pbi: pbi_items.ToSign | None = None  # a Power BI item: the draft being signed, for the person to read
     link: pbi_links.ToSign | None = None  # a metric link: what the person reads before confirming
+    catalog: catalog_entries.ToSign | None = None  # a catalog entry: what the person reads before confirming
     exception: bool = False              # in a batch: the person added it back by name
 
     @property
@@ -124,6 +126,7 @@ class SignPlan:
     confirmed_best_guess: bool = False   # Power BI items: the person confirmed signing a best guess
     from_model: bool = False             # Power BI items: the text signed is the model's own, not a draft
     wish: pbi_links.Wish | None = None   # plan_link: what the person asked to link
+    now: dt.datetime | None = None       # plan_catalog, tests only: the time a catalog read's age is told by
 
     @property
     def identity_shown(self) -> str:
@@ -267,6 +270,38 @@ def plan_link(project: Project | None, wish: pbi_links.Wish, signer: str, *, ide
                     rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, wish=wish)
 
 
+def _entry_check(ready: catalog_entries.ToSign, signer: str, signed_on: str) -> ItemCheck:
+    check = ItemCheck(ready.item, ready.status, signed_on, list(ready.problems), catalog=ready, not_checked=list(ready.not_checked))
+    if ready.owners and signer not in ready.owners:
+        check.problems.append(f"the owner of its Power BI model is {' or '.join(ready.owners)}; only the owner can sign it")
+    return check
+
+
+def plan_catalog(project: Project | None, refs: list[str], signer: str, *, identity: Identity | None = None,
+                 today: dt.date | None = None, role: str | None = None, source: IdentitySource | None = None,
+                 now: dt.datetime | None = None) -> SignPlan:
+    """Prepared catalog entries (C8d), each named by its metric's ID. Checks everything, writes nothing, calls no catalog.
+    identity, source and now: tests only."""
+    project = project or Project()
+    head = ledger_store(project).head()
+    who, problems, ctx = _context(project, signer, identity, role, {}, source)
+    state = catalog_entries.load(project, now)
+    known = catalog_entries.statuses(state)
+    checks, skipped = {}, []
+    for ref in dict.fromkeys(refs):
+        ready = catalog_entries.to_sign(state, ref, signer, known)
+        if ready.already:
+            skipped.append(f"{ready.key} ({ready.label}): already signed")
+        elif ready.item is None:
+            problems += [f"{ready.key}: {p}" for p in ready.problems] + [f"{ready.key}: not checked: {n}" for n in ready.not_checked]
+        else:
+            checks[ready.key] = _entry_check(ready, signer, (today or dt.date.today()).isoformat())
+    if not checks and not problems:
+        problems.append("nothing to sign")
+    return SignPlan(project, signer, who.identity, "sign", list(checks.values()), problems, skipped, rubric_version(ctx.rubric),
+                    rubric_hash(ctx.rubric), [], who.signer.role if who.signer is not None else None, who, head, now=now)
+
+
 def _check_item(check: ItemCheck, signer: str, ctx: SignContext) -> None:
     item = check.item
     if item.owner and item.owner != signer:
@@ -375,6 +410,13 @@ def commit(plan: SignPlan) -> list[dict]:
             if now != check.link:
                 raise ledger.LedgerConflict("Not signed: the measure, the model or the catalog's metric changed since it was "
                                             "shown. Look at it again. Nothing was written.")
+    entries = [c for c in plan.checks if c.catalog is not None]
+    if entries:
+        state = catalog_entries.load(plan.project, plan.now)
+        known = catalog_entries.statuses(state)
+        if any(catalog_entries.to_sign(state, c.item.id, plan.signer, known) != c.catalog for c in entries):
+            raise ledger.LedgerConflict("Not signed: an entry's file, its source, the model or the catalog's metric changed since it "
+                                        "was shown. Look at it again. Nothing was written.")
     # Snapshots first, ledger second, so an entry never points at a missing snapshot.
     for check in plan.checks:
         snapshots.write_snapshot(plan.project, check.item)
@@ -417,7 +459,9 @@ BULK_STATUSES = {"unsigned": ledger.UNSIGNED, "edited": ledger.EDITED, "older-ru
 BULK_DEFAULT = ("unsigned", "edited", "older-rubric", "changed-in-model")   # a revoked item was withdrawn on purpose: ask for it
 BULK_DBT_KINDS = ("model", "dimension", "entity", "metric")    # never a filing review: each is its own decision
 LINK = "link"                              # metric links (C8c): only when asked for, never along with descriptions
-BULK_KINDS = (*pbi_items.KINDS, LINK, *BULK_DBT_KINDS)
+CATALOG_ENTRY = "catalog-entry"            # catalog entries (C8d): the same
+APART = (LINK, CATALOG_ENTRY)
+BULK_KINDS = (*pbi_items.KINDS, *APART, *BULK_DBT_KINDS)
 
 
 @dataclass
@@ -497,7 +541,7 @@ def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, 
           role: str | None, source: IdentitySource | None) -> _Picked:
     """Every item the filters pick, checked as single sign-off checks it."""
     head = ledger_store(project).head()
-    items = {} if filters.from_model or filters.kind in (*pbi_items.KINDS, LINK) else load_items(project)
+    items = {} if filters.from_model or filters.kind in (*pbi_items.KINDS, *APART) else load_items(project)
     who, problems, ctx = _context(project, signer, identity, role, items, source)
     picked = _Picked(who, ctx, head, problems + _bulk_problems(project, who)[0])
     picked.known = {i.name for i in items.values() if i.kind == "model"}
@@ -507,6 +551,8 @@ def _pick(project: Project, signer: str, filters: BatchFilters, signed_on: str, 
         _pick_pbi(picked, signer, filters, signed_on, wanted)
     if filters.kind == LINK:
         _pick_links(picked, signer, filters, signed_on, wanted)
+    if filters.kind == CATALOG_ENTRY:
+        _pick_entries(picked, signer, filters, signed_on, wanted)
     for (model, owner), count in picked.not_owned.items():
         why = f"the owner is {owner}" if owner else "the model has no owner, so each item is signed on its own"
         picked.left_out.append(LeftOut(f"{count} item(s) of {model}", why))
@@ -647,6 +693,41 @@ def _pick_links(picked: _Picked, signer: str, filters: BatchFilters, signed_on: 
             picked.attention.setdefault(key, []).append(f"{len(keys)} measures in this set would link the same metric")
 
 
+def _pick_entries(picked: _Picked, signer: str, filters: BatchFilters, signed_on: str, wanted: set[str]) -> None:
+    """Every prepared catalog entry (review_catalog.py prepare). An entry signed before and prepared again with other values is
+    picked too: signing it replaces the signed one."""
+    state = catalog_entries.load(picked.ctx.project)
+    picked.known |= {run.key for run in state.models.runs}
+    if state.catalog.problem:
+        picked.left_out.append(LeftOut("every catalog entry", f"not checked: the catalog: {state.catalog.problem}"))
+        return
+    known = catalog_entries.statuses(state)
+    revoked = {s.item for s in known if s.status == ledger.REVOKED}
+    for uid in catalog_entries.prepared(state):
+        runs = state.runs(uid)
+        if filters.model is not None and not any(filters.takes(r.key) for r in runs):
+            continue
+        ready = catalog_entries.to_sign(state, uid, signer, known)
+        if ready.already:
+            picked.already.append(ready.key)
+            continue
+        if ready.owners and signer not in ready.owners:
+            key = (runs[0].name, " or ".join(ready.owners))
+            picked.not_owned[key] = picked.not_owned.get(key, 0) + 1
+            continue
+        status = ledger.REVOKED if ready.key in revoked else ledger.UNSIGNED
+        if status not in wanted:
+            picked.other_status[status] = picked.other_status.get(status, 0) + 1
+            continue
+        if ready.item is None or ready.problems or ready.not_checked:
+            picked.left_out.append(LeftOut(ready.label or ready.key, _why(ready.problems, ready.not_checked)))
+            continue
+        picked.checks[ready.key] = _entry_check(ready, signer, signed_on)
+        picked.shown_as[ready.key] = ready.label
+        if ready.attention:
+            picked.attention[ready.key] = list(ready.attention)
+
+
 def _why(problems: list[str], not_checked: list[str]) -> str:
     return "; ".join(problems + [f"not checked: {n}" for n in not_checked])
 
@@ -662,7 +743,7 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
         + [s for s in filters.statuses if s not in BULK_STATUSES]
     if unknown:
         raise ledger.LedgerError(f"Not signed: unknown filter value {', '.join(map(repr, unknown))}")
-    if filters.from_model and filters.kind in (*BULK_DBT_KINDS, LINK):
+    if filters.from_model and filters.kind in (*BULK_DBT_KINDS, *APART):
         raise ledger.LedgerError(f"Not signed: only Power BI items can be signed from the model, not a {filters.kind}")
     if filters.model is None and filters.kind is None:
         raise ledger.LedgerError("Not signed: pick the set with --model or --kind")
@@ -672,6 +753,8 @@ def plan_batch(project: Project | None, signer: str, filters: BatchFilters, incl
         problems.append(f"no model is called {filters.model} (known: {', '.join(sorted(picked.known)) or 'none'})")
     reasons = {o.item: o.reason for o in picked.left_out}
     by_measure = {measure: item_id for item_id, measure in picked.shown_as.items()}
+    by_measure |= {name: key for key, c in picked.checks.items() if c.catalog is not None
+                   for name in (c.item.definition["metric"], c.catalog.label.split(" ")[0])}
     for name in dict.fromkeys(by_measure.get(n, n) for n in include):
         if name in picked.attention:
             picked.checks[name].exception = True
@@ -752,6 +835,8 @@ def _changed_since(batch: BatchPlan, now: _Picked) -> tuple[dict[str, str], set[
             dropped[key] = "its draft or what needs a closer look changed since the summary was shown"
         elif check.link is not None and again.link != check.link:
             dropped[key] = "the measure or the catalog's metric changed since the summary was shown"
+        elif check.catalog is not None and again.catalog != check.catalog:
+            dropped[key] = "its file, its source or the catalog's metric changed since the summary was shown"
     for check in checks:                                          # a model never goes in without its parts
         lost = [c for c in check.item.children if c in dropped and c not in meanwhile]
         if lost and check.item.id not in dropped:
@@ -805,6 +890,15 @@ def revoke(project: Project | None, ref: str, signer: str, reason: str, *,
         owner = run.owner if run is not None else None
         kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
         has_signature = latest is not None and latest.get("action") == "sign"
+    elif catalog_entry.is_entry(ref):                         # needs no catalog read: whoever signed it may always withdraw it
+        item_id, latest = ref, catalog_entries.latest_entries(project).get(ref)
+        kind, signed_fingerprint = (latest["kind"], latest["fingerprint"]) if latest else ("", "")
+        has_signature = latest is not None and latest.get("action") == "sign"
+        state = catalog_entries.load(project)
+        parsed = catalog_entry.parse_id(ref)
+        owners = {r.owner for r in state.runs(parsed[1])} if parsed and parsed[0] == state.catalog.key else set()
+        may = {*owners, latest["signer"]} - {None} if latest else set()
+        owner = None if not may or signer in may else " or ".join(sorted(may))
     else:
         items = load_items(project)
         item_id = resolve(items, ref)

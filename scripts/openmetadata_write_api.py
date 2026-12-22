@@ -2,8 +2,8 @@
 
 The only module that may change anything in OpenMetadata, and only on this machine: http, localhost or 127.0.0.1, port
 8585, the seven calls in ALLOWED_CALLS: five GET, one POST (create a metric) and one PATCH (a metric's signed fields).
-scripts/openmetadata_api.py stays GET only, with its own bot. No command uses this module yet: scripts/apply_catalog.py
-(commit 2) will be the only one that may load it, run by the owner by hand.
+scripts/openmetadata_api.py stays GET only, with its own bot. scripts/apply_catalog.py is the only
+one that may load it, for --write only, run by the owner by hand.
 
     connect(project, block, ...)     the client, or a stop before any call. The order is fixed: offline mode and CI
                                      refuse before .env is read; then the allow-list self-check; the base URL; which
