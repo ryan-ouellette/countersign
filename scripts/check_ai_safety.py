@@ -2917,12 +2917,22 @@ def _():
 _RULES_T0 = dt.datetime(2026, 12, 14, 10, 0, 0, tzinfo=dt.timezone.utc)
 
 
-def _rules_fixture(**options) -> dict:
+def _fresh_start() -> dt.datetime:
+    """Two hours ago, by the real clock. For checks that save a scan or capture and then read it through something
+    that uses the real clock (the Status screen, scan_service.py --rules): data stamped at _RULES_T0 would pass
+    service_scan.full_scan_every_hours or tenant_capture.max_age_hours one day, and those checks would quietly look
+    at "not checked" lines instead of the findings they mean to test."""
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0) - dt.timedelta(hours=2)
+
+
+def _rules_fixture(started: "dt.datetime | None" = None, **options) -> dict:
+    """The fixture tenant scanned at _RULES_T0, or at started."""
     from countersign_core import service_scan as scan
+    started = started or _RULES_T0
     chosen = {o: options.get(o, True) for o in scan.OPTIONS}
     filters = {f: options.get(f, True) for f in scan.WORKSPACE_FILTERS}
-    saved = scan.run_scan(scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR, now=lambda: _RULES_T0), chosen, filters)
-    saved["run_id"] = "20261214T100000Z-fixture-abc123"
+    saved = scan.run_scan(scan.FixtureScanner(PROJECT_ROOT / scan.FIXTURE_DIR, now=lambda: started), chosen, filters)
+    saved["run_id"] = started.strftime("%Y%m%dT%H%M%SZ") + "-fixture-abc123"
     return saved
 
 
@@ -3283,7 +3293,7 @@ def _():
         {"datasourceType": "Web", "connectionDetails": {"url": f"https://api.contoso.example/{plant}/data?key={plant}"}},
         {"datasourceType": "File", "connectionDetails": {"path": "D:\\" + plant + "\\x.csv"}},
     ]
-    saved = _rules_fixture()
+    saved = _rules_fixture(started=_fresh_start())          # read below with the real clock
     patterns = sr.load_rulebook(project).patterns
     wrong = []
     for i, instance in enumerate(planted):
@@ -3447,7 +3457,8 @@ def _():
     creator = "zzplantedcreator" + "@" + "contoso.example"
     marks = (group.lower(), graph, "zzplantedcreator")
     project = _scan_project("rules_workspace_people")
-    saved = _rules_fixture()
+    start = _fresh_start()                                  # read below with the real clock
+    saved = _rules_fixture(started=start)
     for w in saved["result"]["workspaces"]:
         w["users"] = (w.get("users") or []) + [
             {"displayName": group, "graphId": graph, "identifier": graph, "principalType": "Group",
@@ -3470,7 +3481,7 @@ def _():
         section = status._service_rules(project)
         assert section.problem is None, f"test setup: {section.problem}"
         shown["the Status screen's Service rules section"] = json.dumps(section.__dict__, default=str)
-    report = sr.run(project, now=_RULES_T0 + dt.timedelta(hours=1))
+    report = sr.run(project, now=start + dt.timedelta(hours=1))
     assert any(f.rule_id == sr.ROLES and f.status == FAILED for f in report.findings), \
         "test setup: the planted group wasn't found"
     shown["the findings"] = "\n".join(line for f in report.findings for line in f.lines())
@@ -3673,9 +3684,10 @@ def _():
                 {"name": "PlantedText", "type": "FreeText", "value": texts[0] + (" 2" if extra_group else "")},
                 {"name": "PlantedUrl", "type": "Url", "value": texts[1] + ("/2" if extra_group else "")},
                 {"name": "PlantedMail", "type": "MailEnabledSecurityGroup", "value": texts[2]}]
-    then = _rules_capture(_RULES_T0)
+    start = _fresh_start()                                  # read below with the real clock
+    then = _rules_capture(start)
     plant(then, False)
-    now = _rules_capture(_RULES_T0 + dt.timedelta(hours=1))
+    now = _rules_capture(start + dt.timedelta(hours=1))
     plant(now, True)
     first = save(then)
     tr.set_baseline(project, first, "powerbi_admin_api")
@@ -3803,7 +3815,8 @@ def _():
                "credential": "PlantedCredentialType", "server": "planted-path-folder"}
     project = _scan_project("capture_rules_planted")
     settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
-    record = copy.deepcopy(_rules_capture())
+    start = _fresh_start()                                  # read below with the real clock
+    record = copy.deepcopy(_rules_capture(start))
     data = record["data"]
     for c in data["capacities"]:
         c["admins"] = [planted["admin"]]
@@ -3828,7 +3841,7 @@ def _():
     shown = {"the saved capture (credential only)": path.read_text(encoding="utf-8")}
     assert planted["credential"] not in shown["the saved capture (credential only)"], "a credential was saved"
     shown.pop("the saved capture (credential only)")
-    scan_record = copy.deepcopy(_rules_fixture())
+    scan_record = copy.deepcopy(_rules_fixture(started=start))
     scan_record.update(adapter="powerbi_admin_api", stand_in=False, tenant_key="a1b2c3d4e5f6")
     scan_record.pop("run_id", None)
     store.save(project, scan_record)
@@ -5587,7 +5600,7 @@ def _om_cli(project: "_Project", fake, *argv: str, env=None) -> tuple[int, str, 
     from countersign_core.service_scan import SimulatedClock
     fo = _fake_openmetadata()
     out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), fo.network_blocked():
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), fo.network_blocked(), fo.without_ci():
         code = scan_catalog.main(list(argv), project=project, transport=fake, env=fo.FAKE_ENV if env is None else env,
                                  clock=SimulatedClock(), now=fo.NOW)
     return code, out.getvalue(), err.getvalue()

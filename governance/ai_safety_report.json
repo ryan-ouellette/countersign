@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-21T01:17:18",
+  "checked_at": "2026-12-21T20:07:00",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 163,
   "failed": 0,
@@ -221,7 +221,7 @@
       "check": "this repo commits only as a listed signer",
       "status": "passed",
       "passed": true,
-      "detail": "the next commit's author and committer match a listed signer; core.hooksPath is .githooks, so the pre-push hook is on"
+      "detail": "layer 1 skipped in CI: no local git identity; every commit's identity is checked by the Commit identity step instead (it runs check_commit_identity.py --history with fetch-depth: 0)"
     },
     {
       "group": "identity",

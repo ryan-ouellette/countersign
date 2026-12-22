@@ -9,6 +9,7 @@ import base64
 import contextlib
 import datetime as dt
 import json
+import os
 import socket
 import ssl
 import urllib.parse
@@ -55,6 +56,20 @@ def network_blocked():
         raise NetworkBlocked("the network is blocked in tests")
     with mock.patch.object(socket, "socket", refuse), mock.patch.object(socket, "create_connection", refuse), \
             mock.patch.object(socket, "getaddrinfo", refuse), mock.patch.object(ssl.SSLContext, "wrap_socket", refuse):
+        yield
+
+
+CI_VARIABLES = ("CI", "TF_BUILD")
+
+
+@contextlib.contextmanager
+def without_ci():
+    """os.environ without CI or TF_BUILD while a test drives the openmetadata adapter through this fake, so it runs the
+    same on a laptop and in CI (GitHub sets CI=true, and scan_catalog.py rightly refuses a real catalog there).
+    COUNTERSIGN_OFFLINE is left as it is, and the caller keeps the network blocked. Tests that prove CI refuses don't
+    use this."""
+    base = {k: v for k, v in os.environ.items() if k not in CI_VARIABLES}
+    with mock.patch.dict(os.environ, base, clear=True):
         yield
 
 

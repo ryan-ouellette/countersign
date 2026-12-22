@@ -29,7 +29,7 @@ from countersign_core import rules, scan_shape, settings_edit
 from countersign_core.service_scan import SimulatedClock
 from countersign_core.settings import SettingsError, load_setting, load_settings
 from tests.fake_openmetadata import (BASE_URL, FAKE_ENV, FAKE_TOKEN, NOW, RESPONSES, FakeOpenMetadata, list_pages,
-                                     make_token, network_blocked)
+                                     make_token, network_blocked, without_ci)
 
 URL = BASE_URL + "/api/v1"
 LIST_QUERY = "fields={fields}&limit=100&include=non-deleted"
@@ -391,10 +391,13 @@ class CommandTest(ScanProject):
         super().setUp()
         settings_edit.set_value(self.project.settings, "adapters.governance_catalog", "openmetadata")
 
-    def run_cli(self, *argv: str, fake: FakeOpenMetadata | None = None, env=FAKE_ENV) -> tuple[int, str, str]:
+    def run_cli(self, *argv: str, fake: FakeOpenMetadata | None = None, env=FAKE_ENV,
+                ci: bool = False) -> tuple[int, str, str]:
+        """scan_catalog.py against the fake, with CI and TF_BUILD removed (ci=True keeps CI=true, to prove it refuses)."""
         self.fake = fake or FakeOpenMetadata()
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), network_blocked():
+        environment = mock.patch.dict(os.environ, {"CI": "true"}) if ci else without_ci()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), network_blocked(), environment:
             code = scan_catalog.main(list(argv), project=self.project, transport=self.fake, env=env,
                                      clock=SimulatedClock(), now=NOW)
         return code, out.getvalue(), err.getvalue()
@@ -475,8 +478,7 @@ class CommandTest(ScanProject):
         self.assertIn("real catalog reads run only by hand", out)
         code, out, _ = self.run_cli("--read", "--live", "--if-configured")
         self.assertEqual((code, self.fake.requests), (0, []))
-        with mock.patch.dict(os.environ, {"CI": "true"}):
-            code, _, err = self.run_cli("--read", "--live")
+        code, _, err = self.run_cli("--read", "--live", ci=True)
         self.assertEqual(code, 1)
         self.assertIn("never read in CI", err)
         self.assertEqual(self.fake.requests, [])
@@ -669,6 +671,12 @@ class RealShapeTest(ScanProject):
         saved = S.latest_for(self.project, "openmetadata")
         self.assertIsNone(OM.coverage_gap(saved, self.block))
         self.assertIsNone(OM.coverage_gap({"counts": {}}, self.block))        # the made-up catalog: no properties record
+        for saved in (None, {}, {"openmetadata": None}, {"openmetadata": "x"}, {"openmetadata": {"properties": None}}):
+            self.assertIsNone(OM.coverage_gap(saved, self.block))              # no openmetadata part: never a crash
+            self.assertEqual(OM.case_words(saved, "metric", "dataSource"), "")
+        broken = {"openmetadata": {"properties": {"metric": None, "model": "x"}}}  # a live read whose types weren't read
+        self.assertIn("couldn't be worked out", OM.coverage_gap(broken, self.block))
+        self.assertEqual(OM.case_words(broken, "metric", "dataSource"), "")
 
     def test_a_column_with_an_empty_list_of_children_is_not_a_table(self):
         w = C._Withheld(C.identity_patterns_for(self.project))

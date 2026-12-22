@@ -264,7 +264,10 @@ def missing_property_for(saved: Mapping[str, Any], attribute_path: str) -> str |
 
 def case_words(saved: Mapping[str, Any], entity: str, name: str) -> str:
     """'a property "datasource" exists: names are case-sensitive', or "" when no near match exists."""
-    props = ((saved.get("openmetadata") or {}).get("properties") or {}).get(entity) or {}
+    part = saved.get("openmetadata") if isinstance(saved, Mapping) else None
+    properties = part.get("properties") if isinstance(part, Mapping) else None
+    props = properties.get(entity) if isinstance(properties, Mapping) else None
+    props = props if isinstance(props, Mapping) else {}
     near = (props.get("other_case") or {}).get(name) or []
     if not near:
         return ""
@@ -276,9 +279,10 @@ def coverage_gap(saved: Mapping[str, Any], block: Mapping[str, Any]) -> str | No
     """Why a live read can't say which metrics a model covers, or None. The coverage property (on a metric) or the
     model key (on a model record) isn't defined, or whether it is couldn't be worked out and nothing was covered. Every
     check that needs coverage is then not checked, never "nothing to check"."""
-    properties = (saved.get("openmetadata") or {}).get("properties")
+    part = saved.get("openmetadata") if isinstance(saved, Mapping) else None
+    properties = part.get("properties") if isinstance(part, Mapping) else None
     if not isinstance(properties, Mapping):
-        return None                                   # not a live OpenMetadata read
+        return None                                   # no read, or not a live OpenMetadata read
     coverage = block["coverage"]
     needed = [("metric", "metrics", coverage.get("name") if coverage.get("from") == "property" else None),
               ("model", "model records", coverage.get("model_key"))]
@@ -286,7 +290,8 @@ def coverage_gap(saved: Mapping[str, Any], block: Mapping[str, Any]) -> str | No
     for entity, label, path in needed:
         if not isinstance(path, str) or not path.startswith("extension."):
             continue
-        name, props = path.split(".")[1], properties.get(entity) or {}
+        name, props = path.split(".")[1], properties.get(entity)
+        props = props if isinstance(props, Mapping) else {}
         if props.get("missing") is None:
             if not (saved.get("counts") or {}).get("coverage_pairs"):
                 reasons.append(f"whether the catalog has a {name} custom property on {label} couldn't be worked out")

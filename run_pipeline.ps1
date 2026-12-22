@@ -1,7 +1,7 @@
 <#
   Runs the pipeline end to end: load FEC data -> dbt build (models + tests) ->
   MetricFlow validation -> export the marts for Power BI Desktop -> profile -> organization settings -> Service scan -> tenant capture -> Service rules -> Power BI model files -> governance check -> sign-off ledger check -> commit identity -> unit tests ->
-  AI safety checks -> AI exposure report. Stops at the first failure.
+  AI safety checks (these two with CI=true and COUNTERSIGN_OFFLINE=1, as in CI) -> AI exposure report. Stops at the first failure.
 
   The ledger check stops the run on a broken chain, an invalid entry or an altered or missing snapshot
   (--strict-ledger, the same as CI). Items edited since signing are only a warning; add -Strict to make
@@ -62,8 +62,15 @@ if ($Strict) { $verifyArgs += "--strict" } else { $verifyArgs += "--strict-ledge
 Invoke-Step "Sign-off ledger (chain intact, nothing edited since signing)" { & $venvPython @verifyArgs }
 Invoke-Step "Sign-off ledger is append-only (every committed version, and the working file)" { & $venvPython scripts\sign.py check-append }
 Invoke-Step "Commit identity (every commit carries a listed signer's email)" { & $venvPython scripts\check_commit_identity.py --history }
-Invoke-Step "Unit tests (ledger, fingerprints, signing)" { & $venvPython -m unittest discover -s tests -t . }
-Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent)" { & $venvPython scripts\check_ai_safety.py }
+# The unit tests and safety checks run as CI runs them (GitHub sets CI=true; the workflow sets COUNTERSIGN_OFFLINE=1),
+# so a test that only passes on a laptop fails here first. Both variables are put back afterwards.
+$savedCi, $savedOffline = $env:CI, $env:COUNTERSIGN_OFFLINE
+$env:CI = "true"; $env:COUNTERSIGN_OFFLINE = "1"
+try {
+    Invoke-Step "Unit tests (ledger, fingerprints, signing; as in CI)" { & $venvPython -m unittest discover -s tests -t . }
+    Invoke-Step "AI safety checks (planted sensitive data must never reach a model or agent; as in CI)" { & $venvPython scripts\check_ai_safety.py }
+}
+finally { $env:CI = $savedCi; $env:COUNTERSIGN_OFFLINE = $savedOffline }
 Invoke-Step "AI exposure report (what AI has been shown, from the audit log)" { & $venvPython scripts\ai_exposure_report.py }
 
 Write-Host "`nPipeline finished. Try a query from the fec_semantic folder:" -ForegroundColor Green

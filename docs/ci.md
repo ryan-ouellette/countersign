@@ -95,7 +95,11 @@ still run, `tests/support.py` writes **stand-in** results into each temporary te
   summary (`OK (skipped=N)`).
 
 CI therefore checks structure, signatures and safety, not data. The real `dbt build` still runs locally in
-`run_pipeline.ps1`.
+`run_pipeline.ps1`, which runs the unit tests and safety checks with `CI=true` and `COUNTERSIGN_OFFLINE=1`, as CI does, so
+a test that passes only on a laptop fails there first. A local run still uses the real build results, because whether a
+test gets stand-ins depends on the build being there, not on `CI`. A test that drives a real-catalog adapter through a fake
+transport takes `CI` and `TF_BUILD` out of its own environment (`tests/fake_openmetadata.without_ci`), as the tests that
+prove CI refuses a real read do not.
 
 ## Reading a run
 
