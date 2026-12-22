@@ -395,7 +395,7 @@ catalog:                                   # the governance catalog (adapters.go
   checks:                                  # the catalog checks (scan_catalog.py --checks; docs/catalog_checks.md): true or false
     metric_table: true                     # R-061: a model with business metrics has a table with metric_table.id_column
     consistency: true                      # R-060 checks 1, 2 and 4: catalog coverage against the measures' links
-    definition_fit: false                  # R-060 check 3: reserved until C8c; must stay false
+    definition_fit: true                   # R-060 check 3: a linked measure's formula and format fit the metric's type and unit
     required_attributes: true              # R-059: each metric's required attributes are filled in
     weak_descriptions: true                # R-053: catalog descriptions, by rubric.yml's metrics description rule
     changed_since_last_read: true          # R-063: what changed in the catalog since the read before

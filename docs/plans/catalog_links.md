@@ -14,6 +14,16 @@ undo). What came out differently:
 - names and IDs are written only from a catalog whose level is public, because the model's files are in git;
 - one `--include` does one thing: it puts back a description that was taken out first, and an unsigned note on the next run.
 
+**Commit 3 is built** (check 3's automatic part, `formula_fit.py`; catalog evidence, `catalog_evidence.py`). The policy fingerprint
+didn't move. What the text below doesn't say:
+
+- check 3 has a line for every link, signed or not; a link that can't be used is not checked there too;
+- a result divided or multiplied by a fixed number, or with a sign in front, is not checked. So is a format that shows no unit (a
+  plain number for DOLLARS) or a currency other than dollars;
+- each of the three catalog texts is cut at 600 characters on its own, so a long description never pushes the exclusions out;
+- checking or signing a draft that cites the catalog needs a fresh, complete read, as signing a link does;
+- a supporting measure's note in the model is no longer read as a link to another catalog by check 2 (a gap left by commit 1).
+
 The plan builds on `docs/plans/catalog.md` sections 4
 (the ending, design B), 5 (the link and its signature) and 9 (catalog definitions as evidence), all approved
 2026-12-17, and on C8b (`docs/plans/catalog_openmetadata.md`).

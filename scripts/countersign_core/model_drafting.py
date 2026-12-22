@@ -8,7 +8,8 @@ request's pieces, checks the answer, and saves and logs the drafts. It has no AI
     process_answer(ctx, ...)       check each item of an answer on its own, save the good and the failing drafts, log
     saved_drafts(project, run)     what is saved for a model, and whether it is current, failed, edited or stale
 
-What a draft may cite, in order: the description of the dbt model, column or metric the item traces to by name
+What a draft may cite, in order: the catalog definition of the metric a measure's annotation links to (catalog:..., public
+text for a public model only, C8c; catalog_evidence.py), the description of the dbt model, column or metric the item traces to by name
 (dbt:...), good descriptions elsewhere in the same model (pbi:...), passages from reference/ (ref:...). Only IDs the
 gateway released for that request count. With none, a draft must be flagged as a best guess (rubric.yml,
 power_bi_drafts). A draft may state no figure that isn't in what it cites, or in the item's own name (R-022).
@@ -30,7 +31,7 @@ from typing import Any, NamedTuple
 
 import yaml
 
-from . import metric_ending, model_rules, rules
+from . import catalog_evidence, metric_ending, model_rules, rules
 from .dbt_state import dbt_access
 from .drafts import FoldedDumper, log_draft_event
 from .model_levels import ModelLevel, dbt_models_by_name, levels
@@ -48,7 +49,6 @@ HIDDEN_ITEM = "(name not shown)"
 EVIDENCE_CHARS = 600
 MAX_PASSAGES = 8                  # reference passages offered per request
 MAX_SAME_MODEL = 20               # descriptions of other items offered per request
-NOT_CONNECTED = "not connected (C8)"
 # The states of a saved draft
 CURRENT, FAILED_CHECK, EDITED, STALE, UNREADABLE = "current", "failed its check", "edited by hand", "stale", "unreadable"
 
@@ -103,6 +103,8 @@ class Context:
     dbt_nodes: dict[str, dict] = field(default_factory=dict)
     link_tables: bool = True                     # model_checks.lineage.dbt_link
     manifest_problem: str | None = None          # why manifest is None although dbt sources may need checking
+    catalog: catalog_evidence.CatalogEvidence = field(
+        default_factory=lambda: catalog_evidence.CatalogEvidence("the catalog wasn't looked up"))
 
 
 @dataclass
@@ -227,6 +229,7 @@ def load_models(project: Project, where: str | None = None, *, drafting: bool = 
     if where and not folders:
         return [], f"no configured model folder is named {where}"
     patterns = identity_patterns_for(project)
+    catalog = catalog_evidence.load(project)
     models = {c: read_model(c, f, plan.max_bytes, patterns, max_depth=lineage["max_reference_depth"], ending_rule=plan.ending_rule)
               for c, f in folders}
     plan.folders = folders
@@ -250,7 +253,7 @@ def load_models(project: Project, where: str | None = None, *, drafting: bool = 
             continue
         run.context = Context(project, model, level, settings, book, draft_rules, patterns, manifest,
                               dbt_models_by_name(manifest) if manifest else {}, lineage["dbt_link"] == "by_name",
-                              manifest_problem)
+                              manifest_problem, catalog)
     return runs, None
 
 
@@ -342,13 +345,33 @@ def public_only(ctx: Context) -> bool:
     return ctx.level.effective == "public"
 
 
+def linked_definition(ctx: Context, target: Target) -> tuple[catalog_evidence.Definition | None, str | None]:
+    """The catalog definition of the metric a measure's annotation names, or why there is none (None: it links none). The
+    annotation is taken as it stands: whether it is signed is in the ledger, which the AI side never reads."""
+    if not isinstance(target.item, Measure):
+        return None, None
+    return ctx.catalog.for_link(target.item.metric_link, target.item.link_problem)
+
+
+def catalog_lines(ctx: Context, targets: list[Target]) -> list[str]:
+    """For the dry run: how many linked measures have catalog evidence, and why the others don't. Counts only."""
+    if not public_only(ctx):
+        return []
+    found = [linked_definition(ctx, t) for t in targets]
+    ready = sum(1 for d, _ in found if d and ctx.catalog.level == "public")
+    whys = [why for _, why in found if why]
+    lines = [f"{ready} from a linked metric's definition"] if ready else []
+    return lines + [f"none for {whys.count(w)} ({w})" for w in dict.fromkeys(whys)]
+
+
 def gather_evidence(ctx: Context, table: Table, targets: list[Target]) -> tuple[dict[str, dict], dict[str, list[str]]]:
     """(evidence by ID, the IDs about each item itself). A text with a person inside it is restricted."""
     evidence: dict[str, dict] = {}
     own: dict[str, list[str]] = {t.key: [] for t in targets}
 
-    def add(eid: str, text: str | None, location: str, kind: str, sensitivity: str | None, about: str | None = None):
-        text = _one_line(text or "")[:EVIDENCE_CHARS]
+    def add(eid: str, text: str | None, location: str, kind: str, sensitivity: str | None, about: str | None = None,
+            limit: int = EVIDENCE_CHARS):
+        text = _one_line(text or "")[:limit]
         if not text:
             return
         if ctx.patterns.found_in(text) or ctx.patterns.found_in(eid):
@@ -361,6 +384,12 @@ def gather_evidence(ctx: Context, table: Table, targets: list[Target]) -> tuple[
         return eid in evidence and (not public_only(ctx) or evidence[eid]["sensitivity"] == "public")
 
     use = ctx.settings["evidence"]
+    if public_only(ctx):                           # catalog text goes into a public model's drafts only
+        for t in targets:
+            found, _ = linked_definition(ctx, t)
+            if found:
+                add(found.id, found.text, f"catalog read {ctx.catalog.run_id}", "catalog metric definition",
+                    ctx.catalog.level, t.key, limit=len(found.text))
     if ctx.manifest is not None:
         node = linked_dbt_model(ctx, table)
         if node is not None:
@@ -425,6 +454,14 @@ def _source(ctx: Context, eid: str) -> tuple[str | None, str | None, str | None]
     """(text, level, why it can't be checked)."""
     def tidy(text: Any) -> str | None:
         return _one_line(text or "")[:EVIDENCE_CHARS] or None
+    if eid.startswith(catalog_evidence.PREFIX):
+        if ctx.catalog.problem:
+            return None, None, ctx.catalog.problem
+        found = ctx.catalog.find(eid)
+        if found is None:
+            return None, None, None
+        hidden = ctx.patterns.found_in(found.text) or ctx.patterns.found_in(eid)
+        return found.text, "restricted" if hidden else ctx.catalog.level, None
     if eid.startswith("dbt:"):
         if ctx.manifest is None:
             return None, None, ctx.manifest_problem or "needs the dbt manifest"
@@ -450,13 +487,13 @@ def _source(ctx: Context, eid: str) -> tuple[str | None, str | None, str | None]
 
 
 def may_cite(request: Request, target: Target, released: set[str]) -> str:
-    """What an item could rest on, from the released evidence: "own" (its own dbt description), "related" (a passage or
+    """What an item could rest on, from the released evidence: "own" (its own dbt or catalog definition), "related" (a passage or
     description sharing a word with its name) or "none"."""
     if set(request.own[target.key]) & released:
         return "own"
     stems = word_stems(target.item.name)
     return "related" if any(stems & word_stems(request.evidence[e]["text"]) for e in released
-                            if not e.startswith("dbt:")) else "none"
+                            if not e.startswith(("dbt:", catalog_evidence.PREFIX))) else "none"
 
 
 # ---------------------------------------------------------------- one request
@@ -730,18 +767,21 @@ def _header(lines: list[str]) -> str:
 
 def draft_header(saved: dict, problems: list[str], warnings: list[str], in_model: str | None) -> str:
     """The comment block at the top of a draft file. review_model.py check writes it again with a fresh result."""
+    cites = [str(e.get("id")) for e in saved.get("evidence") or []]
+    in_catalog = [i.removeprefix(catalog_evidence.PREFIX) for i in cites if i.startswith(catalog_evidence.PREFIX)]
     head = ["DRAFT for a Power BI item. Not signed; nothing is written to the model. Review every line.",
             f"Item: {json.dumps(saved['item'], ensure_ascii=False)}",
             f"Drafted by {saved.get('drafted_by')} ({saved.get('drafted_model')}) on {str(saved.get('drafted_at'))[:10]}; "
             f"policy {saved.get('policy_sha256')}; model level {saved.get('model_level')}",
-            f"Catalog: {NOT_CONNECTED}"]
+            f"Catalog: {'cites the definition of ' + ', '.join(in_catalog) if in_catalog else 'no definition cited'}"]
     if saved.get("basis") == "best_guess":
         head.append("BEST GUESS: no evidence cited. Signing it needs its own confirmation.")
     head.append(f"Check result: {'PASS' if not problems else 'FAIL'}")
     head += [f"  error: {p}" for p in problems]
     head += [f"  warning: {w}" for w in warnings]
     head += [f"  CONFLICT for the owner to resolve: {c}" for c in saved.get("conflicts") or []]
-    about_item = [e for e in saved.get("evidence") or [] if str(e.get("id")).startswith("dbt:")]
+    about_item = [e for e in saved.get("evidence") or []
+                  if str(e.get("id")).startswith(("dbt:", catalog_evidence.PREFIX))]
     if in_model and about_item:
         head.append(f"  Two sources to compare. In the model now: {in_model}")
         head += [f"  Two sources to compare. {e['id']}: {e.get('excerpt')}" for e in about_item]

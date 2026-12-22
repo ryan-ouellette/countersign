@@ -23,6 +23,10 @@ DEMO_MODEL_LEVELS = {
     "powerbi/FEC.SemanticModel": ("public", False),
 }
 
+# The level of the demo's catalog texts (catalog.sensitivity), which since C8c commit 3 can be evidence for a public model's
+# drafts. Also outside the policy fingerprint, so pinned here the same way.
+DEMO_CATALOG_LEVEL = "public"
+
 # The demo's sensitivity values, as they were in ai_policy.yml before the move.
 DEMO_SENSITIVITY = {
     "max_sensitivity_sent": "internal",

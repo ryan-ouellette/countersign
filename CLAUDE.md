@@ -191,8 +191,9 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/tenant_capture.py` + `fixtures/powerbi_service/contoso/tenant/` | The tenant capture (C4b, `scan_service.py --tenant`): tenant settings, connections and gateways shared with the scanner, capacities, pipelines, apps and app users; each part present, partial or missing with why (a failed call is never an empty list); credential details and public keys never saved; classification (security groups, admins, users, publishers and non-Boolean/Integer setting values restricted, plus the identity patterns); counts; the content fingerprint; `--setting-names` (Microsoft's catalogue, never state or a value); saved in the git-ignored `scans/tenant/`, pruned per adapter and tenant (`tenant_capture.keep_runs`). No rules yet |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
-| `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1, 2 and 4 (3 reserved), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
+| `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1 to 4 (3: types and units only, `formula_fit.py`, C8c), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
 | `scripts/countersign_core/pbi_links.py`, `metric_link.py` + `docs/metric_links.md` | Signed metric links (C8c, commit 1; R-056, R-057): "this measure is that catalog metric", or "it is a supporting measure", signed per lineageTag (`pbilink:<model>:<lineageTag>`, kind `pbi_link`) with `sign.py sign --link ... --metric ID` or `--supporting`, or `--batch --kind link` (offers only exact name matches among the metrics the catalog lists for the model; no AI). `metric_link.py` is the shape only, which any part may load; `pbi_links.py` is a person's side: refusals, statuses, and the plain facts (`facts`) the catalog checks get, since `catalog_rules.py` may not read the ledger. Links name the catalog by a hash of `catalog.id`. A made-up, old or incomplete read signs nothing outside a test project |
+| `scripts/countersign_core/catalog_evidence.py` | Catalog definitions as evidence for Power BI drafts (C8c, commit 3; R-024): the only door from a saved catalog read to the AI side. A linked metric's name, description, calculation and exclusions, as `catalog:<ID>`, never a person, note, tag or withheld value; public catalog and public model only; none from an old, incomplete or made-up read. It can't tell whether a link is signed: `review_model.py` shows that. The demo's `catalog.sensitivity` is pinned (`DEMO_CATALOG_LEVEL`), outside the policy fingerprint |
 | `scripts/countersign_core/metric_ending.py` | The metric ending (C8c, commit 2): the shape only, which any part may load. `split`, `ends_like`, `build` and the check of `catalog.ending`; the endings Countersign wrote are also known by their hashes in the write log. The person's side (`pbi_links.py`) works out the expected ending and its status |
 | `scripts/scan_catalog.py` + `scripts/countersign_core/catalog_store.py` | Reading the catalog (C8a, commit 2): `--read` saves a read in the git-ignored `scans/catalog/` and prints counts only, with what changed since the previous read of the same catalog (R-063); `--dry-run`, `--list`, `--show`, `--fixture-previous`; pruning per adapter and catalog, one read at a time, `freshness` for the checks and the Status screen. In CI only `none` and `fixture` read. From C8b: `--read --live` for `openmetadata` (by hand; otherwise a dry run), `--compare-fixture`. Nothing to AI or the ledger |
 | `scripts/openmetadata_api.py` + `scripts/countersign_core/catalog_openmetadata.py` | The local OpenMetadata read (C8b): the client (allow-list, token from `.env`, retries, stops, budget, paging) and the call plan with no network of its own (version, bot and rights checks, custom properties, the lists, responses' shapes, `--compare-fixture`). Tested only through `tests/fake_openmetadata.py` with the network blocked |
@@ -213,7 +214,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8c commit 2 built; commit 3 next
+## Current work: Connectors phase, step C8 (the catalog), C8c commit 3 built; commit 4 (the owner's real run) next
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -392,8 +393,8 @@ previous one), what changed since the last read of the same catalog (R-063: chan
 version stamp moving alone is a note; owners compared by count, never by who), `catalog.max_age_hours` (an older read is not
 checked), the Status screen's Catalog section, and the pipeline and CI step `scan_catalog.py --read --if-configured`.
 **Commit 3 is built:** the checks (`countersign_core/catalog_rules.py`, `scan_catalog.py --checks [--where] [--expect-fixture]`,
-`docs/catalog_checks.md`): R-061 metric table, R-060 checks 1, 2 and 4 (check 3, definition fit, reserved: its switch
-`catalog.checks.definition_fit` must stay false), R-052 status, R-059 required attributes (from in progress on), R-053
+`docs/catalog_checks.md`): R-061 metric table, R-060 checks 1, 2 and 4 (check 3, definition fit, reserved until
+C8c commit 3), R-052 status, R-059 required attributes (from in progress on), R-053
 descriptions (rubric.yml's metrics rule) and R-063 as notes; switches in `catalog.checks`. The model reader learns
 `Countersign_MetricLink` annotations (`Measure.metric_link`, in no fingerprint; all unsigned until C8c). The made-up model
 gains three hand-written links and a hidden `Metrics` table (fingerprint `cb80b6d644d0f45d`; its checks 29/15/3/14); the
@@ -430,8 +431,12 @@ every measure's description (`metric_ending.py`), so the rubric, AI drafting, ev
 ends like one is refused. Its statuses (in model, missing, out of date, without a signed link, waits, not checked) sit beside the
 description's own and never void it; the check `catalog.link.ending`; and `apply_model.py` writes, replaces, takes out and undoes
 endings and `Countersign_MetricLink` annotations, never from a made-up, old, incomplete or non-public catalog read. An ending written
-under an earlier template is known by its hash in the write log. The catalog checks are now 29 passed, 18 failed, 6 not checked, 8
-nothing to check (61 rows). Next: check 3 and catalog evidence (commit 3), then the owner's real run (commit 4).
+under an earlier template is known by its hash in the write log. **Commit 3 is built:** R-060 check 3's automatic part (`formula_fit.py`, `catalog.checks.definition_fit`: a linked
+measure's outermost calculation and format against the metric's type and unit; only a clear mismatch fails, anything unclear is not
+checked; `catalog.coverage.definition_words` stays reserved, for a person), and catalog definitions as the first evidence for a public
+model's Power BI drafts (`catalog_evidence.py`; existing content kind `evidence`, policy fingerprint unchanged). dbt metrics and the
+MCP server don't get them. The catalog checks are now 31 passed, 19 failed, 6 not checked, 9 nothing to check (65 rows). Next: the
+owner's real run (commit 4).
 
 ## Earlier: step 2, the review app
 

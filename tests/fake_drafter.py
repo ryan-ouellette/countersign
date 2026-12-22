@@ -52,7 +52,7 @@ class StandIn:
 
 def evidence_ids(prompt: str) -> list[str]:
     """The evidence IDs a prompt offers."""
-    return re.findall(r"^\[((?:dbt|pbi|ref):[^\]]+)\] ", prompt, re.MULTILINE)
+    return re.findall(r"^\[((?:catalog|dbt|pbi|ref):[^\]]+)\] ", prompt, re.MULTILINE)
 
 
 def gateway_for(folder: Path, responder) -> Gateway:

@@ -3,7 +3,7 @@
 Countersign reads your governance catalog (the metrics, business terms and model records in it) and checks it against
 the Power BI models it governs. This page explains each check for the person who looks after the catalog. The checks
 only read: nothing is written to the catalog or to a model, nothing is sent to AI, and nothing goes into the sign-off
-ledger.
+ledger. (A separate step, AI drafting, may use a public metric's definition as evidence: `docs/model_drafting.md`.)
 
 ```powershell
 python scripts\scan_catalog.py --read
@@ -79,9 +79,23 @@ and the finding says so. A retired metric has nothing to check.
 name a metric the catalog lists for that model, signed or not. A link is not checked when its annotation can't be read, when two
 measures share one lineage tag, when it names another catalog, or when its metric is no longer in the catalog.
 
-**Definition fit** (`catalog.coverage.definition_fit`, R-060 check 3) is reserved: it will compare a measure's name and
-formula with its metric's definition, and comes later in C8c. Its switch must stay false, and its line always says "not
-built". It is left out of the totals, and the totals line says so.
+**Definition fit** (`catalog.coverage.definition_fit`, R-060 check 3) compares each linked measure,
+signed or not, with two facts the catalog gives about its metric. No AI is involved.
+
+| Compared | Fits |
+|---|---|
+| the metric's calculation type and the formula's outermost calculation | SUM with `SUM` or `SUMX`; COUNT with `COUNT`, `COUNTA`, `COUNTROWS` or `DISTINCTCOUNT`; AVERAGE, MIN and MAX alike; RATIO or PERCENTAGE with `DIVIDE` or `/` |
+| the metric's unit and the measure's format | DOLLARS with a dollar format; PERCENTAGE with `%`; COUNT with a whole number |
+
+It fails only when one of the two clearly says something else, such as a ratio linked to a sum. A measure that only passes
+another one on, `CALCULATE([Other Measure], ...)`, is judged by that other measure. Anything the check can't be sure about is not
+checked, with the reason: variables, `IF`, `SWITCH`, a result multiplied or divided by a fixed number, a type, unit or format
+that isn't in the table, or an average written as a division, which is common. The finding names the kinds of calculation, never
+the formula. If it calls a good measure wrong, look at the catalog's type and unit first; `catalog.checks.definition_fit` turns the
+check off.
+
+**Whether the words fit** (`catalog.coverage.definition_words`) stays with a person. When you sign a link, the screen shows the
+formula beside the definition. This line always says "not built" and is left out of the totals; the totals line says so.
 
 **One metric, two measures** (`catalog.coverage.one_metric_two_measures`, R-060 check 4). A metric should be linked
 from one measure only. The finding names both measures.

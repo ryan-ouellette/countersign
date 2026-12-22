@@ -154,12 +154,12 @@ What is already there for the catalog, all recorded only (nothing reads it):
 | R-049 catalog adapter, attribute map | partly built: the interface, read side, attribute map, capabilities; fixture with OpenMetadata and Collibra shapes | C8b real read; C8d writes |
 | R-050 open catalog stands in | partly built: the OpenMetadata shape on the fixture | C8b your local OpenMetadata |
 | R-052 status map | partly built: the map, unknown statuses not checked | C8d reads status back after a submit |
-| R-060 four consistency checks | partly built: checks 1, 2 and 4 on links read from the model; check 3 reserved | C8c: check 3's automatic part, signed links |
+| R-060 four consistency checks | partly built: checks 1, 2 and 4, and since C8c commit 3 the automatic part of check 3; whether the words fit stays with a person | C8c: check 3's automatic part, signed links |
 | R-061 models missing a metric table | partly built: found from metadata, listed | C8c: the IDs each table should hold |
 | R-059 required attributes | partly built: checked on what the catalog holds | C8d: required before a submit |
 | R-053 weak catalog descriptions | partly built: found (rubric's metric rules) | C8c redraft; C8d write |
 | R-063 direct edits in the catalog | partly built: "changed in the catalog since the last read" | C8d: "changed since Countersign wrote it" |
-| R-024 catalog first as evidence | not yet | C8c (section 9) |
+| R-024 catalog first as evidence | built in C8c commit 3, for a public model's Power BI drafts | C8c (section 9) |
 | R-056 signed link, R-057 saved choice | not yet (read only: links found in the model) | C8c |
 | R-058 metrics from measures, R-019, R-020 | not yet | C8d |
 | R-092 built-in catalog | not touched; `none` keeps working and the capabilities record keeps the door open | after C8 |

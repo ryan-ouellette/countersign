@@ -16,7 +16,10 @@ Model checks, one line per model, measure or covered metric:
     catalog.coverage.unlinked_metric (R-060 1)      each metric the catalog says the model covers has a signed link in the
                                                     model; a link nobody signed doesn't count
     catalog.coverage.unknown_to_catalog (R-060 2)   each measure's link names a metric the catalog lists for the model
-    catalog.coverage.definition_fit (R-060 3)       reserved (C8c): always "not built", left out of the roll-up
+    catalog.coverage.definition_fit (R-060 3)       a linked measure's formula and format fit the metric's calculation type
+                                                    and unit (formula_fit.py). Only a clear mismatch fails
+    catalog.coverage.definition_words (R-060 3)     reserved: whether the definition's words match the formula stays with a
+                                                    person. Always "not built", left out of the roll-up
     catalog.coverage.one_metric_two_measures (R-060 4)  a metric is linked from one measure only
 Metric checks, one line per catalog metric:
     catalog.metric.status (R-052)                   its status is in catalog.statuses (a status not in it: not checked)
@@ -44,7 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from . import catalog, catalog_store, metric_link, rules
+from . import catalog, catalog_store, formula_fit, metric_link, rules
 from .catalog_openmetadata import case_words, coverage_gap, missing_property_for
 from .project import Project
 from .rubric import check_rule, load_rubric
@@ -57,18 +60,20 @@ LINK_ENDING = "catalog.link.ending"
 UNLINKED = "catalog.coverage.unlinked_metric"
 UNKNOWN = "catalog.coverage.unknown_to_catalog"
 FIT = "catalog.coverage.definition_fit"
+FIT_WORDS = "catalog.coverage.definition_words"
 TWO = "catalog.coverage.one_metric_two_measures"
 STATUS = "catalog.metric.status"
 REQUIRED = "catalog.metric.required_attributes"
 DESCRIPTION = "catalog.metric.description"
 CHANGED = "catalog.metric.changed"
-MODEL_RULES = (METRIC_TABLE, LINK_SIGNED, LINK_ENDING, UNLINKED, UNKNOWN, TWO)
+MODEL_RULES = (METRIC_TABLE, LINK_SIGNED, LINK_ENDING, UNLINKED, UNKNOWN, FIT, TWO)
 METRIC_RULES = (STATUS, REQUIRED, DESCRIPTION)
 RULE_ORDER = (METRIC_TABLE, MODEL_SHELL, *MODEL_RULES[1:], *METRIC_RULES)
 REQUIREMENT = {METRIC_TABLE: "R-061", MODEL_SHELL: "R-061", LINK_SIGNED: "R-056", LINK_ENDING: "R-056",
-               UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", TWO: "R-060 4",
+               UNLINKED: "R-060 1", UNKNOWN: "R-060 2", FIT: "R-060 3", FIT_WORDS: "R-060 3", TWO: "R-060 4",
                STATUS: "R-052", REQUIRED: "R-059", DESCRIPTION: "R-053", CHANGED: "R-063"}
-SWITCH = {METRIC_TABLE: "metric_table", MODEL_SHELL: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", TWO: "consistency",
+SWITCH = {METRIC_TABLE: "metric_table", MODEL_SHELL: "metric_table", UNLINKED: "consistency", UNKNOWN: "consistency", FIT: "definition_fit",
+          TWO: "consistency",
           REQUIRED: "required_attributes", DESCRIPTION: "weak_descriptions"}
 NOTHING = "nothing to check"
 STATUSES = (rules.PASSED, rules.FAILED, rules.NOT_CHECKED, NOTHING)
@@ -112,7 +117,8 @@ class CatalogReport:
 
     @property
     def not_built(self) -> list[str]:
-        return [f"{FIT} ({REQUIREMENT[FIT]}): reserved, not built (C8c); not in the roll-up"]
+        return [f"{FIT_WORDS} ({REQUIREMENT[FIT_WORDS]}): reserved, not built (a person compares the words when signing a "
+                "link); not in the roll-up"]
 
     def counts(self, rule_id: str | None = None, group: str | None = None) -> dict[str, int]:
         found = {s: 0 for s in STATUSES}
@@ -231,6 +237,8 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
     out += _signed_findings(group, model.key, facts, mine, linked, names)
     out += _ending_findings(group, model, facts, linked, names)
 
+    out += _fit_findings(group, model, read, saved, switches, linked, names)
+
     # R-060: the links against the catalog's coverage
     signed = "not looked up" if facts.problem else sum(1 for f in mine if f.result == rules.PASSED)
     link_line = f"{model.key}: links: {len(linked)} found in the model, {signed} signed and in the model" if linked or mine else None
@@ -259,7 +267,8 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
         if m.lineage_tag:
             tags[m.lineage_tag] = tags.get(m.lineage_tag, 0) + 1
     usable = []
-    for m in linked:                                                     # check 2, one line per link
+    links = [m for m in linked if not _supporting(m)]                    # a supporting measure links no metric
+    for m in links:                                                      # check 2, one line per link
         link = m.metric_link
         if m.link_problem:
             out.append(Finding(UNKNOWN, group, shown(m), rules.NOT_CHECKED,
@@ -283,7 +292,7 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
             else:
                 out.append(Finding(UNKNOWN, group, shown(m), rules.FAILED,
                                    [f"links {label}, which the catalog doesn't list for {model.key}"]))
-    if not linked:
+    if not links:
         out.append(Finding(UNKNOWN, group, model.key, NOTHING, [], ["no measure links to a catalog metric"]))
 
     covered = list(record.get("metrics") or [])                          # check 1, one line per covered metric
@@ -321,6 +330,43 @@ def _model_findings(model, book, block: Mapping[str, Any], read: Mapping[str, An
     if not by_metric:
         out.append(Finding(TWO, group, model.key, NOTHING, [], ["no usable link"]))
     return out, link_line
+
+
+def _supporting(measure) -> bool:
+    return bool(measure.metric_link) and measure.metric_link["classification"] == metric_link.SUPPORTING
+
+
+def _fit_findings(group: str, model, read: Mapping[str, Any], saved: Mapping[str, Any], switches: Mapping[str, bool],
+                  linked: list, shown: Mapping[str, str]) -> list[Finding]:
+    """R-060 check 3: one line per link, signed or not. It needs the catalog's metrics only, not what a model covers."""
+    links = [m for m in linked if not _supporting(m)]
+    part = (saved.get("parts") or {}).get("metrics") or {}
+    why = ("catalog.checks.definition_fit is false" if not switches["definition_fit"]
+           else None if part.get("state") == catalog_store.PRESENT
+           else f"part metrics is {part.get('state', 'missing')}" + (f" ({part['why']})" if part.get("why") else ""))
+    if why:
+        return [Finding(FIT, group, model.key, rules.NOT_CHECKED, [why])]
+    if not links:
+        return [Finding(FIT, group, model.key, NOTHING, [], ["no measure links to a catalog metric"])]
+    metrics = {m["uid"]: m for m in read.get("metrics") or []}
+    tags = [m.lineage_tag for m in linked]
+    out = []
+    for m in links:
+        metric = metrics.get(m.metric_link["metric"]) if m.metric_link else None
+        if (metric is None or m.metric_link["catalog"] != saved.get("catalog_key") or not m.lineage_tag
+                or tags.count(m.lineage_tag) > 1):
+            out.append(Finding(FIT, group, shown[m.key], rules.NOT_CHECKED, [f"its link can't be used: see {UNKNOWN}"]))
+            continue
+        attrs = metric.get("attributes") or {}
+        found = formula_fit.fit(model, m, attrs.get("calculation_type"), attrs.get("unit"))
+        label = _metric_label(metric, metric["uid"])
+        if found.wrong:
+            out.append(Finding(FIT, group, shown[m.key], rules.FAILED, [f"links {label}", *found.wrong], found.unclear))
+        elif found.unclear:
+            out.append(Finding(FIT, group, shown[m.key], rules.NOT_CHECKED, [f"links {label}", *found.unclear]))
+        else:
+            out.append(Finding(FIT, group, shown[m.key], rules.PASSED, [], [f"links {label}: {', '.join(found.right)}"]))
+    return out
 
 
 def _signed_findings(group: str, key: str, facts: metric_link.Facts, mine: list[metric_link.Fact], linked: list,

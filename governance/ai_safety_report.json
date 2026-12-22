@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-22T11:37:13",
+  "checked_at": "2026-12-22T12:36:03",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 169,
+  "passed": 170,
   "failed": 0,
   "not_checked": 0,
-  "total": 169,
+  "total": 170,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "58 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "60 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "422 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "426 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -974,10 +974,10 @@
     },
     {
       "group": "model drafting",
-      "check": "the demo's Power BI model levels are the pinned ones",
+      "check": "the demo's Power BI model levels, and its catalog's level, are the pinned ones",
       "status": "passed",
       "passed": true,
-      "detail": "Contoso Sales.SemanticModel none, FEC.SemanticModel public; none lowered"
+      "detail": "Contoso Sales.SemanticModel none, FEC.SemanticModel public; none lowered; catalog texts public"
     },
     {
       "group": "model writing",
@@ -1051,10 +1051,10 @@
     },
     {
       "group": "catalog",
-      "check": "the catalog reader, its store and scan_catalog.py name no host and load no network library, and no AI-side script loads them",
+      "check": "the catalog reader, its store and scan_catalog.py name no host and load no network library, and the AI side loads only the evidence door and the store it reads",
       "status": "passed",
       "passed": true,
-      "detail": "6 catalog files name no host and load no gateway, network library, Power BI or OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; ai_gateway, draft_metric, draft_model, mcp_server never load any of them"
+      "detail": "8 catalog files name no host and load no gateway, network library, Power BI or OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; ai_gateway, draft_metric, draft_model, mcp_server load none of them but catalog_evidence and the store and shapes it reads"
     },
     {
       "group": "catalog",
@@ -1086,10 +1086,17 @@
     },
     {
       "group": "catalog",
-      "check": "the reserved definition-fit check (R-060 check 3) stays reserved: its switch must stay false, and its line is always not built and out of the roll-up",
+      "check": "whether a definition's words match a formula (R-060 check 3) is never decided by Countersign: its line is always not built and out of the roll-up, and check 3 names no formula",
       "status": "passed",
       "passed": true,
-      "detail": "definition_fit: true is refused; the line always says not built, has no result and is left out of the roll-up"
+      "detail": "the words line always says not built, has no result and is out of the roll-up; check 3's 3 findings name no formula"
+    },
+    {
+      "group": "catalog",
+      "check": "catalog evidence is public and nameless: only a linked metric's three texts reach AI, never a person, a note, a withheld text, a made-up catalog outside a test run, or anything for a catalog or model that isn't public",
+      "status": "passed",
+      "passed": true,
+      "detail": "2 linked metrics sent with no person in a request or log; a person inside a text, a withheld text and a note never sent; none for an internal model, an internal or restricted catalog, or a made-up catalog outside a test run"
     },
     {
       "group": "catalog",
@@ -1103,7 +1110,7 @@
       "check": "catalog check findings name no person, description or expression, and the Status screen's catalog check lines neither",
       "status": "passed",
       "passed": true,
-      "detail": "58 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
+      "detail": "62 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
     },
     {
       "group": "catalog",

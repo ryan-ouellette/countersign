@@ -21,8 +21,8 @@ Usage (from the project root):
                                                    (fixtures/catalog/contoso/previous/), so a --read after it shows what
                                                    changed
     python scripts/scan_catalog.py --checks        the catalog checks on the newest saved read and the configured Power BI
-                                                   models (countersign_core/catalog_rules.py): R-061, R-056, R-060 checks 1, 2
-                                                   and 4 (check 3 reserved), R-052, R-059, R-053, and R-063 as notes.
+                                                   models (countersign_core/catalog_rules.py): R-061, R-056, R-060 checks 1 to
+                                                   4 (check 3: types and units only), R-052, R-059, R-053, and R-063 as notes.
                                                    Worked out each time, never saved; nothing is read from the catalog
         --where MODEL                              only that model's checks (its key, such as contoso-sales)
         --expect-fixture                           compare with fixtures/catalog/contoso/expected_checks.json (the

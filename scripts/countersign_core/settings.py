@@ -1480,7 +1480,7 @@ SHAPE: dict = {
         "checks": {
             "metric_table": Leaf(_flag, "built; R-061"),
             "consistency": Leaf(_flag, "built; R-060 checks 1, 2 and 4"),
-            "definition_fit": Leaf(_toggle_off("R-060 check 3 (definition fit)"), "not built (C8c): must stay false"),
+            "definition_fit": Leaf(_flag, "built; R-060 check 3: the formula and format against the metric's type and unit"),
             "required_attributes": Leaf(_flag, "built; R-059"),
             "weak_descriptions": Leaf(_flag, "built; R-053"),
             "changed_since_last_read": Leaf(_flag, "built; R-063"),

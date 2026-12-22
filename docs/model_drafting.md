@@ -99,14 +99,21 @@ requests are spaced out. If the provider's rate limit is reached the run stops, 
 items are left; the same command carries on from there. If the provider is busy (HTTP 503) or doesn't answer in time, the
 gateway tries again after 15, 30 and 60 seconds, then the run stops the same way with the provider's own message.
 
-**What a draft may rest on.** The description of the dbt model, column or metric the item traces to by name comes first, then
-good descriptions elsewhere in the same model, then passages from `reference/`. Each keeps its own sensitivity level. **For a
+**What a draft may rest on.** For a measure with a metric link in the model file, the catalog's definition of that metric comes
+first (next paragraph). Then the description of the dbt model, column or metric the item traces to by name, then good descriptions elsewhere in the same model, then passages from `reference/`. Each keeps its own sensitivity level. **For a
 public model only public evidence is used**: anything else, a source with no level included, is never put in the request, and the
 dry run lists it with its level. (The text of a public model's drafts can end up in git, and the AI may repeat a source without
 citing it.) A draft
 either cites evidence that was really sent for it, or is marked as a best guess, never both. Countersign copies the cited text
 in itself, so the AI can't reword a source. If dbt evidence is on and there is no dbt manifest, nothing is drafted, because
 items that should cite dbt would quietly turn into best guesses.
+
+**The catalog's definition.** It goes in as `catalog:MET-0001` and holds the metric's name, description, calculation and
+exclusions from the newest saved catalog read, and nothing else: no owner, reviewer, note, tag or withheld value. It is used only
+when the model and `catalog.sensitivity` are both public. A read that is too old, incomplete or made up gives none; the dry run says
+why, and drafting goes on without it. The AI side can't read the ledger, so it takes the link in the model as it stands. Whether that
+link is signed is shown when you review the draft. dbt metrics don't get catalog evidence yet, because nothing signed joins a dbt
+metric to a catalog metric.
 
 **What is checked, item by item.** The description rules from the model checks, a real citation or the best guess mark, the
 maximum length, and figures: a draft may state no figure that isn't in what it cites or in the item's own name. A first
@@ -135,7 +142,9 @@ counts. It still names the items, so treat item names as something the repo's re
 ```
 
 It shows the item, its description in the model now, the draft with a mark at character 200, and each source beside what it
-supports. For a dbt source it says whether Countersign holds a signature for it. `draft_model.py list` gives the item IDs; keep
+supports. For a dbt source it says whether Countersign holds a signature for it. For a catalog definition it says whether this
+measure's link to that metric is signed ("link not signed" means nobody has confirmed it is the right metric). To check or sign a
+draft that cites the catalog you need a catalog read newer than `catalog.max_age_hours`. `draft_model.py list` gives the item IDs; keep
 them in quotes, since names may hold spaces.
 
 - **To change the wording,** edit `description:` in the draft file, then run `review_model.py check "<item>"`. Only the

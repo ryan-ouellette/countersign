@@ -14,7 +14,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field
 
-from . import ledger, model_drafting as md, pbi_items as pi
+from . import catalog_evidence, ledger, model_drafting as md, pbi_items as pi, pbi_links
 from .drafts import DraftError
 from .identity import Identity, IdentitySource, acting
 from .pbip_model import Table
@@ -29,7 +29,8 @@ class Source:
     used_for: str
     excerpt: str
     location: str
-    signed: str = ""                         # for a dbt source: whether Countersign holds a signature for it
+    signed: str = ""                         # a dbt source: whether Countersign holds a signature for it; a catalog
+                                             # definition: whether the measure's link to that metric is signed
 
 
 @dataclass
@@ -81,6 +82,22 @@ def _dbt_signed(project: Project, ids: list[str]) -> dict[str, str]:
     return found
 
 
+def _catalog_signed(project: Project, models: pi.Models, run: md.ModelRun, key: str, ids: list[str]) -> dict[str, str]:
+    """For each cited catalog definition, whether this measure's link to that very metric is signed. The AI side can't
+    look this up: it takes the annotation as it stands."""
+    ids = [i for i in ids if i.startswith(catalog_evidence.PREFIX)]
+    if not ids:
+        return {}
+    signed = {s.definition.get("metric") for s in pbi_links.statuses(project, models, pbi_links.load_catalog(project))
+              if s.measure == key and s.counts_as_signed and s.definition}
+    found = {}
+    for eid in ids:
+        definition = run.context.catalog.find(eid)
+        found[eid] = ("link not checked" if definition is None
+                      else "link signed" if definition.uid in signed else "link not signed")
+    return found
+
+
 def review(project: Project, key: str) -> ItemReview:
     models, run, target = _find(project, key)
     ctx, item = run.context, target.item
@@ -101,7 +118,8 @@ def review(project: Project, key: str) -> ItemReview:
     if target.kind == "measure":
         facts.append("supporting measure" if target.supporting else "business metric")
     evidence = pi._evidence_list(saved) or []
-    signed = _dbt_signed(project, [e["id"] for e in evidence])
+    ids = [e["id"] for e in evidence]
+    signed = {**_dbt_signed(project, ids), **_catalog_signed(project, models, run, key, ids)}
     sources = [Source(shown(e["id"]), shown(e["used_for"]), shown(e["excerpt"]), shown(e.get("location") or ""),
                       signed.get(e["id"], "")) for e in evidence]
     text = md._one_line(saved.get("description") or "")

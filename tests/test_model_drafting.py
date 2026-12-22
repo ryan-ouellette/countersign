@@ -187,7 +187,7 @@ class Drafting(DraftingProject):
         self.assertEqual((saved["description"], saved["basis"], saved["check"]), (GOOD, "best_guess", "pass"))
         text = md.draft_path(self.project, "contoso-sales", key).read_text(encoding="utf-8")
         for expected in ("# DRAFT for a Power BI item. Not signed", "model level internal",
-                         "# Catalog: not connected (C8)", "# BEST GUESS"):
+                         "# Catalog: no definition cited", "# BEST GUESS"):
             self.assertIn(expected, text)
 
     def test_options_pick_items(self):

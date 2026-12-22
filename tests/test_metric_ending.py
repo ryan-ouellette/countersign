@@ -310,7 +310,8 @@ class BodyOnly(EndingProject):
         self.describe(f"Orders, each counted once however many lines it holds, by date.\n\n{ENDING}", "'Order Count'")
         sent = "\n".join(self.draft(redraft=True).prompts)
         self.assertIn("each counted once however many", sent)
-        self.assertNotIn("MET-0101", sent)
+        self.assertNotIn(ENDING, sent)
+        self.assertNotIn("MET-0101", sent.replace("[catalog:MET-0101]", ""))      # only as the ID of catalog evidence
 
     def test_a_draft_with_an_ending_is_refused(self):
         self.draft({REVENUE: {"description": f"{BODY}\n\n{ENDING}"}}, redraft=True)

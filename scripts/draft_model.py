@@ -316,8 +316,10 @@ def dry_run(gateway: Gateway, provider: str, runs: list[md.ModelRun], *, limit: 
         for why in dict.fromkeys(dropped):
             print(f"  Would not draft: {dropped.count(why)} ({why})")
         basis = [md.may_cite(p.request, t, p.released) for p in asked for t in p.request.targets]
-        print(f"  Evidence: {basis.count('own')} with their own dbt description, {basis.count('related')} that share a word "
+        print(f"  Evidence: {basis.count('own')} with their own dbt or catalog definition, {basis.count('related')} that share a word "
               f"with other evidence, {basis.count('none')} with none (best guesses)")
+        for line in md.catalog_lines(run.context, [t for p in asked for t in p.request.targets]):
+            print(f"  Catalog evidence: {line}")
     print(f"  {NEVER_SENT}, data values")
 
 

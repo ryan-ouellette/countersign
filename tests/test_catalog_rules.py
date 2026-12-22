@@ -1,5 +1,4 @@
-"""The catalog checks (Connectors C8a, commit 3; docs/catalog_checks.md): R-061, R-060 checks 1, 2 and 4 (check 3
-reserved), R-052, R-059, R-053 and R-063, on the made-up catalog and the made-up model in a throwaway project; the link
+"""The catalog checks (Connectors C8a, commit 3; docs/catalog_checks.md): R-061, R-060 checks 1 to 4, R-052, R-059, R-053 and R-063, on the made-up catalog and the made-up model in a throwaway project; the link
 annotations the model reader learns; every "not checked" case; scan_catalog.py --checks and the Status screen lines. No
 network, nothing to AI or the ledger."""
 
@@ -73,13 +72,13 @@ class CatalogChecksTest(ScanProject):
         expected = R.expected_rows(self.project)
         rows = [r for r in expected["rows"] if r["group"] != "model fec"]      # this project reads only Contoso
         self.assertEqual(R.compare_expected(self.report(), {"rows": rows}, {r["group"] for r in rows}), [])
-        self.assertEqual(self.report().counts(), {"passed": 29, "failed": 13, "not checked": 8, "nothing to check": 4})
+        self.assertEqual(self.report().counts(), {"passed": 31, "failed": 14, "not checked": 8, "nothing to check": 4})
 
     def test_the_pipelines_comparison_with_the_fec_model_too(self):
         self.set("model_source.folders", [MODEL_FIXTURE_REL, str(ROOT / "powerbi" / "FEC.SemanticModel")])
         code, out = self.run_cli("--checks", "--expect-fixture")
         self.assertEqual(code, 0, out)
-        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (61 rows;", out)
+        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (65 rows;", out)
         self.assertIn("[FAIL] catalog.metric_table  fec: 3 business-metric measures, no table with a METRIC_ID column.", out)
 
     def test_a_difference_from_the_pinned_rows_exits_3(self):
@@ -92,9 +91,10 @@ class CatalogChecksTest(ScanProject):
     def test_the_command_prints_each_check_and_the_reserved_line(self):
         code, out = self.run_cli("--checks")
         self.assertEqual(code, 0)
-        self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up", out)
+        self.assertIn("catalog.coverage.definition_words (R-060 3): reserved, not built (a person compares the words when "
+                      "signing a link); not in the roll-up", out)
         self.assertIn("contoso-sales: links: 3 found in the model, 0 signed and in the model", out)
-        self.assertIn("Catalog checks: 29 passed, 13 failed, 8 not checked, 4 nothing to check (1 reserved check not built: "
+        self.assertIn("Catalog checks: 31 passed, 14 failed, 8 not checked, 4 nothing to check (1 reserved check not built: "
                       "not counted). Not checked never counts as passing.", out)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, out)
@@ -236,6 +236,7 @@ class CatalogChecksTest(ScanProject):
     def test_each_switch_turns_its_check_into_not_checked(self):
         for switch, rule, subject in (("metric_table", R.METRIC_TABLE, "contoso-sales"),
                                       ("consistency", R.UNLINKED, "contoso-sales"),
+                                      ("definition_fit", R.FIT, "contoso-sales"),
                                       ("required_attributes", R.REQUIRED, "MET-0106 Return rate"),
                                       ("weak_descriptions", R.DESCRIPTION, "MET-0103 Average order value")):
             self.set(f"catalog.checks.{switch}", False)
@@ -243,12 +244,36 @@ class CatalogChecksTest(ScanProject):
             self.assertEqual((f.status, f.reasons), (rules.NOT_CHECKED, [f"catalog.checks.{switch} is false"]), switch)
             self.set(f"catalog.checks.{switch}", True)
 
-    def test_the_reserved_check_must_stay_off(self):
-        self.set("catalog.checks.definition_fit", True)
+    def test_the_definition_fit_switch_is_true_or_false(self):
+        self.set("catalog.checks.definition_fit", "yes")
         with self.assertRaises(SettingsError) as raised:
             load_settings(self.project)
-        self.assertIn("catalog.checks.definition_fit: R-060 check 3 (definition fit) isn't built yet; it must stay false",
-                      raised.exception.problems)
+        self.assertIn("catalog.checks.definition_fit", "; ".join(raised.exception.problems))
+
+    def test_check_3_fails_on_a_clear_mismatch_and_names_no_formula(self):
+        f = self.found(self.report(), R.FIT, "Sales[Margin %]")
+        self.assertEqual((f.status, f.reasons), (rules.FAILED, [
+            "links MET-0101 Net revenue", "the metric is a sum, the formula is a ratio",
+            "the metric's unit is dollars, the format shows a percentage"]))
+        self.edit_sales("DISTINCTCOUNT(Sales[OrderID])", 'IF(TRUE(), DISTINCTCOUNT(Sales[OrderID]))')
+        f = self.found(self.report(), R.FIT, "Sales[Order Count]")
+        self.assertEqual((f.status, f.reasons), (rules.NOT_CHECKED, ["links MET-0109 Distinct orders",
+                                                                     "the formula chooses between results"]))
+
+    def test_check_3_runs_without_the_coverage_checks_and_never_passes_a_link_it_cant_use(self):
+        self.set("catalog.checks.consistency", False)
+        self.assertEqual(self.found(self.report(), R.FIT, "Sales[Net Revenue]").status, rules.PASSED)
+        self.edit_sales(self.link_line(A(2), "MET-0109"), self.link_line("gone", "MET-0109"))
+        f = self.found(self.report(), R.FIT, "Sales[Order Count]")
+        self.assertEqual((f.status, f.reasons),
+                         (rules.NOT_CHECKED, ["its link can't be used: see catalog.coverage.unknown_to_catalog"]))
+
+    def test_a_supporting_measures_note_links_no_metric(self):
+        self.edit_sales(self.link_line(A(2), "MET-0109"),
+                        '\t\tannotation Countersign_MetricLink = {"v":1,"classification":"supporting_measure","signed":null}\n')
+        report = self.report()
+        for rule in (R.UNKNOWN, R.FIT):
+            self.assertEqual([f for f in report.findings if f.rule_id == rule and f.subject == "Sales[Order Count]"], [])
 
     def test_no_usable_read_means_every_check_is_not_checked(self):
         later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)
@@ -312,9 +337,10 @@ class CatalogChecksTest(ScanProject):
         self.assertEqual(section.check_overall, rules.FAILED)
         self.assertIn("model contoso-sales: catalog.coverage.one_metric_two_measures (R-060 4): 1 passed, 1 failed",
                       section.check_lines)
-        self.assertIn("catalog.coverage.definition_fit (R-060 3): reserved, not built (C8c); not in the roll-up",
+        self.assertIn("catalog.coverage.definition_words (R-060 3): reserved, not built (a person compares the words when "
+                      "signing a link); not in the roll-up",
                       section.check_lines)
-        self.assertEqual(len(section.check_failed), 13)
+        self.assertEqual(len(section.check_failed), 14)
         joined = "\n".join(section.check_lines + section.check_failed + section.check_not_checked)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, joined)

@@ -4495,10 +4495,11 @@ def _():
     return f"gemini gets {reached['public']} pieces at public, none at internal or confidential"
 
 
-def _draft_contoso(level: str, provider: str, answer=None, reference: str | None = None, change=None):
+def _draft_contoso(level: str, provider: str, answer=None, reference: str | None = None, change=None,
+                   prepare=None):
     """Draft the made-up model in a throwaway project at a level, with a stand-in model that gives every item an answer.
     reference: the level of a made-up reference document, which every item that may then cites with CITED_TEXT.
-    change: called with the model folder before anything is drafted.
+    change: called with the model folder before anything is drafted. prepare: called with the project, once it has its settings.
     Returns (the project folder, the prompts that got past the gateway, what was printed)."""
     import contextlib
     import io
@@ -4522,6 +4523,8 @@ def _draft_contoso(level: str, provider: str, answer=None, reference: str | None
         (root / "reference").mkdir()
         (root / "reference" / "orders.md").write_text(
             f"# Orders\n\nSource: made up\nSensitivity: {reference}\n\nSales orders are counted once each.\n", encoding="utf-8")
+    if prepare is not None:
+        prepare(project)
     policy = root / "test_policy.yml"
     policy.write_text(yaml.safe_dump({**load_mechanics(_Project(PROJECT_ROOT)), "audit_log": str(root / "audit.jsonl")}),
                       encoding="utf-8")
@@ -5007,9 +5010,9 @@ def _():
     return f"{len(shown)} shown, 1 changed and dropped, {len(result.written)} signed in one batch; the ledger verifies"
 
 
-@check("model drafting", "the demo's Power BI model levels are the pinned ones")
+@check("model drafting", "the demo's Power BI model levels, and its catalog's level, are the pinned ones")
 def _():
-    from countersign_core.policy_baseline import DEMO_MODEL_LEVELS
+    from countersign_core.policy_baseline import DEMO_CATALOG_LEVEL, DEMO_MODEL_LEVELS
     from countersign_core.settings import load_setting, model_entry
     entries = [model_entry(e) for e in load_setting(_Project(PROJECT_ROOT), "model_source")["folders"]]
     found = {e["folder"]: (e["sensitivity"], e["lowered_because"] is not None) for e in entries}
@@ -5018,7 +5021,11 @@ def _():
         "fingerprint; if you changed one on purpose, update DEMO_MODEL_LEVELS in "
         "scripts/countersign_core/policy_baseline.py in the same commit")
     shown = ", ".join(f"{Path(k).name} {v[0] or 'none'}" for k, v in sorted(found.items()))
-    return f"{shown}; none lowered"
+    level = load_setting(_Project(PROJECT_ROOT), "catalog")["sensitivity"]
+    assert level == DEMO_CATALOG_LEVEL, (
+        f"catalog.sensitivity is {level}, not the pinned {DEMO_CATALOG_LEVEL}. Public catalog text can reach AI as evidence; if "
+        "you changed it on purpose, update DEMO_CATALOG_LEVEL in scripts/countersign_core/policy_baseline.py in the same commit")
+    return f"{shown}; none lowered; catalog texts {level}"
 
 
 # ---------------------------------------------------------------- writing to model files (Connectors C7)
@@ -5381,9 +5388,12 @@ def mock_network_refused():
 # ---------------------------------------------------------------- the governance catalog (Connectors C8a)
 
 CATALOG_MODULES = ("countersign_core.catalog", "countersign_core.catalog_fixture", "countersign_core.catalog_store",
-                   "countersign_core.catalog_rules", "countersign_core.catalog_openmetadata", "scan_catalog")
+                   "countersign_core.catalog_rules", "countersign_core.catalog_openmetadata", "countersign_core.formula_fit",
+                   "scan_catalog")
+CATALOG_EVIDENCE = ("countersign_core.catalog_evidence", "countersign_core.catalog_store", "countersign_core.catalog")
 CATALOG_FILES = ("countersign_core/catalog.py", "countersign_core/catalog_fixture.py", "countersign_core/catalog_store.py",
-                 "countersign_core/catalog_rules.py", "countersign_core/catalog_openmetadata.py", "scan_catalog.py")
+                 "countersign_core/catalog_rules.py", "countersign_core/catalog_openmetadata.py",
+                 "countersign_core/formula_fit.py", "countersign_core/catalog_evidence.py", "scan_catalog.py")
 CATALOG_RUNS = ({"--read", "--if-configured"}, {"--checks", "--if-configured", "--expect-fixture"})
 _CATALOG_PROJECT = None
 
@@ -5476,8 +5486,8 @@ def _scan_catalog(project: "_Project", *argv: str) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-@check("catalog", "the catalog reader, its store and scan_catalog.py name no host and load no network library, and no "
-                  "AI-side script loads them")
+@check("catalog", "the catalog reader, its store and scan_catalog.py name no host and load no network library, and the "
+                  "AI side loads only the evidence door and the store it reads")
 def _():
     hosts = []
     for name in CATALOG_FILES:
@@ -5488,7 +5498,7 @@ def _():
                                           "http.client", "urllib.request", "socket", "powerbi_admin_api",
                                           "openmetadata_api"}
     assert not bad, f"the catalog reader loads {', '.join(sorted(bad))}"
-    reached = _loaded_by(*AI_SCRIPTS) & {*CATALOG_MODULES, "openmetadata_api"}
+    reached = _loaded_by(*AI_SCRIPTS) & ({*CATALOG_MODULES, "openmetadata_api"} - {*CATALOG_EVIDENCE})
     assert not reached, f"an AI-side script loads {', '.join(sorted(reached))}"
     # C8b: scan_catalog.py may load the OpenMetadata client only inside _client_module (the live read and its dry run)
     homes, everywhere = _import_homes("scan_catalog.py", {"openmetadata_api"})
@@ -5496,7 +5506,7 @@ def _():
         f"scan_catalog.py loads openmetadata_api outside _client_module ({homes}, {everywhere} imports)"
     return (f"{len(CATALOG_FILES)} catalog files name no host and load no gateway, network library, Power BI or "
             f"OpenMetadata client; scan_catalog.py loads openmetadata_api only in _client_module; "
-            f"{', '.join(AI_SCRIPTS)} never load any of them")
+            f"{', '.join(AI_SCRIPTS)} load none of them but catalog_evidence and the store and shapes it reads")
 
 
 @check("catalog", "people in a catalog are kept only as hashed refs and counted; a person inside a text withholds it")
@@ -5605,27 +5615,77 @@ def _():
             "exits 1, and its missing part is never compared with the read before")
 
 
-@check("catalog", "the reserved definition-fit check (R-060 check 3) stays reserved: its switch must stay false, and its "
-                  "line is always not built and out of the roll-up")
+@check("catalog", "whether a definition's words match a formula (R-060 check 3) is never decided by Countersign: its line "
+                  "is always not built and out of the roll-up, and check 3 names no formula")
 def _():
-    from countersign_core import catalog_rules, settings_edit
-    from countersign_core.settings import SettingsError, load_settings
+    from countersign_core import catalog_rules
     project = _catalog_project("catalog_reserved")
     _scan_catalog(project, "--read")
-    settings_edit.set_value(project.settings, "catalog.checks.definition_fit", True)
-    try:
-        load_settings(project)
-        raise AssertionError("catalog.checks.definition_fit: true was accepted")
-    except SettingsError as e:
-        assert any("definition_fit" in p and "must stay false" in p for p in e.problems), e.problems
-    settings_edit.set_value(project.settings, "catalog.checks.definition_fit", False)
     report = catalog_rules.run(project)
-    assert not [f for f in report.findings if f.rule_id == catalog_rules.FIT], "the reserved check has a result"
-    assert report.not_built == [f"{catalog_rules.FIT} (R-060 3): reserved, not built (C8c); not in the roll-up"]
+    fit = [f for f in report.findings if f.rule_id == catalog_rules.FIT and f.group == "model contoso-sales"]
+    assert sorted(f.status for f in fit) == ["failed", "passed", "passed"], f"check 3 gave {[f.line() for f in fit]}"
+    shown = "\n".join(f.line() for f in fit)
+    assert not re.search(r"SUM\(|DIVIDE|DISTINCTCOUNT|\[Amount\]|ReturnAmount", shown), "check 3 shows part of a formula"
+    assert not [f for f in report.findings if f.rule_id == catalog_rules.FIT_WORDS], "the reserved line has a result"
+    assert len(report.not_built) == 1 and report.not_built[0].startswith(f"{catalog_rules.FIT_WORDS} (R-060 3): reserved")
     assert "1 reserved check not built: not counted" in report.rollup_line()
     _, printed, _ = _scan_catalog(project, "--checks")
-    assert "definition_fit (R-060 3): reserved, not built" in printed, "--checks doesn't show the reserved line"
-    return "definition_fit: true is refused; the line always says not built, has no result and is left out of the roll-up"
+    assert "definition_words (R-060 3): reserved, not built" in printed, "--checks doesn't show the reserved line"
+    return "the words line always says not built, has no result and is out of the roll-up; check 3's 3 findings name no formula"
+
+
+@check("catalog", "catalog evidence is public and nameless: only a linked metric's three texts reach AI, never a person, a "
+                  "note, a withheld text, a made-up catalog outside a test run, or anything for a catalog or model that isn't public")
+def _():
+    import shutil
+    from countersign_core import dbt_state, settings_edit
+    source = _catalog_project("catalog_evidence")
+    _scan_catalog(source, "--read")
+    planted, withheld = f"Ask {FAKE_EMAIL} first", "a text that was withheld"
+
+    def draft(level="public", catalog_level="public", spoil=False):
+        def prepare(project):
+            for key, value in (("adapters.governance_catalog", "fixture"), ("catalog.id", "demo"),
+                               ("catalog.sensitivity", catalog_level)):
+                settings_edit.set_value(project.settings, key, value)
+            shutil.copytree(source.root / "scans" / "catalog", project.root / "scans" / "catalog")
+            if spoil:
+                path = next((project.root / "scans" / "catalog").glob("*.json"))
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                for m in saved["read"]["metrics"]:
+                    if m["display_id"] == "MET-0101":
+                        m["attributes"]["exclusion_rules"] = planted
+                    if m["display_id"] == "MET-0109":
+                        m["attributes"]["methodology"] = withheld
+                        m["withheld"] = {**(m.get("withheld") or {}), "methodology": "withheld for this test"}
+                        m["attributes"]["notes"] = "a planted note"
+                path.write_text(json.dumps(saved), encoding="utf-8")
+        root, prompts, printed = _draft_contoso(level, "claude", prepare=prepare)
+        assert prompts, "nothing was drafted, so nothing was tested"
+        logs = "\n".join(p.read_text(encoding="utf-8") for p in (root / "audit.jsonl", root / "governance" / "draft_log.jsonl"))
+        return "\n".join(prompts), printed + logs
+
+    marked = dbt_state._test_run                     # the made-up catalog is evidence only in a test run
+    try:
+        dbt_state._test_run = False
+        assert "[catalog:" not in draft()[0], "the made-up catalog was evidence outside a test run"
+        dbt_state._test_run = True
+        sent, around = draft()
+        assert "[catalog:MET-0101]" in sent and "[catalog:MET-0109]" in sent, "no catalog evidence, so nothing was tested"
+        assert "MET-0103" not in sent, "a metric no measure links to was sent"
+        people = [n for n in _catalog_person_values() if len(n) > 3 and n in sent + around]
+        assert not people, f"{len(people)} person value(s) from the catalog in a request or a log"
+        assert not re.search(r"\b(user|team):[0-9a-f]{12}\b", sent), "a hashed person reached a request"
+        sent, around = draft(spoil=True)
+        assert "[catalog:MET-0109]" in sent and "[catalog:MET-0101]" not in sent, "a text with a person inside it was sent"
+        for value in (planted, withheld, "a planted note"):
+            assert value not in sent + around, "a planted value left the catalog read"
+        for level, catalog_level in (("public", "internal"), ("public", "restricted"), ("internal", "public")):
+            assert "[catalog:" not in draft(level, catalog_level)[0], f"{catalog_level} catalog text sent for a {level} model"
+    finally:
+        dbt_state._test_run = marked
+    return ("2 linked metrics sent with no person in a request or log; a person inside a text, a withheld text and a note never "
+            "sent; none for an internal model, an internal or restricted catalog, or a made-up catalog outside a test run")
 
 
 @check("catalog", "a Countersign_MetricLink annotation moves no signature: every Power BI item's signed definition, "
@@ -5691,7 +5751,7 @@ def _():
 def _():
     # countersign_core.ledger (hashing and the role names settings.py reads) is loaded by everything that reads
     # settings; only ledger_store opens the ledger file, and signing, snapshots and the writers are what append to it.
-    reached = _loaded_by(*CATALOG_MODULES) & {f"countersign_core.{m}" for m in
+    reached = _loaded_by(*CATALOG_MODULES, *CATALOG_EVIDENCE) & {f"countersign_core.{m}" for m in
                                               ("ledger_store", "signing", "snapshots", "pbi_items", "pbi_links",
                                                "pbi_review", "model_writeback", "drafts")}
     assert not reached, f"the catalog reader loads {', '.join(sorted(reached))}"

@@ -1,10 +1,10 @@
 {
   "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
   "counts": {
-    "passed": 29,
-    "failed": 18,
+    "passed": 31,
+    "failed": 19,
     "not checked": 6,
-    "nothing to check": 6
+    "nothing to check": 9
   },
   "rows": [
     {
@@ -56,6 +56,38 @@
       "notes": [
         "no metric signed for a measure, and no metric ending"
       ]
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model contoso-sales",
+      "subject": "Sales[Net Revenue]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0101 Net revenue: a sum, shown as dollars"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model contoso-sales",
+      "subject": "Sales[Order Count]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0109 Distinct orders: a count, shown as a whole number"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model contoso-sales",
+      "subject": "Sales[Margin %]",
+      "status": "failed",
+      "reasons": [
+        "links MET-0101 Net revenue",
+        "the metric is a sum, the formula is a ratio",
+        "the metric's unit is dollars, the format shows a percentage"
+      ],
+      "notes": []
     },
     {
       "rule": "catalog.coverage.unknown_to_catalog",
@@ -155,6 +187,16 @@
       "reasons": [],
       "notes": [
         "no metric signed for a measure, and no metric ending"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model fec",
+      "subject": "fec",
+      "status": "nothing to check",
+      "reasons": [],
+      "notes": [
+        "no measure links to a catalog metric"
       ]
     },
     {
