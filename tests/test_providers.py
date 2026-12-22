@@ -22,7 +22,7 @@ from unittest import mock
 
 import yaml
 
-from tests.support import ROOT
+from tests.support import ROOT, write_safety_report
 
 import ai_gateway
 import ai_exposure_report
@@ -359,7 +359,11 @@ class ExposureReport(ProviderTest):
         gw.send("gemini", "system", self.items(), "test")
         self.set_list("[]")
         self.refused(gw, Recorder(), "gemini")
-        report = ai_exposure_report.build(self.entries(), gw, self.log, None)
+        safety = self.tmp / "ai_safety_report.json"            # made up: never the real report
+        write_safety_report(safety)
+        with mock.patch.object(ai_exposure_report, "SAFETY_REPORT", safety):
+            report = ai_exposure_report.build(self.entries(), gw, self.log, None)
+        self.assertIn("3 of 3 passed at", report)
         self.assertIn("## Provider refusals", report)
         self.assertIn("| claude | not_allowed | 2 |", report)
         self.assertIn("| ollama | not_allowed | 1 |", report)

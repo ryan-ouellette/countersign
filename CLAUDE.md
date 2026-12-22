@@ -139,6 +139,16 @@ powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1 -SkipLoad
 
 It must finish with every model and metric passing the rubric and all AI safety checks passing.
 The same checks (without the data steps) run in GitHub Actions on every push; see `docs/ci.md`.
+
+- **While fixing, re-run only what failed,** with `CI=true` and `COUNTERSIGN_OFFLINE=1` set, as the pipeline does:
+  `python -m unittest tests.test_x.Class.test_y`, or `python scripts/check_ai_safety.py --only "part of the check's name"`
+  (repeatable; `--list` prints every name). A partial safety run writes no report and never replaces the full run.
+- **One full pipeline run,** only once those pass, right before the commit.
+- **Never stop and restart a full run that's still going.** If one fails, report the failing names and the first error
+  lines, then fix and re-run only those.
+- **No fixed date in test data that is compared with the real clock or a max age.** Stamp it relative to now, as
+  `_fresh_start()` in `check_ai_safety.py` does.
+
 After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen Claude Desktop to load it.
 
 ## Key files

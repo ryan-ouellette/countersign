@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import FACT_YML, IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state
+from tests.support import FACT_YML, IDENTITY, ROOT, SIGNER, TempProject, needs_dbt_state, write_safety_report
 
 from countersign_core import ledger
 from countersign_core.app_settings import write_problems
@@ -138,8 +138,12 @@ class StatusScreen(TempProject):
     def setUp(self):
         super().setUp()
         self.sign_everything()
-        for name in ("ai_safety_report.json", "ai_exposure_report.md"):
-            shutil.copy2(ROOT / "governance" / name, self.project.governance_dir / name)
+        self.safety_report = self.project.governance_dir / "ai_safety_report.json"
+        write_safety_report(self.safety_report)                          # made up: never the real reports
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        (self.project.governance_dir / "ai_exposure_report.md").write_text(
+            f"# AI exposure report\n\nGenerated {now} from a made-up log.\n\n## Who received content\n\nNobody.\n",
+            encoding="utf-8")
         self._saved = os.environ.get(ROOT_VARIABLE)
         os.environ[ROOT_VARIABLE] = str(self.project.root)
 
@@ -204,11 +208,18 @@ class StatusScreen(TempProject):
     def test_not_checked_is_counted_next_to_passed_and_failed(self):
         text = self.text(self.run_app())
         self.assertIn("Rubric: 8 passed, 0 failed, 0 not checked.", text)
-        self.assertIn("(0 failed, 0 not checked)", text)                 # the safety checks
+        self.assertRegex(text, rf"3 of 3 AI safety checks passed at {FRIENDLY} \(0 failed, 0 not checked\)")
+        self.assertNotIn("Failing:", text)
         shutil.rmtree(self.project.dbt_dir / "target")
         text = self.text(self.run_app())
         self.assertIn("Rubric: 0 passed, 0 failed, 8 not checked.", text)
         self.assertIn("0 of 3 models signed and passing the rubric; 0 of 5 metrics usable by the AI", text)
+
+    def test_a_failed_safety_check_is_counted_and_named(self):
+        write_safety_report(self.safety_report, failing=("made-up check two",))
+        text = self.text(self.run_app())
+        self.assertRegex(text, rf"2 of 3 AI safety checks passed at {FRIENDLY} \(1 failed, 0 not checked\)")
+        self.assertIn("Failing: made-up check two", text)
 
     def test_refresh_is_the_only_control_and_nothing_changes(self):
         before = self.file_hashes()

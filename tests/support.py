@@ -95,6 +95,17 @@ MACRO_SQL = "fec_semantic/macros/parse_fec_date.sql"
 REVIEWS = "fec_semantic/seeds/filing_reviews.csv"
 
 
+def write_safety_report(path: Path, failing: tuple[str, ...] = ()) -> None:
+    """A made-up AI safety report of three checks, so no test depends on what the last real run found."""
+    results = [{"group": "leaks", "check": name, "status": "failed" if name in failing else "passed",
+                "passed": name not in failing, "detail": "made up"}
+               for name in ("made-up check one", "made-up check two", "made-up check three")]
+    failed = sum(1 for r in results if not r["passed"])
+    path.write_text(json.dumps({"checked_at": dt.datetime.now().isoformat(timespec="seconds"),
+                                "passed": len(results) - failed, "failed": failed, "not_checked": 0,
+                                "total": len(results), "results": results}), encoding="utf-8")
+
+
 class TempProject(unittest.TestCase):
     """Each test gets its own copy of the dbt project, governance files and (if present) build results."""
 

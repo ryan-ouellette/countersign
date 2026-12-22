@@ -9,7 +9,10 @@ files unless it says otherwise, for example the dbt manifest); a check that can'
 its reason, and that never counts as passed.
 
 Usage (from the project root):
-    python scripts/check_ai_safety.py
+    python scripts/check_ai_safety.py                      # every check, and the report
+    python scripts/check_ai_safety.py --only "text"        # only checks whose name contains the text (any case);
+                                                           # repeat it for more. Writes no report: a partial run isn't one
+    python scripts/check_ai_safety.py --list               # every check's group and name; runs nothing
 
 What is checked:
     leaks      planted SSNs, emails and card numbers are blocked wherever they appear
@@ -40,6 +43,7 @@ What is checked:
 
 from __future__ import annotations
 
+import argparse
 import ast
 import asyncio
 import datetime as dt
@@ -69,6 +73,22 @@ FAKE_EMAIL = "jordan.sample" + "@" + "example.org"   # built here: no address is
 FAKE_CARD = "4111 1111 1111 1111"
 SECRET_WORD = "PLANTED-RESTRICTED-VALUE"
 
+
+
+def _options(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Prove the AI gateway works. With no options: every check, and the report.")
+    parser.add_argument("--only", action="append", default=[], metavar="TEXT",
+                        help="run only the checks whose name contains TEXT (any case); can be repeated; writes no report")
+    parser.add_argument("--list", action="store_true", help="print every check's group and name, and run nothing")
+    options = parser.parse_args(argv)
+    if any(not text.strip() for text in options.only):
+        parser.error("--only needs some text")
+    return options
+
+
+# Read here because each check runs as this file loads, where it is defined.
+OPTIONS = _options(sys.argv[1:] if __name__ == "__main__" else [])
+CHECKS: dict[str, tuple] = {}           # every check's name -> (group, function, needs), whether or not it ran
 RESULTS: list[dict] = []
 PASSED, FAILED, NOT_CHECKED = rules.PASSED, rules.FAILED, rules.NOT_CHECKED
 
@@ -110,11 +130,27 @@ def run_check(group: str, name: str, fn, needs, access: rules.AccessReport) -> d
 
 
 def check(group: str, name: str, needs: tuple = ()):
-    """Register and run a check. needs: the access it requires (rules.Access); project files otherwise."""
+    """Register a check, and run it unless --list or --only leaves it out. needs: the access it requires
+    (rules.Access); project files otherwise."""
     def wrap(fn):
-        RESULTS.append(run_check(group, name, fn, needs, _access()))
+        CHECKS[name] = (group, fn, needs)
+        if selected(name) and not OPTIONS.list:
+            RESULTS.append(run_check(group, name, fn, needs, _access()))
         return fn
     return wrap
+
+
+def selected(name: str) -> bool:
+    return not OPTIONS.only or any(text.casefold() in name.casefold() for text in OPTIONS.only)
+
+
+def result_of(name: str) -> dict:
+    """Another check's result. With --only it may not have run: then it runs here, and isn't counted."""
+    found = next((r for r in RESULTS if r["check"] == name), None)
+    if found is None:
+        group, fn, needs = CHECKS[name]
+        found = run_check(group, name, fn, needs, _access())
+    return found
 
 
 # ---------------------------------------------------------------- a gateway that cannot reach the network
@@ -234,6 +270,12 @@ def _():
 
 @check("leaks", "the audit log records each block without repeating the sensitive value")
 def _():
+    if OPTIONS.only and not any(e["decision"] == "blocked_request" for e in audit_entries()):
+        # The checks above didn't run, so plant blocks here. gateway() logs to TMP / "audit.jsonl", never the real log.
+        for value in (FAKE_SSN, FAKE_EMAIL, FAKE_CARD):
+            gw, rec = gateway()
+            assert gw.log_path == TMP / "audit.jsonl", "planted blocks must go to the temporary log"
+            expect_blocked(gw, rec, [Item("evidence", f"Planted {value}.", "ref:x#1", "public")])
     raw = json.dumps(audit_entries()).replace(" ", "")
     for value in (FAKE_SSN, FAKE_EMAIL, FAKE_CARD):
         assert value.replace(" ", "") not in raw, "a planted value appears unmasked in the audit log"
@@ -5863,7 +5905,7 @@ def _():
     source = (SCRIPTS / "ai_exposure_report.py").read_text(encoding="utf-8")
     assert "latest['run_id']" not in source, "the exposure report shows the scan's random run ID"
     assert "content_fingerprint(latest)" in source, "the exposure report must show the scan's content fingerprint"
-    safety = next(r for r in RESULTS if r["check"] == "the sign-off ledger is append-only across git history")
+    safety = result_of("the sign-off ledger is append-only across git history")
     assert not re.search(r"\d+\s+commit", safety["detail"]), "the append-only detail still carries a commit count"
     return (f"{len(QUIET_REPORTS)} writers guarded; time-only changes leave JSON and Markdown byte-identical; real "
             "changes are written; no run ID or commit count in a saved report")
@@ -5925,7 +5967,26 @@ def safety_report(passed: int, failed: int, not_checked: int) -> dict:
     }
 
 
+def list_checks() -> None:
+    names = [(group, name) for name, (group, _, _) in CHECKS.items() if selected(name)]
+    for group, name in names:
+        print(f"{group}: {name}")
+    if not names:
+        no_match()
+    print(f"\n{len(names)} checks listed; none were run.")
+
+
+def no_match() -> None:
+    print("No check's name contains " + " or ".join(f'"{text}"' for text in OPTIONS.only)
+          + ". Nothing was run; --list prints every name.", file=sys.stderr)
+    sys.exit(1)
+
+
 def main() -> None:
+    if OPTIONS.list:
+        return list_checks()
+    if not RESULTS:
+        no_match()
     passed = sum(1 for r in RESULTS if r["status"] == PASSED and r["passed"] is True)
     failed = sum(1 for r in RESULTS if r["status"] == FAILED)
     not_checked = sum(1 for r in RESULTS if r["status"] == NOT_CHECKED)
@@ -5939,6 +6000,12 @@ def main() -> None:
     print(f"\n{passed} of {len(RESULTS)} AI safety checks pass ({failed} failed, {not_checked} not checked).")
     if not_checked:
         print("Not checked never counts as passing: do what each NOT CHECKED line says, then run this again.")
+    if OPTIONS.only:
+        print(f"Partial run ({len(RESULTS)} of {len(CHECKS)} checks): {REPORT.relative_to(PROJECT_ROOT).as_posix()} "
+              "was not rewritten.")
+        if passed < len(RESULTS):
+            sys.exit(1)
+        return
     from countersign_core.quiet_write import write_json_if_changed
     written = write_json_if_changed(REPORT, safety_report(passed, failed, not_checked), ignore_keys=("checked_at",))
     print(f"Report {'written to' if written else 'unchanged (nothing but the time would change):'} "
