@@ -364,15 +364,7 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    }
-   ],
-   "paging": {
-    "after": "bWV0cmljOjQ=",
-    "total": 11
-   }
-  },
-  {
-   "data": [
+    },
     {
      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
      "name": "return_rate",
@@ -449,7 +441,15 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    },
+    }
+   ],
+   "paging": {
+    "after": "bWV0cmljOjU=",
+    "total": 12
+   }
+  },
+  {
+   "data": [
     {
      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
      "name": "orders_shipped_late",
@@ -657,22 +657,13 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    }
-   ],
-   "paging": {
-    "before": "bWV0cmljOjU=",
-    "after": "bWV0cmljOjg=",
-    "total": 11
-   }
-  },
-  {
-   "data": [
+    },
     {
      "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
      "name": "candidates_targeted",
      "fullyQualifiedName": "candidates_targeted",
      "displayName": "Candidates targeted",
-     "description": "Candidates.",
+     "description": "Number of distinct FEC candidate IDs named in at least one independent expenditure, for or against, under the same rules as total_independent_expenditures. Rows with a blank candidate ID are not counted. FEC issues a separate ID for each office sought, so this counts candidacies, not people.",
      "metricType": "COUNT",
      "unitOfMeasurement": "COUNT",
      "owners": [
@@ -699,8 +690,8 @@
       "exclusions": "None.",
       "dataSource": "FEC bulk independent expenditures, 2024 cycle"
      },
-     "version": 0.2,
-     "updatedAt": 1766401003000,
+     "version": 0.3,
+     "updatedAt": 1766401103000,
      "updatedBy": "fec-analysts",
      "deleted": false,
      "metricExpression": {
@@ -765,10 +756,11 @@
       "metricId": "MET-0004",
       "exclusions": "None.",
       "dataSource": "FEC bulk independent expenditures, 2024 cycle",
-      "numerator": "independent_expenditures_opposing"
+      "numerator": "independent_expenditures_opposing",
+      "denominator": "total_independent_expenditures"
      },
-     "version": 0.2,
-     "updatedAt": 1766401004000,
+     "version": 0.3,
+     "updatedAt": 1766401104000,
      "updatedBy": "fec-analysts",
      "deleted": false,
      "metricExpression": {
@@ -801,7 +793,16 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    },
+    }
+   ],
+   "paging": {
+    "before": "bWV0cmljOjY=",
+    "after": "bWV0cmljOjEw",
+    "total": 12
+   }
+  },
+  {
+   "data": [
     {
      "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
      "name": "super_pac_independent_expenditures",
@@ -868,11 +869,78 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
+    },
+    {
+     "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+     "name": "independent_expenditures_supporting",
+     "fullyQualifiedName": "independent_expenditures_supporting",
+     "displayName": "Independent expenditures supporting",
+     "description": "Total dollars of independent expenditures reported to support a candidate for the 2024 cycle, in US dollars. Excludes spending opposing candidates and rows without a support or oppose code. Counts each transaction once after amendments. Shows no value when there is no supporting spending.",
+     "metricType": "SUM",
+     "unitOfMeasurement": "DOLLARS",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e5",
+       "type": "team",
+       "name": "fec-analysts",
+       "fullyQualifiedName": "fec-analysts",
+       "displayName": "FEC Analysts",
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/teams/9d0c0000-0000-4000-8000-0000000000e5"
+      }
+     ],
+     "reviewers": [],
+     "domains": [],
+     "tags": [],
+     "entityStatus": "In Review",
+     "extension": {
+      "models": [
+       "fec"
+      ],
+      "metricId": "MET-0006",
+      "exclusions": "Excludes spending opposing candidates and rows without a support or oppose code, as well as rows from filings that were later amended and filings set aside in seeds/filing_reviews.csv.",
+      "dataSource": "FEC bulk independent expenditures, 2024 cycle"
+     },
+     "version": 0.3,
+     "updatedAt": 1766401106000,
+     "updatedBy": "fec-analysts",
+     "deleted": false,
+     "metricExpression": {
+      "language": "External",
+      "code": "CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = \"support\")"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/b505502e-5c2a-434d-ab64-a0259655e18a",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     }
     }
    ],
    "paging": {
-    "before": "bWV0cmljOjk=",
-    "total": 11
+    "before": "bWV0cmljOjEx",
+    "total": 12
    }
   }
  ]

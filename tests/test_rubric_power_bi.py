@@ -9,7 +9,7 @@ import unittest
 
 from tests.support import ROOT
 
-from countersign_core import catalog, catalog_fixture, ledger, metric_link, pbi_items, pbi_links
+from countersign_core import catalog, catalog_entry, catalog_fixture, ledger, metric_link, pbi_items, pbi_links, snapshots
 from countersign_core.fingerprint import fingerprint
 from countersign_core.project import Project
 from countersign_core.rubric import load_rubric, rubric_version
@@ -63,7 +63,10 @@ class SignedItemsStaySigned(unittest.TestCase):
         links = {i for i in signed if metric_link.is_link(i)}          # so do these (C8c), judged with the committed catalog
         found = {s.item: s for s in pbi_links.statuses(self.project, models, self._catalog())}
         self.assertEqual({i: found[i].status for i in links if found[i].status not in (ledger.SIGNED, pbi_links.NOT_IN_MODEL)}, {})
-        signed -= power_bi | links
+        entries = {i for i in signed if catalog_entry.is_entry(i) or catalog_entry.is_shell(i)}      # and these (C8d): no rubric voids one
+        latest = ledger.latest_by_item(ledger.entries(self._store()))
+        self.assertEqual({i for i in entries if snapshots.read_snapshot(self.project, latest[i]["fingerprint"]) is None}, set())
+        signed -= power_bi | links | entries
         statuses = {i: self.result.statuses[i].status for i in signed if i in self.result.statuses}
         self.assertEqual(set(statuses), signed, "a signed item is no longer found in the project")
         self.assertEqual({i: s for i, s in statuses.items() if s != ledger.SIGNED}, {})
@@ -71,7 +74,7 @@ class SignedItemsStaySigned(unittest.TestCase):
         self.assertEqual(self.result.by_status(ledger.EDITED), [])
 
     def _catalog(self):
-        """The made-up catalog as committed (it has the owner's five FEC metrics under their real IDs), so no saved read is needed."""
+        """The made-up catalog as committed (it has the owner's six FEC metrics under their real IDs), so no saved read is needed."""
         config = catalog.config_for(self.project)
         read = catalog_fixture.FixtureCatalog(ROOT / catalog_fixture.FIXTURE_DIR, config).read()
         return pbi_links.Catalog(key=read.catalog_key, metrics={m["uid"]: m for m in read.as_dict()["metrics"]})

@@ -39,6 +39,11 @@ find **59 passed, 0 failed, 0 not checked, 49 nothing to check**, and Desktop ch
 `Independent Expenditures.tmdl` (14 lines added), then opened and saved the model in Desktop, which kept the file byte for byte. The
 checks still find 59 passed, 0 failed, 0 not checked.
 
+**Two measures added (2026-12-22, C8e).** *Share of Spending Opposing* and *Independent Expenditures Supporting* were added to
+`Independent Expenditures.tmdl`; the owner signed and wrote their descriptions, endings and links, then opened and saved the model in
+Desktop. Desktop added a trailing space to three blank `///` lines, which voids no signature. The model has 6 measures, and the checks find
+**61 passed, 0 failed, 0 not checked, 49 nothing to check**.
+
 ## Why Parquet
 
 Desktop can't read the DuckDB file (`data/fec.duckdb`) without an ODBC driver. An ODBC driver needs administrator

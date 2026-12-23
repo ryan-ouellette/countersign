@@ -2,7 +2,7 @@
  "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/attributes?limit=50: every attribute of those assets.",
  "answers": [
   {
-   "total": 91,
+   "total": 99,
    "offset": 0,
    "limit": 50,
    "results": [
@@ -709,7 +709,7 @@
    ]
   },
   {
-   "total": 91,
+   "total": 99,
    "offset": 50,
    "limit": 50,
    "results": [
@@ -963,7 +963,7 @@
       "id": "ca0430c7-dc91-497e-bd0c-3d27145c3602",
       "resourceType": "Asset"
      },
-     "value": "Candidates."
+     "value": "Number of distinct FEC candidate IDs named in at least one independent expenditure, for or against, under the same rules as total_independent_expenditures. Rows with a blank candidate ID are not counted. FEC issues a separate ID for each office sought, so this counts candidacies, not people."
     },
     {
      "id": "a77a0000-0000-4000-8000-000000000215",
@@ -1162,6 +1162,20 @@
      "value": "FEC bulk independent expenditures, 2024 cycle"
     },
     {
+     "id": "a77a0000-0000-4000-8000-000000000238",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000063",
+      "resourceType": "AttributeType",
+      "name": "Denominator"
+     },
+     "asset": {
+      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
+      "resourceType": "Asset"
+     },
+     "value": "total_independent_expenditures"
+    },
+    {
      "id": "a77a0000-0000-4000-8000-000000000229",
      "resourceType": "Attribute",
      "type": {
@@ -1255,6 +1269,104 @@
      },
      "asset": {
       "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
+      "resourceType": "Asset"
+     },
+     "value": "FEC bulk independent expenditures, 2024 cycle"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000239",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000002",
+      "resourceType": "AttributeType",
+      "name": "Definition"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+      "resourceType": "Asset"
+     },
+     "value": "Total dollars of independent expenditures reported to support a candidate for the 2024 cycle, in US dollars. Excludes spending opposing candidates and rows without a support or oppose code. Counts each transaction once after amendments. Shows no value when there is no supporting spending."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000240",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000004",
+      "resourceType": "AttributeType",
+      "name": "Metric ID"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+      "resourceType": "Asset"
+     },
+     "value": "MET-0006"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000241",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000006",
+      "resourceType": "AttributeType",
+      "name": "Calculation Type"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+      "resourceType": "Asset"
+     },
+     "value": "SUM"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000242",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000008",
+      "resourceType": "AttributeType",
+      "name": "Unit"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+      "resourceType": "Asset"
+     },
+     "value": "DOLLARS"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000243",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000010",
+      "resourceType": "AttributeType",
+      "name": "Calculation Methodology"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+      "resourceType": "Asset"
+     },
+     "value": "CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = \"support\")"
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000244",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000012",
+      "resourceType": "AttributeType",
+      "name": "Exclusion Criteria"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+      "resourceType": "Asset"
+     },
+     "value": "Excludes spending opposing candidates and rows without a support or oppose code, as well as rows from filings that were later amended and filings set aside in seeds/filing_reviews.csv."
+    },
+    {
+     "id": "a77a0000-0000-4000-8000-000000000245",
+     "resourceType": "Attribute",
+     "type": {
+      "id": "a7700000-0000-4000-8000-000000000014",
+      "resourceType": "AttributeType",
+      "name": "Data Source"
+     },
+     "asset": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
       "resourceType": "Asset"
      },
      "value": "FEC bulk independent expenditures, 2024 cycle"

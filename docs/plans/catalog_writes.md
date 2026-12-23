@@ -1,7 +1,7 @@
 # C8d: writing signed work to the catalog
 
 **Status: approved by the owner on 2026-12-22, with all twelve recommendations (section 17) and the seven calls in section 2.2.**
-**P1 is done** (2026-12-22): the seven calls match OpenMetadata's own API description (below). **Commits 1 to 3 are built.** **P2 is
+**P1 is done** (2026-12-22): the seven calls match OpenMetadata's own API description (below). **All four commits are built, so C8d, C8e and C8 are done.** **P2 is
 done** (2026-12-22): a new metric is Approved at once, and the owner approved what that changes (below and section 6). The plan builds on `docs/plans/catalog.md` section 15 (the outline of C8d) and section 3 (the split), and on C8b and C8c
 (`catalog_openmetadata.md`, `catalog_links.md`).
 
@@ -51,6 +51,21 @@ on a condition counts as missing when it is needed, and as too much when it isn'
   person" until the live call has its own yes. `review_catalog.py person` makes the hash.
 - The Collibra payloads take the writer's own changes (`MetricChange`, `NewMetric`). The ID of a new asset is only known from Collibra's answer, so
   its fields are a second step.
+
+**What your real run showed (commit 4, C8e, 2026-12-22).** Eight signatures (ledger 112), and four writes to the catalog: MET-0003's
+description, MET-0004's denominator, a new metric (MET-0006 Independent expenditures supporting) and then its two remaining fields. In the
+model: two new measures with their descriptions, endings and link annotations.
+
+- The catalog took the seven calls as planned. The formula went in as `External`, and the new metric came back **Approved** at once.
+- "Approved by catalog default, nobody signed off" showed in the write report and in the first read after it. It **cleared with the read made
+  while the metric was In Review**.
+- Your catalog's last checks: **51 passed, 5 failed, 9 not checked, 1 nothing to check**. Two failures are your catalog's, the missing metric
+  tables of `fec` and `fec-archive`; the other three are the made-up Contoso model's unsigned links. The made-up catalog: 70 / 13 / 6 / 4, as expected.
+- The AI provider was busy and timed out; a lighter model of the same provider wrote the drafts.
+- Power BI Desktop added a trailing space to three blank description lines. No signature noticed, because spacing may differ.
+- `match` says "the same calculation, unit and column" of a measure that also has a filter. A person has to look at the filter.
+- **Two fixes.** An AI draft that cites its metric's own catalog text was reported as "changed since signing" once that same entry had been
+  written; it now says so only when something else changed. And the bulk summary says "catalog entries", not "catalog_entrys".
 
 After C8d, a person can sign what a catalog metric should say, and Countersign writes exactly that into the catalog. A Power BI
 measure with no metric can become a new one: checked for a match, signed lightly, created, linked, then signed in full.

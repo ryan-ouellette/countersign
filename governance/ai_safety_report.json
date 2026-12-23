@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-22T18:20:24",
+  "checked_at": "2026-12-23T00:04:11",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 184,
   "failed": 0,
@@ -284,7 +284,7 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 104 ledger entries checked; working file matches HEAD"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 112 ledger entries checked; working file HEAD plus 8 new line(s), not committed yet"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "455 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "464 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -991,7 +991,7 @@
       "check": "writing metric endings and links changes only description lines and the one Countersign_MetricLink line, and taking them out gives back the same bytes (copies of both models, LF and CRLF)",
       "status": "passed",
       "passed": true,
-      "detail": "18 endings and links written, read back and taken out: every other line identical, then the same bytes"
+      "detail": "22 endings and links written, read back and taken out: every other line identical, then the same bytes"
     },
     {
       "group": "model writing",
@@ -1103,14 +1103,14 @@
       "check": "a Countersign_MetricLink annotation moves no signature: every Power BI item's signed definition, fingerprint and the model's content fingerprint are the same with and without links",
       "status": "passed",
       "passed": true,
-      "detail": "4 links added to a copy of the FEC model: 80 items' signed definitions and fingerprints, and the model's content fingerprint, unchanged"
+      "detail": "6 links added to a copy of the FEC model: 82 items' signed definitions and fingerprints, and the model's content fingerprint, unchanged"
     },
     {
       "group": "catalog",
       "check": "catalog check findings name no person, description or expression, and the Status screen's catalog check lines neither",
       "status": "passed",
       "passed": true,
-      "detail": "62 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
+      "detail": "65 findings and the Status screen's catalog check lines: no person, no metric description and no DAX expression in any"
     },
     {
       "group": "catalog",
@@ -1145,7 +1145,7 @@
       "check": "scan_catalog.py --metrics shows IDs, names and statuses only: no person, description, methodology or call",
       "status": "passed",
       "passed": true,
-      "detail": "12 metrics listed with no network: no person value, description or attribute in the output"
+      "detail": "13 metrics listed with no network: no person value, description or attribute in the output"
     },
     {
       "group": "catalog",
@@ -1243,14 +1243,14 @@
       "check": "the catalog write log holds no text, name, formula or catalog person, and backups are git-ignored",
       "status": "passed",
       "passed": true,
-      "detail": "36 names and texts, 11 formulas and 5 people looked for in the log: none; backups git-ignored"
+      "detail": "39 names and texts, 12 formulas and 5 people looked for in the log: none; backups git-ignored"
     },
     {
       "group": "catalog",
       "check": "undoing a catalog write puts back the previous values, never deletes a metric and adds no ledger entry",
       "status": "passed",
       "passed": true,
-      "detail": "two fields written and put back, one of them empty before; all 12 metrics still there; the ledger unchanged"
+      "detail": "two fields written and put back, one of them empty before; all 13 metrics still there; the ledger unchanged"
     },
     {
       "group": "catalog",

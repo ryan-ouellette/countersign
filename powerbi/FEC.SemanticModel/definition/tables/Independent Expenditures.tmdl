@@ -3,7 +3,7 @@ table 'Independent Expenditures'
 	lineageTag: 4e7937fe-1a17-4b51-b647-cfa3889761fc
 
 	/// Total dollars of independent expenditures reported to the FEC for the 2024 cycle, counting each transaction once after amendments.
-	///
+	/// 
 	/// Metric: Total independent expenditures (MET-0001)
 	measure 'Total Independent Expenditures' = SUM('Independent Expenditures'[amount])
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
@@ -13,7 +13,7 @@ table 'Independent Expenditures'
 		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"370336f8-b9a0-4d04-8987-7ac7187f2ea1","id":"MET-0001","signed":"sha256:cf0e3ff2"}
 
 	/// Total dollars of independent expenditures reported to defeat a candidate for the 2024 cycle, in US dollars. Excludes spending supporting candidates and rows lacking a support or oppose code. Counts money spent to defeat a candidate once after amendments, showing $0 rather than blank when there is no opposing spending.
-	///
+	/// 
 	/// Metric: Independent expenditures opposing (MET-0002)
 	measure 'Independent Expenditures Opposing' = CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose")
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
@@ -23,7 +23,7 @@ table 'Independent Expenditures'
 		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"12816900-ab39-4232-af60-908778aaf5db","id":"MET-0002","signed":"sha256:baab0c08"}
 
 	/// Number of distinct candidates that independent expenditures supported or opposed, counted by FEC candidate ID.
-	///
+	/// 
 	/// Metric: Candidates targeted (MET-0003)
 	measure 'Candidates Targeted' = DISTINCTCOUNT('Independent Expenditures'[candidate_id])
 		formatString: #,0
@@ -40,6 +40,26 @@ table 'Independent Expenditures'
 		lineageTag: 327ff638-1e7a-46a1-a34e-c3b8541d2f99
 
 		annotation Countersign_MetricLink = {"v":1,"classification":"supporting_measure","signed":"sha256:a49b5081"}
+
+	/// Share of independent expenditure dollars spent to oppose federal candidates. Opposing spending is divided by all independent expenditures, supporting spending and rows without a support or oppose code included. Shown as a percentage. Shows 0 when a slice has spending but none of it opposes, and no value when there is no spending at all.
+	/// 
+	/// Metric: Share of spending opposing (MET-0004)
+	measure 'Share of Spending Opposing' = DIVIDE([Independent Expenditures Opposing] + 0, [Total Independent Expenditures])
+		formatString: 0.0%
+		displayFolder: Spending
+		lineageTag: 4b51dae2-dd44-422c-91d0-e6633c9f1a24
+
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"7a7d34ba-5c82-4ed2-9524-c71b90030e8b","id":"MET-0004","signed":"sha256:8e6a31cf"}
+
+	/// Total dollars of independent expenditures reported to support a candidate for the 2024 cycle, in US dollars. Excludes spending opposing candidates and rows without a support or oppose code. Counts each transaction once after amendments. Shows no value when there is no supporting spending.
+	/// 
+	/// Metric: Independent expenditures supporting (MET-0006)
+	measure 'Independent Expenditures Supporting' = CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "support")
+		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
+		displayFolder: Spending
+		lineageTag: 0e79a31a-4fb3-41a1-a1a3-6ad359ae0ea0
+
+		annotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"b505502e-5c2a-434d-ab64-a0259655e18a","id":"MET-0006","signed":"sha256:f525ee85"}
 
 	column ie_id
 		dataType: string

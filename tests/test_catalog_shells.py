@@ -123,7 +123,7 @@ class MatchAndShell(ShellProject):
         code, out = self.review("match", "--model", "Contoso-Sales")
         self.assertEqual(code, 0, out)
         for said in ("SAME NAME  MET-0101 Net revenue (Approved)", "Next: sign the link. A new metric is refused.",
-                     "NEAR       MET-0103 Average order value (In Review): 3 of 4 words", '--not MET-0103', "Compared with 12 metrics in read"):
+                     "NEAR       MET-0103 Average order value (In Review): 3 of 4 words", '--not MET-0103', "Compared with 13 metrics in read"):
             self.assertIn(said, out)
         self.assertNotIn("jordan", out.lower())
         self.assertNotIn("_Rows", out)                                 # a supporting measure needs no metric

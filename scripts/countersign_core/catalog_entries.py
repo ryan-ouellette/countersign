@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import catalog_entry, catalog_rules, catalog_write_log, ledger, metric_ending, model_drafting as md, model_write_log
+from . import catalog_entry, catalog_evidence, catalog_rules, catalog_write_log, ledger, metric_ending, model_drafting as md, model_write_log
 from . import pbi_items, pbi_links, rules, snapshots
 from .catalog_entry import AI_DRAFT, DBT, FIELDS, FROM_AI, MEASURE, TYPED, clean, same_words
 from .catalog_entry_file import EntryError, current as _current, entry_path, logged_draft, read_entry, signable, write_entry
@@ -363,6 +363,25 @@ def cited_now(state: State, uid: str, eid: str) -> tuple[str | None, str | None,
     return None, None, why
 
 
+def _since_signing(state: State, uid: str, cited: Mapping[str, Any], signed: Mapping[str, Mapping[str, Any]]) -> tuple[str | None, str | None]:
+    """(what happened to a source that a signed AI draft cites, why that can't be checked). (None, None): it says the same. When the
+    source is the metric's own catalog text, writing this entry changed it, and that alone is no change worth a look."""
+    text, _, why = cited_now(state, uid, cited["id"])
+    if why:
+        return None, why
+    if text is not None and value_sha(text) == cited["excerpt_sha256"]:
+        return None, None
+    metric = state.catalog.metrics.get(uid)
+    if text is not None and metric is not None and catalog_evidence.names(metric, cited["id"]):
+        ours = [a for a in ("description", "exclusion_rules") if a in signed and same_words(_current(metric, a), signed[a]["value"])]
+        if any(value_sha(catalog_evidence.text_without(metric, some) or "") == cited["excerpt_sha256"]
+               for some in ([a] for a in ours)) or value_sha(catalog_evidence.text_without(metric, ours) or "") == cited["excerpt_sha256"]:
+            return None, None
+        if "description" in ours:                                  # what it said before this entry replaced it isn't kept
+            return "is the metric's own text, and this entry replaced part of it", None
+    return "changed", None
+
+
 def _draft_problems(state: State, attribute: str, value: str, written: Mapping[str, Any], metric: Mapping[str, Any], kept: Mapping[str, dict],
                     result: ToSign) -> None:
     """An AI draft is signed as the AI wrote it, citing what it cited, and every source still has to say it. Changed by a person, it
@@ -376,11 +395,11 @@ def _draft_problems(state: State, attribute: str, value: str, written: Mapping[s
             result.problems.append(f"{attribute}: it isn't the draft that was signed. Draft it again, or set from: typed")
             return
         for e in evidence:
-            text, _, why = cited_now(state, metric["uid"], e["id"])
+            what, why = _since_signing(state, metric["uid"], e, kept)
             if why:
                 result.not_checked.append(f"{attribute}: {e['id']}: {why}")
-            elif text is None or value_sha(text) != e["excerpt_sha256"]:
-                result.attention.append(f"{attribute}: {e['id']} changed since the draft was signed: read it again")
+            elif what:
+                result.attention.append(f"{attribute}: {e['id']} {what} since the draft was signed: read it again")
         return
     logged = logged_draft(state.project, result.key, attribute, written["drafted_at"])
     if logged is None:
@@ -656,11 +675,11 @@ def _source_notes(state: State, definition: Mapping[str, Any]) -> list[str]:
             continue
         if signed["from"] in FROM_AI:
             for e in signed["evidence"]:
-                text, _, why = cited_now(state, definition["metric"], e["id"])
+                what, why = _since_signing(state, definition["metric"], e, definition["fields"])
                 if why:
                     found.append(f"{attribute}: whether {e['id']} changed isn't checked")
-                elif text is None or value_sha(text) != e["excerpt_sha256"]:
-                    found.append(f"{attribute}: {e['id']} changed since signing")
+                elif what:
+                    found.append(f"{attribute}: {e['id']} {what} since signing")
             continue
         source = source_now(state, signed["from"], attribute)
         if source.not_checked:

@@ -574,12 +574,12 @@ class Fec(TempProject):
     def prepared(self):
         return [dm.Prepared(self.gateway, "gemini", self.fec.context, c) for c in md.chunks(self.fec.targets, 20)]
 
-    def test_42_items_3_requests_33_with_their_own_dbt_description(self):
+    def test_44_items_3_requests_34_with_their_own_dbt_description(self):
         ready = self.prepared()
         self.assertEqual([(p.request.table.name, len(p.request.targets)) for p in ready],
-                         [("Candidates", 12), ("Committees", 13), ("Independent Expenditures", 17)])
+                         [("Candidates", 12), ("Committees", 13), ("Independent Expenditures", 19)])
         basis = [md.may_cite(p.request, t, p.released) for p in ready for t in p.request.targets]
-        self.assertEqual((len(basis), basis.count("own")), (42, 33))
+        self.assertEqual((len(basis), basis.count("own")), (44, 34))
 
     def test_evidence_by_source(self):
         own = {}
@@ -596,7 +596,7 @@ class Fec(TempProject):
         with contextlib.redirect_stdout(io.StringIO()):
             dm.draft(self.project, self.gateway, "gemini", [self.fec], sleep=lambda s: None, clock=lambda: 0.0)
         saved = [md.load_saved(p) for p in md.drafts_root(self.project).glob("fec/pbi-*.yml")]
-        self.assertEqual((len(saved), sum(s["basis"] == "cited" for s in saved)), (42, 29))   # it cites columns only
+        self.assertEqual((len(saved), sum(s["basis"] == "cited" for s in saved)), (44, 29))   # it cites columns only
         for e in DraftingProject.lines(self.project.root / "audit.jsonl"):
             self.assertEqual((e["model_levels"], set(e["sent_by_sensitivity"])), ({"fec": "public"}, {"public"}))
 

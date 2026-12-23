@@ -360,7 +360,7 @@ class Batch(LinkProject):
 
 
 class FecModel(LinkProject):
-    def test_the_fec_models_four_measures_are_all_offered(self):
+    def test_the_fec_models_six_measures_are_all_offered(self):
         copy_fec_model(self.project.root)
         self.set("model_source.folders", [{"folder": "powerbi/FEC.SemanticModel", "sensitivity": "public",
                                            "lowered_because": "Public FEC data", "owner": "sam-sample"}])
@@ -371,8 +371,10 @@ class FecModel(LinkProject):
             "Total Independent Expenditures": "signed as: MET-0001 Total independent expenditures",
             "Independent Expenditures Opposing": "signed as: MET-0002 Independent expenditures opposing",
             "Candidates Targeted": "signed as: MET-0003 Candidates targeted",
+            "Share of Spending Opposing": "signed as: MET-0004 Share of spending opposing",
+            "Independent Expenditures Supporting": "signed as: MET-0006 Independent expenditures supporting",
             "_Rows": "signed as: a supporting measure, no metric"})
-        self.assertEqual((batch.left_out, len(self.write(batch).written)), ([], 4))
+        self.assertEqual((batch.left_out, len(self.write(batch).written)), ([], 6))
 
 
 class Statuses(LinkProject):

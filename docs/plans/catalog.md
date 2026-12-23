@@ -21,6 +21,9 @@ questions 2 and 4). **Its commit 1 is built:** the read-only client for the owne
 built** (the link and its signature), and so is **commit 2** (the metric ending and its writer). It changes section 5 below in three ways: the catalog key comes from `catalog.id`, the
 supporting choice is signed with a `classification` in the same annotation, and `signed` holds 8 hex characters.
 
+**C8d and C8e have one plan,** `docs/plans/catalog_writes.md` (approved 2026-12-22 with all twelve recommendations). **All four commits are
+built, the owner's real run included, so C8 is done.**
+
 **C8a commit 1 is built.** Built differently from the text below:
 
 - The `catalog:` block arrives in steps, so no setting is there before something reads it: commit 1 adds `sensitivity`,

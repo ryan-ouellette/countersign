@@ -2,7 +2,7 @@
  "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/responsibilities?limit=50: owners by role (people and one group, restricted).",
  "answers": [
   {
-   "total": 15,
+   "total": 16,
    "offset": 0,
    "limit": 50,
    "results": [
@@ -254,6 +254,23 @@
      },
      "baseResource": {
       "id": "ac4442f5-f7eb-48ff-b063-e7f151478eea",
+      "resourceType": "Asset"
+     },
+     "owner": {
+      "id": "9d0c0000-0000-4000-8000-0000000000e5",
+      "resourceType": "UserGroup"
+     }
+    },
+    {
+     "id": "5e5e0000-0000-4000-8000-000000000206",
+     "resourceType": "Responsibility",
+     "role": {
+      "id": "00000000-0000-0000-0000-000000005040",
+      "resourceType": "Role",
+      "name": "Business Owner"
+     },
+     "baseResource": {
+      "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
       "resourceType": "Asset"
      },
      "owner": {

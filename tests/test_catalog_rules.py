@@ -10,18 +10,21 @@ import io
 import json
 import shutil
 import unittest
+from unittest import mock
 
 from tests.support import MODEL_FIXTURE_REL, ROOT, ScanProject
 
 import scan_catalog
 from countersign_core import catalog_rules as R
 from countersign_core import catalog_store as S
-from countersign_core import pbi_links, pbip_model as pm
+from countersign_core import dbt_state, pbi_links, pbip_model as pm
 from countersign_core import rules, settings_edit, tmdl
 from countersign_core.service_scan import identity_patterns
 from countersign_core.settings import SettingsError, load_settings
 
 SALES = "model contoso-sales"
+MANIFEST = ROOT / "fec_semantic" / "target" / "manifest.json"
+HAS_MANIFEST = MANIFEST.exists()
 KEY = "adce0b99"                                    # the made-up catalog's key
 A = lambda n: f"3f2b6c1e-0000-4000-8000-0000000000a{n}"       # noqa: E731
 LINK = '\t\tannotation Countersign_MetricLink = {"v":1,"catalog":"adce0b99","metric":"%s","id":"%s","signed":null}\n'
@@ -71,19 +74,30 @@ class CatalogChecksTest(ScanProject):
 
     def test_the_results_match_the_pinned_rows_for_the_made_up_catalog(self):
         expected = R.expected_rows(self.project)
-        rows = [r for r in expected["rows"] if r["group"] != "model fec"]      # this project reads only Contoso
+        rows = [r for r in expected["rows"] if r["group"] != "model fec" and r["rule"] != "catalog.entry.held"]
+        # this project reads only Contoso, and its ledger has no signed entry
         self.assertEqual(R.compare_expected(self.report(), {"rows": rows}, {r["group"] for r in rows}), [])
-        self.assertEqual(self.report().counts(), {"passed": 31, "failed": 14, "not checked": 8, "nothing to check": 4})
+        self.assertEqual(self.report().counts(), {"passed": 36, "failed": 12, "not checked": 8, "nothing to check": 4})
 
+    @unittest.skipUnless(HAS_MANIFEST, "needs the dbt manifest (dbt parse): signed entries cite dbt")
     def test_the_pipelines_comparison_with_the_fec_model_too(self):
-        # the FEC model's links are signed in the real ledger, so this throwaway project gets a copy of it
-        shutil.copy2(ROOT / "governance" / "signoffs.jsonl", self.project.root / "governance" / "signoffs.jsonl")
+        # the FEC links and entries are signed in the real ledger and cite the dbt project, so this throwaway project gets copies of
+        # both, as in CI: a manifest, no build results, and stand-ins not accepted
+        for name in ("signoffs.jsonl", "catalog_writes.jsonl", "model_writes.jsonl"):
+            shutil.copy2(ROOT / "governance" / name, self.project.root / "governance" / name)
+        dbt = self.project.root / "fec_semantic"
+        for part in ("models", "macros", "seeds", "tests"):
+            shutil.copytree(ROOT / "fec_semantic" / part, dbt / part)
+        shutil.copy2(ROOT / "fec_semantic" / "dbt_project.yml", dbt / "dbt_project.yml")
+        (dbt / "target").mkdir()
+        shutil.copy2(MANIFEST, dbt / "target" / "manifest.json")
         shutil.copytree(ROOT / "governance" / "signed", self.project.root / "governance" / "signed", dirs_exist_ok=True)
         self.set("model_source.folders", [MODEL_FIXTURE_REL, str(ROOT / "powerbi" / "FEC.SemanticModel")])
-        code, out = self.run_cli("--checks", "--expect-fixture")
+        with mock.patch.object(dbt_state, "stand_ins_accepted", lambda: False):
+            code, out = self.run_cli("--checks", "--expect-fixture")
         self.assertEqual(code, 0, out)
-        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (76 rows;", out)
-        self.assertIn("[FAIL] catalog.metric_table  fec: 3 business-metric measures, no table with a METRIC_ID column.", out)
+        self.assertIn("The catalog checks match fixtures/catalog/contoso/expected_checks.json (93 rows;", out)
+        self.assertIn("[FAIL] catalog.metric_table  fec: 5 business-metric measures, no table with a METRIC_ID column.", out)
 
     def test_a_difference_from_the_pinned_rows_exits_3(self):
         self.edit_sales(self.link_line(A(2), "MET-0109"), "")
@@ -98,7 +112,7 @@ class CatalogChecksTest(ScanProject):
         self.assertIn("catalog.coverage.definition_words (R-060 3): reserved, not built (a person compares the words when "
                       "signing a link); not in the roll-up", out)
         self.assertIn("contoso-sales: links: 3 found in the model, 0 signed and in the model", out)
-        self.assertIn("Catalog checks: 31 passed, 14 failed, 8 not checked, 4 nothing to check (1 reserved check not built: "
+        self.assertIn("Catalog checks: 36 passed, 12 failed, 8 not checked, 4 nothing to check (1 reserved check not built: "
                       "not counted). Not checked never counts as passing.", out)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, out)
@@ -344,7 +358,7 @@ class CatalogChecksTest(ScanProject):
         self.assertIn("catalog.coverage.definition_words (R-060 3): reserved, not built (a person compares the words when "
                       "signing a link); not in the roll-up",
                       section.check_lines)
-        self.assertEqual(len(section.check_failed), 14)
+        self.assertEqual(len(section.check_failed), 12)
         joined = "\n".join(section.check_lines + section.check_failed + section.check_not_checked)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, joined)

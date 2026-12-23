@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from . import catalog_store, dbt_state, metric_link
 from .catalog import catalog_key_for
@@ -81,6 +81,20 @@ def _definition(metric: Mapping[str, Any], eid: str) -> Definition | None:
         return None
     name = text("display_name", metric.get("display_name")) or text("name", metric.get("name"))
     return Definition(eid, metric["uid"], f"{name}. {said}" if name else said)
+
+
+def names(metric: Mapping[str, Any], eid: str) -> bool:
+    """Whether an evidence ID is this metric's own definition."""
+    return eid in (PREFIX + str(metric.get("display_id")), PREFIX + metric["uid"])
+
+
+def text_without(metric: Mapping[str, Any], attributes: Iterable[str]) -> str | None:
+    """A metric's evidence as it reads with these fields empty."""
+    left_out = set(attributes)
+    bare = {**metric, "description": None if "description" in left_out else metric.get("description"),
+            "attributes": {a: v for a, v in (metric.get("attributes") or {}).items() if a not in left_out}}
+    found = _definition(bare, PREFIX + metric["uid"])
+    return found.text if found else None
 
 
 def load(project: Project, now: dt.datetime | None = None) -> CatalogEvidence:

@@ -308,6 +308,11 @@ class Signing(EntryProject):
         for name in ("MET-0103", ENTRY + AVERAGE, AVERAGE):
             both = plan_batch(self.project, "sam-sample", ENTRIES, (name,), identity=SAM)
             self.assertEqual(set(self.ids(both)), {ENTRY + NET, ENTRY + AVERAGE}, name)
+        for shown, words in ((batch, "contoso-sales: 1 catalog entry\n"), (both, "contoso-sales: 2 catalog entries\n")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                sign.show_batch(shown)
+            self.assertIn(words, out.getvalue())
         commit_batch(both, reviewed=True, count=2)
         self.intact()
         self.assertEqual([bool(e.get("batch_exception")) for e in self.entries()], [False, True])
@@ -404,6 +409,12 @@ class FromDbt(TempProject):
         subprocess.run(["git", "init", "-q", str(self.project.root)], check=True, capture_output=True, timeout=60)
         settings_edit.set_value(self.project.settings, "model_source.folders", [
             {"folder": "powerbi/FEC.SemanticModel", "sensitivity": "public", "owner": SIGNER}])
+        path = self.project.root / "fixtures" / "catalog" / "contoso" / "openmetadata" / "metrics.json"
+        answers = json.loads(path.read_text(encoding="utf-8"))       # as the catalog was before the owner's real run (C8e)
+        metrics = {(m.get("extension") or {}).get("metricId"): m for page in answers["answers"] for m in page["data"]}
+        metrics["MET-0003"]["description"] = "Candidates."
+        del metrics["MET-0004"]["extension"]["denominator"]
+        path.write_text(json.dumps(answers), encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(scan_catalog.main(["--read"], project=self.project), 0)
 

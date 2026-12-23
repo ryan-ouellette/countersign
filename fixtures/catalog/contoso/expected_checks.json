@@ -1,8 +1,8 @@
 {
   "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
   "counts": {
-    "passed": 50,
-    "failed": 16,
+    "passed": 70,
+    "failed": 13,
     "not checked": 6,
     "nothing to check": 4
   },
@@ -165,7 +165,7 @@
       "subject": "fec",
       "status": "failed",
       "reasons": [
-        "3 business-metric measures, no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
+        "5 business-metric measures, no table with a METRIC_ID column. Countersign never adds one: the model's developer does (docs/catalog_checks.md)"
       ],
       "notes": []
     },
@@ -210,6 +210,26 @@
       ]
     },
     {
+      "rule": "catalog.link.signed",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Share of Spending Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "signed as MET-0004 Share of spending opposing; In Review in the catalog. A link doesn't need an approved metric"
+      ]
+    },
+    {
+      "rule": "catalog.link.signed",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Supporting]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "signed as MET-0006 Independent expenditures supporting; In Review in the catalog. A link doesn't need an approved metric"
+      ]
+    },
+    {
       "rule": "catalog.link.ending",
       "group": "model fec",
       "subject": "Independent Expenditures[Total Independent Expenditures]",
@@ -229,6 +249,22 @@
       "rule": "catalog.link.ending",
       "group": "model fec",
       "subject": "Independent Expenditures[Candidates Targeted]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.link.ending",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Share of Spending Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.link.ending",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Supporting]",
       "status": "passed",
       "reasons": [],
       "notes": []
@@ -264,6 +300,26 @@
       ]
     },
     {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Share of Spending Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0004 Share of spending opposing: a ratio, shown as a percentage"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.definition_fit",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Supporting]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0006 Independent expenditures supporting: a sum, shown as dollars"
+      ]
+    },
+    {
       "rule": "catalog.coverage.unknown_to_catalog",
       "group": "model fec",
       "subject": "Independent Expenditures[Total Independent Expenditures]",
@@ -294,6 +350,26 @@
       ]
     },
     {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Share of Spending Opposing]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0004 Share of spending opposing"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.unknown_to_catalog",
+      "group": "model fec",
+      "subject": "Independent Expenditures[Independent Expenditures Supporting]",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "links MET-0006 Independent expenditures supporting"
+      ]
+    },
+    {
       "rule": "catalog.coverage.unlinked_metric",
       "group": "model fec",
       "subject": "MET-0001 Total independent expenditures",
@@ -321,10 +397,16 @@
       "rule": "catalog.coverage.unlinked_metric",
       "group": "model fec",
       "subject": "MET-0004 Share of spending opposing",
-      "status": "failed",
-      "reasons": [
-        "the catalog says fec covers it, but no measure links to it"
-      ],
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.coverage.unlinked_metric",
+      "group": "model fec",
+      "subject": "MET-0006 Independent expenditures supporting",
+      "status": "passed",
+      "reasons": [],
       "notes": []
     },
     {
@@ -355,6 +437,26 @@
       "reasons": [],
       "notes": [
         "linked from Independent Expenditures[Candidates Targeted]"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model fec",
+      "subject": "MET-0004 Share of spending opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "linked from Independent Expenditures[Share of Spending Opposing]"
+      ]
+    },
+    {
+      "rule": "catalog.coverage.one_metric_two_measures",
+      "group": "model fec",
+      "subject": "MET-0006 Independent expenditures supporting",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "linked from Independent Expenditures[Independent Expenditures Supporting]"
       ]
     },
     {
@@ -665,10 +767,8 @@
       "rule": "catalog.metric.description",
       "group": "metrics",
       "subject": "MET-0003 Candidates targeted",
-      "status": "failed",
-      "reasons": [
-        "description is shorter than 60 characters"
-      ],
+      "status": "passed",
+      "reasons": [],
       "notes": []
     },
     {
@@ -685,10 +785,8 @@
       "rule": "catalog.metric.required_attributes",
       "group": "metrics",
       "subject": "MET-0004 Share of spending opposing",
-      "status": "failed",
-      "reasons": [
-        "empty: denominator (a ratio)"
-      ],
+      "status": "passed",
+      "reasons": [],
       "notes": []
     },
     {
@@ -726,6 +824,62 @@
       "status": "passed",
       "reasons": [],
       "notes": []
+    },
+    {
+      "rule": "catalog.metric.status",
+      "group": "metrics",
+      "subject": "MET-0006 Independent expenditures supporting",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "In Review: in_progress"
+      ]
+    },
+    {
+      "rule": "catalog.metric.required_attributes",
+      "group": "metrics",
+      "subject": "MET-0006 Independent expenditures supporting",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.metric.description",
+      "group": "metrics",
+      "subject": "MET-0006 Independent expenditures supporting",
+      "status": "passed",
+      "reasons": [],
+      "notes": []
+    },
+    {
+      "rule": "catalog.entry.held",
+      "group": "metrics",
+      "subject": "MET-0003 Candidates targeted",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "holds the signed description"
+      ]
+    },
+    {
+      "rule": "catalog.entry.held",
+      "group": "metrics",
+      "subject": "MET-0004 Share of spending opposing",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "holds the signed denominator"
+      ]
+    },
+    {
+      "rule": "catalog.entry.held",
+      "group": "metrics",
+      "subject": "MET-0006 Independent expenditures supporting",
+      "status": "passed",
+      "reasons": [],
+      "notes": [
+        "holds the signed data_source, exclusion_rules; exclusion_rules: whether catalog:MET-0006 changed isn't checked"
+      ]
     }
   ]
 }

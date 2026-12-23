@@ -1,8 +1,8 @@
 # AI exposure report
 
-Generated 2026-12-22T18:20:25 from `governance/ai_gateway_log.jsonl`.
-Period covered: 2026-11-25T23:33:40 to 2026-12-15T22:53:22 (20 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 184 of 184 passed at 2026-12-22T18:20:24.
+Generated 2026-12-23T00:04:12 from `governance/ai_gateway_log.jsonl`.
+Period covered: 2026-11-25T23:33:40 to 2026-12-22T23:00:54 (25 log entries).
+Latest leak tests (`scripts/check_ai_safety.py`): 184 of 184 passed at 2026-12-23T00:04:11.
 
 ## Who received content
 
@@ -11,7 +11,7 @@ Model providers receive requests from Countersign; `mcp_agent` is any agent call
 | Audience | Calls | Delivered | Blocked before sending | Answer discarded | Refused (provider not allowed) | Highest level delivered | Ceiling | Within ceiling |
 |---|---|---|---|---|---|---|---|---|
 | claude | 1 | 0 | 0 | 0 | 0 | none | internal | yes |
-| gemini | 15 | 9 | 0 | 0 | 0 | public | public | yes |
+| gemini | 20 | 11 | 0 | 0 | 0 | public | public | yes |
 | mcp_agent | 3 | 3 | 0 | 0 | 0 | public | internal | yes |
 
 ## Requests with no answer
@@ -21,37 +21,39 @@ The provider's rate limit was reached (`rate_limited`) or the call failed (`call
 | Audience | Decision | Times |
 |---|---|---|
 | claude | call_failed | 1 |
-| gemini | call_failed | 6 |
+| gemini | call_failed | 9 |
 
 ## What was delivered
 
 | Kind of content | Pieces |
 |---|---|
-| evidence | 180 |
-| model_metadata | 66 |
+| evidence | 235 |
+| model_metadata | 76 |
 | definition | 33 |
-| instruction | 21 |
+| instruction | 25 |
 | description | 18 |
+| expression | 4 |
 | status | 3 |
 | request | 1 |
 | test_name | 1 |
-| expression | 1 |
 
 | Sensitivity | Pieces |
 |---|---|
-| public | 324 |
+| public | 396 |
 | internal | 0 |
 | confidential | 0 |
 | restricted | 0 |
 
 | Source | Pieces |
 |---|---|
-| dbt | 148 |
-| pbi | 78 |
-| ref | 72 |
-| countersign | 24 |
+| dbt | 151 |
+| pbi | 127 |
+| ref | 86 |
+| countersign | 28 |
 | request | 1 |
 | draft | 1 |
+| metric | 1 |
+| catalog | 1 |
 
 Sample data values delivered: **0**.
 
@@ -79,17 +81,17 @@ Service rule findings delivered to AI: **0** (counted from the audit log). Nothi
 
 ## Writes to Power BI models
 
-Writes: **2** (42 descriptions, 3 metric endings, 4 metric links). Undos: **0** (0 descriptions). Refusals: 0. Counted from `governance/model_writes.jsonl`. Only descriptions and metric links a person signed, and the metric endings built from those links, are written, by a person, and no AI takes part.
+Writes: **3** (44 descriptions, 5 metric endings, 6 metric links). Undos: **0** (0 descriptions). Refusals: 0. Counted from `governance/model_writes.jsonl`. Only descriptions and metric links a person signed, and the metric endings built from those links, are written, by a person, and no AI takes part.
 
 ## Writes to the catalog
 
-Writes: **0** (0 fields). Undos: **0** (0 fields). Not known: 0. Refusals: 0. Counted from `governance/catalog_writes.jsonl`. Only text a person signed is written, by a person, and no AI takes part.
+Writes: **2** (4 fields). Undos: **0** (0 fields). Not known: 0. Refusals: 0. Counted from `governance/catalog_writes.jsonl`. Only text a person signed is written, by a person, and no AI takes part.
 
 ## Policy versions in effect
 
 | Policy fingerprint | Log entries |
 |---|---|
-| 6b3e75fe035a4aeb | 16 |
+| 6b3e75fe035a4aeb | 21 |
 | 86981843dfb0b0b4 | 3 |
 
 To verify a request: its `prompt_sha256` in the log is the SHA-256 of the system instructions followed by the prompt text stored with it.

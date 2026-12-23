@@ -167,7 +167,7 @@ def confirm(prompt: str) -> bool:
     return (ask(prompt) or "").lower() == "yes"
 
 
-PLURALS = {"entity": "entities", "best guess": "best guesses"}
+PLURALS = {"entity": "entities", "best guess": "best guesses", "catalog entry": "catalog entries"}
 
 
 def _counted(count: int, word: str) -> str:
@@ -211,7 +211,7 @@ def show_batch(batch: BatchPlan) -> None:
           f"{_counted(len(plan.checks), 'item')}")
     models: dict[str, dict[str, int]] = {}
     for c in plan.checks:
-        kinds, kind = models.setdefault(c.item.model or "(no model)", {}), c.item.kind.removeprefix("pbi_")
+        kinds, kind = models.setdefault(c.item.model or "(no model)", {}), c.item.kind.removeprefix("pbi_").replace("_", " ")
         kinds[kind] = kinds.get(kind, 0) + 1
     for model, kinds in models.items():
         print(f"  {model}: " + ", ".join(_counted(n, kind) for kind, n in kinds.items()))

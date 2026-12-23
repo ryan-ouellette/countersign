@@ -314,6 +314,18 @@ class Signing(DraftProject):
         self.metric(1, description="Something else entirely, about orders and money, that nobody drafted from.")
         self.assertIn(f"data_source: {CATALOG} changed since signing", self.entry_status().notes)
 
+    def test_writing_the_entry_is_no_change_in_its_own_source(self):
+        # the owner's real run (C8e): the exclusions cite the metric's own catalog text, and writing them changes that text
+        def hold(**attributes):
+            self.edit_read(lambda saved: next(m for m in saved["read"]["metrics"] if m["uid"] == NET)["attributes"].update(attributes))
+        self.draft()
+        commit(self.plan_it())
+        signed = self.entry_status().definition["fields"]
+        hold(exclusion_rules=signed["exclusion_rules"]["value"], data_source=signed["data_source"]["value"])
+        self.assertEqual((self.entry_status().status, self.entry_status().notes), (ce.IN_CATALOG, []))
+        hold(methodology="SUM(something_else)")                      # any other change is still told
+        self.assertIn(f"exclusion_rules: {CATALOG} changed since signing", self.entry_status().notes)
+
 
 if __name__ == "__main__":
     unittest.main()

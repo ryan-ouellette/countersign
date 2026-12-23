@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; checked against the owner's local OpenMetadata 2.1.2 on 2026-12-21 (scan_catalog.py --compare-fixture: field paths and types only); not a recording, and every value is made up. Read by countersign_core/catalog_fixture.py. GET /api/v1/metrics?fields=owners,reviewers,domains,tags,extension&limit=4: twelve metrics on three pages: seven of Contoso's, then the five FEC metrics the owner's local OpenMetadata also holds (C8c; stable IDs made up).",
+ "_about": "Made up (contoso.example). OpenMetadata's answers in order under 'answers' (a list call's pages, joined by paging.after), in the shape of OpenMetadata 2.1's REST API as Countersign reads its documentation; checked against the owner's local OpenMetadata 2.1.2 on 2026-12-21 (scan_catalog.py --compare-fixture: field paths and types only); not a recording, and every value is made up. Read by countersign_core/catalog_fixture.py. GET /api/v1/metrics?fields=owners,reviewers,domains,tags,extension&limit=5: thirteen metrics on three pages: seven of Contoso's, then the six FEC metrics the owner's local OpenMetadata also holds, with their real stable IDs (C8c, C8e).",
  "answers": [
   {
    "data": [
@@ -364,15 +364,7 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    }
-   ],
-   "paging": {
-    "after": "bWV0cmljOjQ=",
-    "total": 12
-   }
-  },
-  {
-   "data": [
+    },
     {
      "id": "3f2b6c1e-0000-4000-8000-0000000000a5",
      "name": "repeat_customer_rate",
@@ -428,7 +420,15 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    },
+    }
+   ],
+   "paging": {
+    "after": "bWV0cmljOjU=",
+    "total": 13
+   }
+  },
+  {
+   "data": [
     {
      "id": "3f2b6c1e-0000-4000-8000-0000000000a6",
      "name": "return_rate",
@@ -646,16 +646,7 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    }
-   ],
-   "paging": {
-    "before": "bWV0cmljOjU=",
-    "after": "bWV0cmljOjg=",
-    "total": 12
-   }
-  },
-  {
-   "data": [
+    },
     {
      "id": "12816900-ab39-4232-af60-908778aaf5db",
      "name": "independent_expenditures_opposing",
@@ -728,7 +719,7 @@
      "name": "candidates_targeted",
      "fullyQualifiedName": "candidates_targeted",
      "displayName": "Candidates targeted",
-     "description": "Candidates.",
+     "description": "Number of distinct FEC candidate IDs named in at least one independent expenditure, for or against, under the same rules as total_independent_expenditures. Rows with a blank candidate ID are not counted. FEC issues a separate ID for each office sought, so this counts candidacies, not people.",
      "metricType": "COUNT",
      "unitOfMeasurement": "COUNT",
      "owners": [
@@ -755,8 +746,8 @@
       "exclusions": "None.",
       "dataSource": "FEC bulk independent expenditures, 2024 cycle"
      },
-     "version": 0.2,
-     "updatedAt": 1766401003000,
+     "version": 0.3,
+     "updatedAt": 1766401103000,
      "updatedBy": "fec-analysts",
      "deleted": false,
      "metricExpression": {
@@ -789,7 +780,16 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
-    },
+    }
+   ],
+   "paging": {
+    "before": "bWV0cmljOjY=",
+    "after": "bWV0cmljOjEw",
+    "total": 13
+   }
+  },
+  {
+   "data": [
     {
      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
      "name": "share_of_spending_opposing",
@@ -821,10 +821,11 @@
       "metricId": "MET-0004",
       "exclusions": "None.",
       "dataSource": "FEC bulk independent expenditures, 2024 cycle",
-      "numerator": "independent_expenditures_opposing"
+      "numerator": "independent_expenditures_opposing",
+      "denominator": "total_independent_expenditures"
      },
-     "version": 0.2,
-     "updatedAt": 1766401004000,
+     "version": 0.3,
+     "updatedAt": 1766401104000,
      "updatedBy": "fec-analysts",
      "deleted": false,
      "metricExpression": {
@@ -924,11 +925,78 @@
       "previousVersion": 0.1,
       "madeUpSummary": {}
      }
+    },
+    {
+     "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+     "name": "independent_expenditures_supporting",
+     "fullyQualifiedName": "independent_expenditures_supporting",
+     "displayName": "Independent expenditures supporting",
+     "description": "Total dollars of independent expenditures reported to support a candidate for the 2024 cycle, in US dollars. Excludes spending opposing candidates and rows without a support or oppose code. Counts each transaction once after amendments. Shows no value when there is no supporting spending.",
+     "metricType": "SUM",
+     "unitOfMeasurement": "DOLLARS",
+     "owners": [
+      {
+       "id": "9d0c0000-0000-4000-8000-0000000000e5",
+       "type": "team",
+       "name": "fec-analysts",
+       "fullyQualifiedName": "fec-analysts",
+       "displayName": "FEC Analysts",
+       "deleted": false,
+       "description": "",
+       "href": "http://localhost:8585/api/v1/teams/9d0c0000-0000-4000-8000-0000000000e5"
+      }
+     ],
+     "reviewers": [],
+     "domains": [],
+     "tags": [],
+     "entityStatus": "In Review",
+     "extension": {
+      "models": [
+       "fec"
+      ],
+      "metricId": "MET-0006",
+      "exclusions": "Excludes spending opposing candidates and rows without a support or oppose code, as well as rows from filings that were later amended and filings set aside in seeds/filing_reviews.csv.",
+      "dataSource": "FEC bulk independent expenditures, 2024 cycle"
+     },
+     "version": 0.3,
+     "updatedAt": 1766401106000,
+     "updatedBy": "fec-analysts",
+     "deleted": false,
+     "metricExpression": {
+      "language": "External",
+      "code": "CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = \"support\")"
+     },
+     "href": "http://localhost:8585/api/v1/metrics/b505502e-5c2a-434d-ab64-a0259655e18a",
+     "provider": "user",
+     "changeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     },
+     "incrementalChangeDescription": {
+      "fieldsAdded": [
+       {
+        "name": "extension",
+        "newValue": "{\"exclusions\": \"made up\"}"
+       }
+      ],
+      "fieldsUpdated": [],
+      "fieldsDeleted": [],
+      "previousVersion": 0.1,
+      "madeUpSummary": {}
+     }
     }
    ],
    "paging": {
-    "before": "bWV0cmljOjk=",
-    "total": 12
+    "before": "bWV0cmljOjEx",
+    "total": 13
    }
   }
  ]

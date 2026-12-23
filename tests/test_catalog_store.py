@@ -62,9 +62,9 @@ class CatalogStoreTest(ScanProject):
     def test_a_record_holds_parts_counts_fingerprints_and_its_settings(self):
         r = self.record(statuses={"Approved": "accepted"})
         self.assertTrue(r["complete"])
-        self.assertEqual(r["counts"]["metrics"], 12)
+        self.assertEqual(r["counts"]["metrics"], 13)
         self.assertEqual(set(r["fingerprints"]), {"metrics", "terms", "models"})
-        self.assertEqual(len(r["fingerprints"]["metrics"]), 12)
+        self.assertEqual(len(r["fingerprints"]["metrics"]), 13)
         self.assertEqual(r["settings"], {"statuses": {"Approved": "accepted"}})
         self.assertTrue(r["stand_in"])
         self.assertNotIn("fixture_copy", r)
@@ -234,9 +234,9 @@ class CatalogStoreTest(ScanProject):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Catalog read: fixture (openmetadata shape, stand-in: the made-up catalog), catalog ", out)
         self.assertIn("Parts: metrics present, terms present, models present, stamps present.", out)
-        self.assertIn("Metrics: 12 (candidate 1, in progress 4, accepted 4, retired 1; status not in the map 2; "
+        self.assertIn("Metrics: 13 (candidate 1, in progress 5, accepted 4, retired 1; status not in the map 2; "
                       "no status 0; certified 4)", out)
-        self.assertIn("11 with an ID, 1 with no ID yet", out)
+        self.assertIn("12 with an ID, 1 with no ID yet", out)
         self.assertIn("Models: 4 catalog records (1 matches a model in model_source.folders, 3 don't)", out)
         self.assertIn("People: 3 people and 2 teams", out)
         self.assertIn("Changed since the last read: not compared (no earlier read of this catalog)", out)
@@ -278,8 +278,8 @@ class CatalogStoreTest(ScanProject):
         code, out, _ = self.run_cli()
         self.assertEqual(code, 0)
         self.assertIn("Catalog read: fixture (collibra shape", out)
-        self.assertIn("Metrics: 12 (candidate 1, in progress 4, accepted 4, retired 1;", out)
-        self.assertIn("Coverage: 9 metric-to-model pairs, from relation \"covers\"", out)
+        self.assertIn("Metrics: 13 (candidate 1, in progress 5, accepted 4, retired 1;", out)
+        self.assertIn("Coverage: 10 metric-to-model pairs, from relation \"covers\"", out)
         code, _, err = self.run_cli("--fixture-previous")
         self.assertEqual(code, 1)
         self.assertIn("in OpenMetadata's shape only", err)
@@ -300,7 +300,7 @@ class CatalogStoreTest(ScanProject):
         self.run_cli()
         run_id = S.runs(self.project)[0]
         code, out, _ = self.run_cli("--list")
-        self.assertIn(f"{run_id}  complete  metrics 12  not present: none", out)
+        self.assertIn(f"{run_id}  complete  metrics 13  not present: none", out)
         code, out, _ = self.run_cli("--show", run_id[-6:])
         self.assertEqual(code, 0)
         self.assertIn(f"run {run_id}", out)
@@ -355,7 +355,7 @@ class CatalogStoreTest(ScanProject):
         self.assertTrue(section.headline.endswith(", complete, stand-in: the made-up catalog"))
         self.assertIsNone(section.stale)
         joined = "\n".join(section.lines)
-        self.assertIn("Metrics: 12", joined)
+        self.assertIn("Metrics: 13", joined)
         self.assertIn("1 changed (description)", joined)
         for value in PEOPLE_TEXT:
             self.assertNotIn(value, joined)

@@ -1,10 +1,10 @@
 {
- "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/assets?limit=6: 12 metrics, 2 business terms and 4 semantic models on three pages (five metrics and two models are FEC's, C8c).",
+ "_about": "Made up (contoso.example). Collibra's REST 2.0 answers in order under 'answers' (a list call's pages: offset, limit, total, results), in the shape Collibra documents as Countersign reads it; not a recording. Asset, attribute, relation and role type names are made up and generic; an organization sets its own in catalog.asset_types, catalog.attribute_map and catalog.coverage. Read by countersign_core/catalog_fixture.py. GET /rest/2.0/assets?limit=7: 13 metrics, 2 business terms and 4 semantic models on three pages (six metrics and two models are FEC's, C8c and C8e).",
  "answers": [
   {
-   "total": 18,
+   "total": 19,
    "offset": 0,
-   "limit": 6,
+   "limit": 7,
    "results": [
     {
      "id": "3f2b6c1e-0000-4000-8000-0000000000a1",
@@ -173,14 +173,7 @@
       "resourceType": "Status",
       "name": "In Progress"
      }
-    }
-   ]
-  },
-  {
-   "total": 18,
-   "offset": 6,
-   "limit": 6,
-   "results": [
+    },
     {
      "id": "3f2b6c1e-0000-4000-8000-0000000000a7",
      "createdBy": "9d0c0000-0000-4000-8000-0000000000e2",
@@ -208,7 +201,14 @@
       "resourceType": "Status",
       "name": "Retired"
      }
-    },
+    }
+   ]
+  },
+  {
+   "total": 19,
+   "offset": 7,
+   "limit": 7,
+   "results": [
     {
      "id": "5d7e0000-0000-4000-8000-0000000000c1",
      "createdBy": "9d0c0000-0000-4000-8000-0000000000e1",
@@ -343,14 +343,7 @@
       "resourceType": "Status",
       "name": "Accepted"
      }
-    }
-   ]
-  },
-  {
-   "total": 18,
-   "offset": 12,
-   "limit": 6,
-   "results": [
+    },
     {
      "id": "12816900-ab39-4232-af60-908778aaf5db",
      "createdBy": "9d0c0000-0000-4000-8000-0000000000e5",
@@ -379,7 +372,7 @@
      "createdBy": "9d0c0000-0000-4000-8000-0000000000e5",
      "createdOn": 1766313600000,
      "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e5",
-     "lastModifiedOn": 1766401003000,
+     "lastModifiedOn": 1766401103000,
      "system": false,
      "resourceType": "Asset",
      "name": "candidates_targeted",
@@ -396,13 +389,20 @@
       "resourceType": "Status",
       "name": "In Progress"
      }
-    },
+    }
+   ]
+  },
+  {
+   "total": 19,
+   "offset": 14,
+   "limit": 7,
+   "results": [
     {
      "id": "7a7d34ba-5c82-4ed2-9524-c71b90030e8b",
      "createdBy": "9d0c0000-0000-4000-8000-0000000000e5",
      "createdOn": 1766313600000,
      "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e5",
-     "lastModifiedOn": 1766401004000,
+     "lastModifiedOn": 1766401104000,
      "system": false,
      "resourceType": "Asset",
      "name": "share_of_spending_opposing",
@@ -441,6 +441,29 @@
       "id": "00000000-0000-0000-0000-000000005004",
       "resourceType": "Status",
       "name": "Under Legal Review"
+     }
+    },
+    {
+     "id": "b505502e-5c2a-434d-ab64-a0259655e18a",
+     "createdBy": "9d0c0000-0000-4000-8000-0000000000e5",
+     "createdOn": 1766313600000,
+     "lastModifiedBy": "9d0c0000-0000-4000-8000-0000000000e5",
+     "lastModifiedOn": 1766401106000,
+     "system": false,
+     "resourceType": "Asset",
+     "name": "independent_expenditures_supporting",
+     "displayName": "Independent expenditures supporting",
+     "articulationScore": 0.0,
+     "excludedFromAutoHyperlinking": false,
+     "type": {
+      "id": "00000000-0000-0000-0000-000000031101",
+      "resourceType": "AssetType",
+      "name": "Metric"
+     },
+     "status": {
+      "id": "00000000-0000-0000-0000-000000005001",
+      "resourceType": "Status",
+      "name": "In Progress"
      }
     },
     {

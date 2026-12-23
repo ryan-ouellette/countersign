@@ -226,7 +226,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog), C8d (writes to the catalog), commit 3 built
+## Current work: Connectors phase, step C8 (the catalog) done
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public
@@ -460,13 +460,17 @@ description, exclusion rules, numerator, denominator and data source should hold
 signed measure's description or typed text, and signed with `sign.py sign --catalog` or `--batch --kind catalog-entry`; the writer
 `apply_catalog.py` (dry run by default; `--write` with the typed count, a read before and after each metric, one patch per metric, never sent
 twice; `--backups`, `--undo`); the write log `governance/catalog_writes.jsonl` (IDs and hashes; made at the first real write); the settings
-`catalog.writeback`; the check `catalog.entry.held` (no line while nothing is signed); and five safety checks. Nothing real has been
-signed or written with it. Claude never signs an entry, dry runs included. **Commit 3 is built** (measure first, R-058): `review_catalog.py match`
+`catalog.writeback`; the check `catalog.entry.held` (no line while nothing is signed); and five safety checks. Claude never signs an entry, dry runs included. **Commit 3 is built** (measure first, R-058): `review_catalog.py match`
 and `shell`, signed new metrics (`catalogshell:<model>:<lineageTag>`, kind `catalog_shell`), made once by `apply_catalog.py`; the catalog marks a new
 metric Approved by itself, so it is a problem ("Approved by catalog default, nobody signed off"), never certified, until a saved read shows another
 status (`catalog_default.py`); AI drafts of a metric's empty fields (`draft_catalog.py`, existing content kinds, policy fingerprint unchanged); who
 approved a signed metric, counted on made-up answers only (`catalog.approvals.signers`, R-019; the live call isn't approved); and Collibra's payloads,
-loaded by tests only. Still seven allowed calls and no status ever set. Commit 4 is C8e, the owner's real run.
+loaded by tests only. Still seven allowed calls and no status ever set. **Commit 4 is C8e, the owner's real run** (2026-12-22): MET-0003's
+description and MET-0004's denominator corrected, MET-0006 made from the measure *Independent Expenditures Supporting* and then filled in
+(ledger 112 entries; `governance/catalog_writes.jsonl` begins), and two FEC measures added with descriptions, endings and links. The new
+metric's default approval showed as a problem and cleared with a read made while it was In Review. The FEC fingerprint is `25d39d977a7c1c20`
+(6 measures, checks 61 passed, 0 failed, 0 not checked), and the made-up catalog has all six FEC metrics (70 passed, 13 failed, 6 not checked,
+4 nothing to check, 93 rows). Also fixed: an entry's own write no longer reads as its cited source having changed. C8 is done.
 
 ## Earlier: step 2, the review app
 

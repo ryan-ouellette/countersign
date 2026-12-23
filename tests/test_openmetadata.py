@@ -353,7 +353,7 @@ class ReadTest(ScanProject):
     def test_a_failure_on_a_later_page_leaves_the_part_partial(self):
         read, _ = self.read(FakeOpenMetadata({"metrics": ["ok", "error_500", "error_500", "error_500"]}))
         self.assertEqual(read.parts["metrics"], {"state": "partial", "why": "OpenMetadata answered 500 after 3 tries"})
-        self.assertEqual(len(read.metrics), 4)
+        self.assertEqual(len(read.metrics), 5)
 
     def test_the_page_limit_leaves_the_part_partial(self):
         block = {**self.block, "openmetadata": {**self.block["openmetadata"], "max_pages": 3}}
@@ -761,8 +761,8 @@ class ModelShellTest(ScanProject):
         config = C.config_from(block, "fixture", C.identity_patterns_for(self.project))
         read = C.parse_openmetadata({"metrics": pages, "terms": list_pages("terms"), "models": list_pages("models")},
                                     config, "k")
-        self.assertEqual([m.status for m in read.metrics[:4]], ["In Review"] * 4)
-        self.assertEqual([m.status for m in read.metrics[4:]], [None] * 8)
+        self.assertEqual([m.status for m in read.metrics[:5]], ["In Review"] * 5)
+        self.assertEqual([m.status for m in read.metrics[5:]], [None] * 8)
 
 
 class SettingsTest(ScanProject):
