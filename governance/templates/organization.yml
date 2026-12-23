@@ -144,6 +144,10 @@ lineage:                                   # model.table.lineage (R-051): each P
   max_hops: 20                             # 1 to 100: a branch with more steps back can't be checked
   keep_runs: 30                            # saved graphs kept; 1 to 1000
   extra_folders: []                        # model folders traced here but left out of the other model checks
+  report_folders: []                       # report files on disk (*.Report): which fields each page uses. A filter's value is
+                                           # never kept
+  same_model: []                           # a model folder and the Service model it is published as, never joined by name:
+                                           #   - {folder: models/Sales.SemanticModel, model_id: <its ID in the Service>}
   warehouses: []                           # each warehouse and its records, for example:
                                            #   - name: sales-dw
                                            #     label: Sales warehouse
@@ -160,6 +164,9 @@ lineage:                                   # model.table.lineage (R-051): each P
   labels: []                               # your words for kinds of source, the first match wins, for example:
                                            #   - {label: Database, type: [Sql, Snowflake]}
   owners: []                               # who to ask, the first match wins: - {match: "pbi:sales", owner: Sales team}
+  consumers: []                            # what uses a model that Countersign can't see, each with a team or role:
+                                           #   - {id: price-tool, name: Price tool, kind: outside tool, uses: data,
+                                           #      owner: Pricing team, models: ["pbi:sales"]}     # uses: data or metadata
 
 model_drafting:                            # AI drafts of Power BI descriptions (C6, scripts/draft_model.py). Every request
                                            # goes through the AI gateway (ai_policy.yml, the sensitivity block and each

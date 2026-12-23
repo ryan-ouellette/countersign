@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-23T13:06:21",
+  "checked_at": "2026-12-23T13:55:39",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 194,
+  "passed": 198,
   "failed": 0,
   "not_checked": 0,
-  "total": 194,
+  "total": 198,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "77 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "80 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "204 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "207 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "504 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "518 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -788,7 +788,7 @@
       "check": "the model reader imports no data, network or AI library",
       "status": "passed",
       "passed": true,
-      "detail": "6 modules: no duckdb, fastparquet, numpy, pandas, polars, pyarrow, sqlite3, network, AI or Streamlit import"
+      "detail": "7 modules: no duckdb, fastparquet, numpy, pandas, polars, pyarrow, sqlite3, network, AI or Streamlit import"
     },
     {
       "group": "model files",
@@ -1348,7 +1348,7 @@
       "check": "the lineage code has no network import, opens no data file and loads nothing from the AI side",
       "status": "passed",
       "passed": true,
-      "detail": "5 modules: records only through read_record (JSON files inside the project), and the store's own files"
+      "detail": "8 modules: records only through read_record (JSON files inside the project), and the store's own files"
     },
     {
       "group": "lineage",
@@ -1362,7 +1362,35 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 27 warehouse, source and team names looked for in 104 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 34 warehouse, source and team names looked for in 107 scripts"
+    },
+    {
+      "group": "lineage",
+      "check": "reports are joined to their model across workspaces, app copies count once, and unseen reports are always named as such",
+      "status": "passed",
+      "passed": true,
+      "detail": "3 reports on one model in 2 workspaces, a copy counted under its original; 5 kinds of report or app the lists can't hold are each said"
+    },
+    {
+      "group": "lineage",
+      "check": "built on, seen and declared are never added together",
+      "status": "passed",
+      "passed": true,
+      "detail": "a declared consumer and 4321 views change neither what is built on the model nor its risk; three lists, no total"
+    },
+    {
+      "group": "lineage",
+      "check": "report files: only allow-listed files are opened, and no filter value is kept",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 report files opened, all on the list; .pbi/, bookmarks, a data file and a linked folder never; filter values never kept"
+    },
+    {
+      "group": "lineage",
+      "check": "--scan-counts prints numbers and fixed words only, whatever a scan holds",
+      "status": "passed",
+      "passed": true,
+      "detail": "12 queries, 2 models, reports, a dashboard, an app and an activity, each with a planted name: only numbers and fixed words printed"
     }
   ]
 }

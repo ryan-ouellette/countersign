@@ -1,5 +1,5 @@
 {
- "note": "What scripts/scan_lineage.py --checks --expect-fixture must find (docs/plans/lineage.md section 6.3).",
+ "note": "What scripts/scan_lineage.py --checks --expect-fixture must find (docs/plans/lineage.md sections 6.3 and 6.4, and what uses each made-up model).",
  "rows": [
   {
    "subject": "Contoso Sales / Customers",
@@ -12,7 +12,7 @@
    "sources": [
     "Database"
    ],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": false
   },
@@ -25,7 +25,7 @@
     "calculated from nothing else in the model"
    ],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": false
   },
@@ -38,7 +38,7 @@
    ],
    "notes": [],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": true,
    "personal": false
   },
@@ -51,7 +51,7 @@
     "calculated from nothing else in the model"
    ],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": false
   },
@@ -64,7 +64,7 @@
    ],
    "notes": [],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": false
   },
@@ -77,7 +77,7 @@
     "typed in"
    ],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": false
   },
@@ -94,7 +94,7 @@
    "sources": [
     "Database"
    ],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": true,
    "personal": false
   },
@@ -111,7 +111,7 @@
    "sources": [
     "Database"
    ],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": true,
    "personal": false
   },
@@ -124,7 +124,7 @@
    ],
    "notes": [],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": true
   },
@@ -137,7 +137,7 @@
     "a calculation group"
    ],
    "sources": [],
-   "owner": "No owner set",
+   "owner": "An owner is set in the catalog (not named here)",
    "native": false,
    "personal": false
   },
@@ -314,5 +314,400 @@
    "native": false,
    "personal": false
   }
- ]
+ ],
+ "scan_rows": [
+  {
+   "subject": "Finance / Budget Model / Budget",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached plan.Budget in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Finance Admins, Finance Team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Finance / Budget Model / CostCentre",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached plan.CostCentre in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Finance Admins, Finance Team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Marketing Sandbox / Campaign Spend Upload / fec_ie_2024",
+   "lineage": "Broken chain",
+   "status": "failed",
+   "reasons": [
+    "it comes from a personal location (not shown: it holds a person's name, or is on a local drive)"
+   ],
+   "notes": [],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": true
+  },
+  {
+   "subject": "Marketing Sandbox / Marketing Model / (the whole model)",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "Microsoft couldn't read this model's schema (schemaRetrievalError)"
+   ],
+   "notes": [],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Sales Analytics / Finance Model / Customer",
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as Finance system tables (database)",
+    "it reads the dataflow Customer Cleanup; the scan doesn't say which table does"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Finance systems team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Sales Analytics / Finance Model / Date",
+   "lineage": "No source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a generated list",
+    "it reads the dataflow Customer Cleanup; the scan doesn't say which table does"
+   ],
+   "sources": [],
+   "owner": "Sales Team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Sales Analytics / Finance Model / Revenue",
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as Finance system tables (database)",
+    "it reads the dataflow Customer Cleanup; the scan doesn't say which table does"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Finance systems team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Sales Analytics / Sales Model / Orders",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached sales.Orders in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Sales Team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Sales Analytics / Sales Model / Product",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached sales.Product in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Sales Team",
+   "native": false,
+   "personal": false
+  }
+ ],
+ "used_by": {
+  "pbi:contoso-sales": {
+   "model": "Contoso Sales",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "_Rows",
+     "risk": "At risk",
+     "note": "uses Sales"
+    },
+    {
+     "kind": "measure",
+     "name": "Margin %",
+     "risk": "At risk",
+     "note": "uses Sales"
+    },
+    {
+     "kind": "measure",
+     "name": "Net Revenue",
+     "risk": "At risk",
+     "note": "uses Sales"
+    },
+    {
+     "kind": "measure",
+     "name": "Notes Link",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "measure",
+     "name": "Order Count",
+     "risk": "At risk",
+     "note": "uses Sales"
+    },
+    {
+     "kind": "calculated column",
+     "name": "Year",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "calculated column",
+     "name": "Net Amount",
+     "risk": "At risk",
+     "note": "uses Sales"
+    },
+    {
+     "kind": "catalog metric",
+     "name": "MET-0101",
+     "risk": "At risk",
+     "note": "through Margin %; the link isn't signed, so it counts for nothing yet"
+    },
+    {
+     "kind": "catalog metric",
+     "name": "MET-0101",
+     "risk": "At risk",
+     "note": "through Net Revenue; the link isn't signed, so it counts for nothing yet"
+    },
+    {
+     "kind": "catalog metric",
+     "name": "MET-0109",
+     "risk": "At risk",
+     "note": "through Order Count; the link isn't signed, so it counts for nothing yet"
+    },
+    {
+     "kind": "model",
+     "name": "Contoso Supply",
+     "risk": "At risk",
+     "note": "uses Customers"
+    }
+   ],
+   "declared": [],
+   "not_listed": [
+    "Verified answers: 1, whose fields aren't read",
+    "Reports in the Service: this model file isn't matched with a scanned model (lineage.same_model)"
+   ]
+  },
+  "pbi:contoso-supply": {
+   "model": "Contoso Supply",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "Units Shipped",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "measure",
+     "name": "Average Supplier Score",
+     "risk": "At risk",
+     "note": "uses Supplier Scorecard"
+    },
+    {
+     "kind": "measure",
+     "name": "Suppliers Below Target",
+     "risk": "At risk",
+     "note": "uses Supplier Scorecard"
+    },
+    {
+     "kind": "report page",
+     "name": "Shipping",
+     "risk": "No known risk",
+     "where": "Supply Overview"
+    },
+    {
+     "kind": "report page",
+     "name": "Suppliers",
+     "risk": "At risk",
+     "where": "Supply Overview",
+     "note": "uses Supplier Scorecard"
+    },
+    {
+     "kind": "report",
+     "name": "Supply Overview",
+     "risk": "At risk",
+     "where": "a file on disk"
+    }
+   ],
+   "declared": [
+    {
+     "kind": "AI agent",
+     "name": "Planning assistant",
+     "risk": "Possibly at risk",
+     "note": "uses its metadata",
+     "owner": "Supply team"
+    }
+   ],
+   "not_listed": [
+    "Reports in the Service: this model file isn't matched with a scanned model (lineage.same_model)"
+   ]
+  },
+  "svc:model:00000000-0000-4000-8000-000000000201": {
+   "model": "Sales Analytics / Finance Model",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "Customer Count",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "measure",
+     "name": "Revenue YTD",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "measure",
+     "name": "Total Revenue",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "calculated column",
+     "name": "Amount Band",
+     "risk": "No known risk"
+    },
+    {
+     "kind": "report",
+     "name": "Sales Overview",
+     "risk": "No known risk",
+     "where": "Sales Analytics",
+     "note": "1 app copy"
+    },
+    {
+     "kind": "dashboard",
+     "name": "Executive Dashboard",
+     "risk": "No known risk",
+     "where": "Sales Analytics"
+    },
+    {
+     "kind": "app",
+     "name": "Sales App",
+     "risk": "No known risk"
+    }
+   ],
+   "declared": [],
+   "not_listed": []
+  },
+  "svc:model:00000000-0000-4000-8000-000000000202": {
+   "model": "Sales Analytics / Sales Model",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "Order Count",
+     "risk": "At risk",
+     "note": "uses Orders"
+    },
+    {
+     "kind": "measure",
+     "name": "Total Sales",
+     "risk": "At risk",
+     "note": "uses Orders"
+    },
+    {
+     "kind": "report",
+     "name": "Orders Detail",
+     "risk": "Possibly at risk",
+     "where": "Sales Analytics"
+    }
+   ],
+   "declared": [],
+   "not_listed": []
+  },
+  "svc:model:00000000-0000-4000-8000-000000000203": {
+   "model": "Finance / Budget Model",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "Budget Variance",
+     "risk": "Possibly at risk",
+     "note": "couldn't check: its formula names something the model doesn't have"
+    },
+    {
+     "kind": "measure",
+     "name": "Total Budget",
+     "risk": "At risk",
+     "note": "uses Budget"
+    },
+    {
+     "kind": "report",
+     "name": "Budget vs Actual",
+     "risk": "Possibly at risk",
+     "where": "Finance"
+    },
+    {
+     "kind": "report",
+     "name": "Budget Summary",
+     "risk": "Possibly at risk",
+     "where": "Finance - Reports",
+     "note": "another workspace"
+    }
+   ],
+   "declared": [],
+   "not_listed": [
+    "Formulas that couldn't be followed: 1"
+   ]
+  },
+  "svc:model:00000000-0000-4000-8000-000000000204": {
+   "model": "Marketing Sandbox / Marketing Model",
+   "built_on_it": [
+    {
+     "kind": "report",
+     "name": "Campaigns",
+     "risk": "Possibly at risk",
+     "where": "Marketing Sandbox"
+    }
+   ],
+   "declared": [],
+   "not_listed": [
+    "Measures and calculated columns: Microsoft couldn't read this model's schema (schemaRetrievalError)"
+   ]
+  },
+  "svc:model:00000000-0000-4000-8000-000000000206": {
+   "model": "Marketing Sandbox / Campaign Spend Upload",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "Total Spend",
+     "risk": "At risk",
+     "note": "uses fec_ie_2024"
+    }
+   ],
+   "declared": [],
+   "not_listed": []
+  }
+ }
 }

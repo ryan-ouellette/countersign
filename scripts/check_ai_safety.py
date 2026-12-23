@@ -4101,7 +4101,8 @@ def _():
 MODEL_FIXTURE = PROJECT_ROOT / "fixtures" / "powerbi_model" / "contoso" / "Contoso Sales.SemanticModel"
 # The C5 reader's modules: only model_files.read_model_file may open a file, and none may touch data or the network.
 MODEL_READER_MODULES = ("countersign_core/model_files.py", "countersign_core/tmdl.py", "countersign_core/m_source.py",
-                        "countersign_core/pbip_model.py", "countersign_core/model_rules.py", "scan_model.py")
+                        "countersign_core/pbip_model.py", "countersign_core/model_rules.py", "countersign_core/report_files.py",
+                        "scan_model.py")
 DATA_LIBRARIES = {"duckdb", "pandas", "pyarrow", "polars", "sqlite3", "numpy", "fastparquet"}
 MODEL_MARKER = "COUNTERSIGN-PLANTED-DATA-" + "c5a1"     # planted in data files; must never be read or printed
 MODEL_PLANTED_PEOPLE = ("jordan.sample", "jordan_contoso_example", "Users\\jordan")
@@ -7162,7 +7163,8 @@ def _():
 # ---- lineage, upstream (L1, commit 2)
 
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
-                   "countersign_core/lineage_store.py", "scan_lineage.py")
+                   "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
+                   "countersign_core/report_files.py", "scan_lineage.py")
 
 
 def _lineage(name: str, tables: dict[str, str], **options):
@@ -7356,6 +7358,7 @@ def _():
             words |= {w["name"], w["label"], *(str(v) for s in w["sources"] for k, v in s.items() if k != "type")}
         for d in block["declared_sources"]:
             words |= {d["id"], d["label"], d["owner"]}
+        words |= {c[k] for c in block["consumers"] for k in ("id", "name", "owner")}
         words |= {o["owner"] for o in block["owners"]} | {e["label"] for e in block["labels"] if set(e) - {"label", "type"}}
     code = {}
     for p in SCRIPTS.rglob("*.py"):
@@ -7371,6 +7374,170 @@ def _():
            for w in sorted(words) if w.lower() in text]
     assert not bad, "; ".join(bad)
     return f"4 tables, 4 statuses from its own settings; {len(words)} warehouse, source and team names looked for in {len(code) - 1} scripts"
+
+# ---- lineage, the Service side and downstream (L1, commit 3)
+
+def _downstream(name: str, workspaces: list[dict], tables: dict[str, str] | None = None, **options):
+    """(the project, the report) for one made-up model on disk and one made-up scan, in a throwaway project."""
+    from datetime import datetime, timedelta, timezone
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_rules as lr
+    project = _scan_project(name)
+    fl.set_up(project, settings_edit.set_value, tables or {"T": fl.db("Good")}, **options)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    fl.save_scan(project, workspaces, now - timedelta(hours=1))
+    return project, lr.run(project, now), now
+
+
+@check("lineage", "reports are joined to their model across workspaces, app copies count once, and unseen reports are always named as such")
+def _():
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_rules as lr
+    model = fl.scan_model(10, "Model", {"A": fl.db("Good")})
+    spaces = [{"id": fl.guid(1), "name": "One", "datasets": [model], "reports": [
+                  fl.scan_report(20, "Same name", 10), fl.scan_report(21, "[App] Same name", 10, originalReportId=fl.guid(20), appId=fl.guid(40)),
+                  fl.scan_report(25, "[App] Only a name", 10)]},
+              {"id": fl.guid(2), "name": "Two", "reports": [
+                  fl.scan_report(22, "Same name", 10), fl.scan_report(23, "Outside", 99, datasetWorkspaceId=fl.guid(98)),
+                  fl.scan_report(24, "Paginated", None), fl.scan_report(26, "Gone", 97)]}]
+    project, report, now = _downstream("lineage_reports", spaces)
+    built = [u for u in report.usage[f"svc:model:{fl.guid(10)}"].built if u.kind == "report"]
+    assert sorted((u.name, u.where) for u in built) == [("Same name", "One"), ("Same name", "Two"), ("[App] Only a name", "One")], built
+    assert sum("1 app copy" in u.note for u in built) == 1, "the app copy isn't under its original"
+    unseen = " | ".join(report.scanned.unseen)
+    for words in ("(Outside)", "(Paginated)", "(Gone)", "Personal workspaces: not scanned", "Apps: no tenant capture"):
+        assert words in unseen, f"{words} isn't said"
+    fl.save_activity(project, now, {1: [("report", 77, 10, "ViewReport", 1)]})
+    assert lr.run(project, now).usage[f"svc:model:{fl.guid(10)}"].seen_only == 1, "a report only the activity log knows isn't said"
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "none")
+    lost = lr.run(project, now).usage["pbi:test"].not_listed
+    assert any(x.startswith("Reports in the Service:") for x in lost), "with no scan, the empty list says nothing"
+    return "3 reports on one model in 2 workspaces, a copy counted under its original; 5 kinds of report or app the lists can't hold are each said"
+
+
+@check("lineage", "built on, seen and declared are never added together")
+def _():
+    import contextlib
+    import io
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_rules as lr
+    import scan_lineage
+    key = f"svc:model:{fl.guid(10)}"
+    space = {"id": fl.guid(1), "name": "One", "datasets": [fl.scan_model(10, "Model", {"A": fl.db("Nowhere")})],
+             "reports": [fl.scan_report(20, "Report", 10)]}
+    consumer = {"id": "tool", "name": "Declared tool", "kind": "outside tool", "uses": "data", "owner": "Some team", "models": [key]}
+    seen = {"built": [], "declared": [], "seen": []}
+    for i, (consumers, days) in enumerate((([], {}), ([consumer], {}), ([consumer], {1: [("report", 20, 10, "ViewReport", 4321)]}))):
+        project, report, now = _downstream(f"lineage_apart_{i}", [json.loads(json.dumps(space))], consumers=consumers)
+        if days:
+            fl.save_activity(project, now, days)
+            report = lr.run(project, now)
+        usage = report.usage[key]
+        seen["built"].append([u.as_dict() for u in usage.built])
+        seen["declared"].append(len(usage.declared))
+        seen["seen"].append(usage.seen.counts.get("viewed"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            scan_lineage.print_usage(usage)
+        text = out.getvalue()
+        assert usage.line().startswith("One / Model: built on it: 1 report (0 at risk, 1 possibly). Declared: "), usage.line()
+        assert "4321" not in usage.line() and "4322" not in text and "4323" not in text, "two kinds of evidence were added"
+        assert "4321" not in json.dumps(report.content()), "a count of use is in the graph's content"
+        assert text.index("Built on it") < text.index("Seen using it") and ("Declared in settings" in text) == bool(consumers)
+    assert seen["built"][0] == seen["built"][1] == seen["built"][2], "a declared or seen use changed what is built on the model, or its risk"
+    assert seen["declared"] == [0, 1, 1] and seen["seen"] == [None, None, 4321], seen
+    return "a declared consumer and 4321 views change neither what is built on the model nor its risk; three lists, no total"
+
+
+@check("lineage", "report files: only allow-listed files are opened, and no filter value is kept")
+def _():
+    import builtins
+    from unittest import mock
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_rules as lr, model_files
+    project = _scan_project("lineage_report_files")
+    marker = "PlantedFilterValue"
+    literal = {"Literal": {"Value": f"'{marker}'"}}
+    column = {"Column": {"Expression": {"SourceRef": {"Source": "s"}}, "Property": "k"}}
+    filters = {"filters": [{"filter": {"From": [{"Name": "s", "Entity": "T"}], "Where": [{"Condition": {"In": {
+        "Expressions": [column], "Values": [[literal]]}}}, {"Condition": {"Comparison": {"Left": column, "Right": literal}}}]}}]}
+    visual = {"query": fl.fld("Column", "T", "k"), "filterConfig": filters, "title": literal}
+    fl.set_up(project, settings_edit.set_value, {"T": fl.db("Good")}, report_folders=["models/R.Report"])
+    fl.add_formulas(project.root, 0, "column k")
+    fl.write_report(project.root, "R", {"Page": [visual]}, extra={
+        "definition/report.json": {"filterConfig": filters}, ".pbi/localSettings.json": {"x": marker}, ".pbi/cache.abf": marker,
+        "definition/pages/p0/visuals/v0/mobile.json": {"x": marker}, "StaticResources/RegisteredResources/x.json": {"x": marker},
+        "definition/bookmarks/b.bookmark.json": {"x": marker}, "definition/pages/p0/data.csv": marker})
+    outside = project.root / "outside" / "v1"
+    fl.write(outside / "visual.json", json.dumps({"visual": fl.fld("Column", "Nowhere", marker)}))
+    _make_directory_link(project.root / "models" / "R.Report" / "definition" / "pages" / "p0" / "visuals" / "v1", outside)
+    opened: list[str] = []
+    real_open = builtins.open
+
+    def spy(file, *args, **kwargs):
+        opened.append(str(file))
+        return real_open(file, *args, **kwargs)
+    with mock.patch("builtins.open", spy), mock.patch("io.open", spy):
+        report = lr.run(project)
+    root = (project.root / "models" / "R.Report").resolve()
+    mine = [Path(p).resolve().relative_to(root).as_posix() for p in opened if root in Path(p).resolve().parents]
+    assert len(set(mine)) == 5, f"opened {sorted(set(mine))}: this check would prove nothing"
+    bad = [rel for rel in mine if not model_files.allowed(rel, report=True)] + [p for p in opened if "outside" in Path(p).parts]
+    assert not bad, f"opened off the allow-list: {bad}"
+    assert marker not in json.dumps(report.as_dict(), default=str) + repr(report), "a filter's value was kept"
+    page = next(u for u in report.usage["pbi:test"].built if u.kind == "report page")
+    assert "isn't followed" in page.note, "the visual behind a link wasn't said"
+    return f"{len(set(mine))} report files opened, all on the list; .pbi/, bookmarks, a data file and a linked folder never; filter values never kept"
+
+
+@check("lineage", "--scan-counts prints numbers and fixed words only, whatever a scan holds")
+def _():
+    import contextlib
+    import io
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    import scan_lineage
+    mark = "Zqx"                                               # inside every name, path, address, query and formula
+    server = f"{mark}srv.contoso.example"
+    queries = {f"{mark}{i}": m for i, m in enumerate((
+        fl.db(f"{mark}Item", f"{mark}Schema", f"{mark}Db", server), fl.db(f"{mark}Item"), f'{mark}.Feed("{mark}")', f"{mark}Query",
+        f'Web.Contents("https://{server}/{mark}?{mark}=1")', f'File.Contents("C:\\Users\\{mark}\\{mark}.csv")',
+        f'Value.NativeQuery(Sql.Database("{server}", "{mark}"), "EXEC {mark}.{mark}")', f"let {mark} = {mark}b, {mark}b = {mark} in {mark}",
+        f'AnalysisServices.Database("powerbi://x/{mark}", "{mark}")', f'Sql.Database(Text.Lower("{mark}"), "{mark}")',
+        f'Csv.Document(File.Contents("\\\\{server}\\{mark}\\{mark}.csv"))', "#table({}, {})"))}
+    model = fl.scan_model(10, f"{mark} model", queries, {f"{mark} measure": f"SUM({mark}0[{mark}])", f"{mark} fine": "1"},
+                          upstreamDataflows=[{"targetDataflowId": mark}], configuredBy=mark, description=mark)
+    space = {"id": fl.guid(1), "name": f"{mark} space", "datasets": [model, fl.scan_model(11, f"{mark} bad", {}, schemaRetrievalError=mark)],
+             "reports": [fl.scan_report(20, f"{mark} report", 10), fl.scan_report(21, f"{mark} lost", 99, datasetWorkspaceId=mark)],
+             "dashboards": [{"id": mark, "displayName": mark, "tiles": [{"title": mark}]}],
+             "dataflows": [{"objectId": mark, "name": mark}]}
+    project, report, now = _downstream("lineage_counts", [space])
+    fl.save_apps(project, now, {40: f"{mark} app"})
+    fl.save_activity(project, now, {1: [("report", 20, 10, f"{mark}Activity", 3), ("report", 20, 10, "ViewReport", 2)]})
+    assert mark in json.dumps(report.as_dict(), default=str), "nothing was planted: this proves nothing"
+    run_id = report.scanned.run_id
+    printed = []
+    for argument in (None, run_id, f"{mark}-no-such-run"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            scan_lineage.scan_counts(project, argument)
+        printed.append(out.getvalue())
+    for text in printed:
+        assert mark.lower() not in text.lower(), "a name, path, address or formula from the scan is printed"
+        assert "contoso" not in text and "0000-4000" not in text and str(project.root) not in text and run_id not in text, "an ID or place is printed"
+        for line in text.splitlines():
+            for bad in ("://", "\\", "@", "[", "'"):
+                assert bad not in line.replace("couldn't", "").replace("can't", ""), f"{bad} is printed"
+    assert "Tables 12" in printed[0] and "not mapped 3" in printed[0], f"the counts aren't there: {printed[0]}"
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "none")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert scan_lineage.scan_counts(project, None) == 1, "no scan isn't a failure"
+    return f"{len(queries)} queries, 2 models, reports, a dashboard, an app and an activity, each with a planted name: only numbers and fixed words printed"
 
 
 def main() -> None:

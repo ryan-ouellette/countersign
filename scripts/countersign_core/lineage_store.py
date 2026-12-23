@@ -3,7 +3,8 @@
     save(project, report, keep)     the file written, or None when the newest saved graph says the same
     runs(project)                   saved graphs, newest first
     load(project, run)              one of them
-    expected_rows(project)          the made-up models' expected rows, committed with their records
+    expected(project)               the made-up models' expected results, committed with their records
+    expected_rows(project)          the model files' rows from them
 
 A graph can name an organization's tables, so it is never committed: nothing is saved unless git ignores the file. Times sit
 in the inputs part, outside the content fingerprint, so building twice from the same files saves nothing new.
@@ -77,5 +78,9 @@ def save(project: Project, report: LineageReport, keep: int) -> Path | None:
     return path
 
 
+def expected(project: Project) -> dict:
+    return json.loads((project.root / EXPECTED).read_text(encoding="utf-8"))
+
+
 def expected_rows(project: Project) -> list[dict]:
-    return json.loads((project.root / EXPECTED).read_text(encoding="utf-8"))["rows"]
+    return expected(project)["rows"]

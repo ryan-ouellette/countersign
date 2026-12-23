@@ -1,8 +1,8 @@
 # AI exposure report
 
-Generated 2026-12-23T13:06:22 from `governance/ai_gateway_log.jsonl`.
+Generated 2026-12-23T13:55:40 from `governance/ai_gateway_log.jsonl`.
 Period covered: 2026-11-25T23:33:40 to 2026-12-22T23:00:54 (25 log entries).
-Latest leak tests (`scripts/check_ai_safety.py`): 194 of 194 passed at 2026-12-23T13:06:21.
+Latest leak tests (`scripts/check_ai_safety.py`): 198 of 198 passed at 2026-12-23T13:55:39.
 
 ## Who received content
 

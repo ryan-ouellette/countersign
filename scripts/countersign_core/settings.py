@@ -1155,6 +1155,7 @@ DECLARED_FIELDS = ADDRESS_PATTERN_FIELDS + ("warehouse", "schema", "table", "loa
 _SHORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _UNC = re.compile(r"^(?:\\\\|//)([^\\/]+)(.*)$", re.S)
 MAX_LINEAGE_ENTRIES = 500
+_GUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 
 def lineage_pattern(entry: dict) -> dict:
@@ -1318,6 +1319,55 @@ def _lineage_owners(key: str, value: Any, _: Project | None) -> list[str]:
     return problems
 
 
+def _report_folders(key: str, value: Any, _: Project | None) -> list[str]:
+    """PBIP report folders (*.Report), as model_source.folders are written: relative with forward slashes, or absolute."""
+    if not isinstance(value, list) or len(value) > MAX_MODEL_FOLDERS:
+        return [f"{key}: must be a list of at most {MAX_MODEL_FOLDERS} *.Report folders ([] for none)"]
+    problems, seen = [], set()
+    for i, folder in enumerate(value):
+        where = f"{key}[{i}]"
+        if not isinstance(folder, str) or not folder.strip():
+            problems.append(f"{where}: must be a folder path, found {_kind(folder)}")
+            continue
+        absolute = bool(_DRIVE_PATH.match(folder)) or folder.startswith(("/", "\\\\"))
+        parts = [p for p in re.split(r"[\\/]+", folder) if p]
+        if not absolute and "\\" in folder:
+            problems.append(f"{where}: a relative path uses forward slashes")
+        elif ".." in parts or "." in parts or any(p.lower() == ".pbi" for p in parts):
+            problems.append(f"{where}: may not contain ., .. or .pbi parts")
+        elif not parts or not parts[-1].lower().endswith(".report"):
+            problems.append(f"{where}: must be a PBIP report folder, whose name ends in .Report")
+        elif "/".join(parts).lower() in seen:
+            problems.append(f"{where}: listed twice")
+        seen.add("/".join(parts).lower())
+    return problems
+
+
+def _consumers(key: str, value: Any, _: Project | None) -> list[str]:
+    good, problems = _entries(key, value, {"id", "name", "kind", "uses", "owner", "models"})
+    ids: set[str] = set()
+    for where, c in good:
+        problems += _short_name(f"{where}.id", c["id"], ids)
+        for name in ("name", "kind", "owner"):
+            problems += _short_text(f"{where}.{name}", c[name])
+        if c["uses"] not in ("data", "metadata"):
+            problems.append(f"{where}.uses: must be data or metadata, found {_kind(c['uses'])}")
+        if not isinstance(c["models"], list) or not c["models"] or not all(
+                isinstance(m, str) and len(m) <= MAX_PATTERN and not _only_wildcards(m) for m in c["models"]):
+            problems.append(f"{where}.models: must list the models it uses, for example [\"pbi:sales\"]")
+    return problems
+
+
+def _same_model(key: str, value: Any, _: Project | None) -> list[str]:
+    good, problems = _entries(key, value, {"folder", "model_id"})
+    for where, entry in good:
+        if not isinstance(entry["folder"], str) or not entry["folder"].lower().endswith(MODEL_FOLDER_SUFFIX.lower()):
+            problems.append(f"{where}.folder: must be one of the model folders in settings")
+        if not isinstance(entry["model_id"], str) or not _GUID.fullmatch(entry["model_id"]):
+            problems.append(f"{where}.model_id: must be the model's ID in the Power BI Service")
+    return problems
+
+
 def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
     """Owners and labels are teams and roles. One that names a listed signer, or has a person inside it by the identity
     patterns, is refused: lineage is shown to people who shouldn't be handed names. The message never repeats it."""
@@ -1326,7 +1376,8 @@ def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
     from .service_scan import identity_patterns_for
     texts = [(f"{key}.{part}[{i}].{name}", entry[name])
              for part, names in (("warehouses", ("name", "label")), ("declared_sources", ("id", "label", "kind", "owner")),
-                                 ("labels", ("label",)), ("owners", ("owner",)))
+                                 ("labels", ("label",)), ("owners", ("owner",)),
+                                 ("consumers", ("id", "name", "kind", "owner")))
              for i, entry in enumerate(value.get(part) if isinstance(value.get(part), list) else [])
              for name in names if isinstance(entry, dict) and isinstance(entry.get(name), str)]
     try:
@@ -1448,10 +1499,13 @@ SHAPE: dict = {
         "max_hops": Leaf(_whole_number(1, 100), "built; a branch with more steps back than this can't be checked"),
         "keep_runs": Leaf(_keep_runs, "built; saved graphs kept in scans/lineage/ (git-ignored)"),
         "extra_folders": Leaf(_extra_folders, "built; model folders traced here but left out of the other model checks"),
+        "report_folders": Leaf(_report_folders, "built; report files on disk: the fields each page uses, never a filter's value"),
+        "same_model": Leaf(_same_model, "built; a model folder and the Service model it is published as; never joined by name"),
         "warehouses": Leaf(_warehouses, "built; each warehouse, how a source is recognized as it, and its records"),
         "declared_sources": Leaf(_declared_sources, "built; sources with no record behind them, each with an owning team"),
         "labels": Leaf(_source_labels, "built; your words for kinds of source; the first match wins"),
         "owners": Leaf(_lineage_owners, "built; the team or role to ask about a model or table; the first match wins"),
+        "consumers": Leaf(_consumers, "built; what uses a model that Countersign can't see, each with an owning team"),
     },
     "model_drafting": {
         "enabled": Leaf(_flag, "built; AI drafts of Power BI descriptions (C6, draft_model.py); false: nothing is drafted"),

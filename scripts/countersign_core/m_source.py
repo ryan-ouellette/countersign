@@ -515,6 +515,8 @@ _TYPE_NAMES = {"any", "anynonnull", "binary", "date", "datetime", "datetimezone"
 _CONSTRUCTORS = {"#table", "#binary", "#date", "#datetime", "#datetimezone", "#duration", "#time", "#infinity", "#nan"}
 # Standard names that run code or read data nothing here can see.
 _CANT_FOLLOW = {"Expression.Evaluate", "Excel.CurrentWorkbook", "Embedded.Value", "#shared", "#sections"}
+# Lists made from nothing but their own arguments (a date table's usual start).
+_GENERATORS = {"List.Dates", "List.DateTimes", "List.DateTimeZones", "List.Durations", "List.Numbers", "List.Times"}
 _ROWS_FROM = ("Table.FromRows", "Table.FromRecords", "Table.FromColumns", "Table.FromList")
 _MAX_STEPS = 5000
 
@@ -603,6 +605,7 @@ class _Reader:
     def __init__(self, queries: dict[str, str], params: dict[str, str], max_depth: int):
         self.queries, self.params, self.max_depth = queries, params, max_depth
         self.steps = 0
+        self.generated = False                     # a list was made from its own arguments
 
     # ---- text values: "a" & Parameter & a step that is only text
     def text(self, arg: list[Tok], scope: dict, depth: int = 0) -> str | None:
@@ -822,6 +825,7 @@ class _Reader:
                 return [Origin(ENTERED)]
             found = inside(args)
             return found if found or names - _KEYWORDS - _TYPE_NAMES else [Origin(ENTERED)]
+        self.generated = self.generated or name in _GENERATORS
         return self._name(name, scope, stack) + inside(args)
 
     def _database(self, name: str, args: list[list[Tok]], scope: dict) -> list[Origin]:
@@ -934,4 +938,6 @@ def sources_of(m_text: str, queries: dict[str, str], params: dict[str, str], max
     kept: dict[Origin, Origin] = {}
     for o in found:
         kept.setdefault(replace(o, via=()), o)
+    if not kept and reader.generated:
+        return (Origin(ENTERED, reason="a generated list"),)
     return tuple(kept.values()) or (Origin(UNKNOWN, reason="no known source function"),)

@@ -215,6 +215,7 @@ class Built:
     adapter: str
     problem: str | None = None                           # nothing could be read at all
     keys: dict[tuple[str, str], str] = field(default_factory=dict)       # (model key, table name) -> its node
+    builder: "_Builder | None" = None                    # for the scanned models; None when lineage is switched off
 
 
 class _Builder:
@@ -369,10 +370,11 @@ class _Builder:
         return start
 
     # ---- one source of one Power BI table
-    def origin(self, o: m_source.Origin, table_key: str) -> tuple[str | None, End | None]:
-        """(the node it comes from, None) or (None, how the branch ends at the table itself)."""
+    def origin(self, o: m_source.Origin, table_key: str, other_model=None) -> tuple[str | None, End | None]:
+        """(the node it comes from, None) or (None, how the branch ends at the table itself). other_model: how a query on
+        another model is followed, when it isn't one of the model folders (lineage_service: a scanned model)."""
         if o.kind == m_source.ENTERED:
-            return None, End(TYPED, "typed in")
+            return None, End(TYPED, o.reason or "typed in")
         if any(self.patterns.found_in(t) for t in o.texts):
             return self._personal(table_key), None
         if o.kind == m_source.UNKNOWN:
@@ -382,7 +384,7 @@ class _Builder:
         if ref.restricted:
             return self._personal(table_key), None
         if o.kind == m_source.MODEL:
-            return self._model(o, ref)
+            return (other_model or self._model)(o, ref)
         if o.kind == m_source.DATABASE:
             return self._database(o, ref)
         if o.kind == m_source.FILE:
@@ -483,10 +485,14 @@ class _Builder:
 
     # ---- a formula's tables
     @staticmethod
-    def tables_used(model: Model, formulas: list[str]) -> tuple[set[str], str | None]:
-        """(names of the model's tables the DAX uses, measures followed; why it couldn't be worked out). Never the formula."""
+    def tables_used(model: Model, formulas: list[str], every_name: bool = False) -> tuple[set[str], str | None]:
+        """(names of the model's tables the DAX uses, measures and calculated columns followed; why it couldn't be worked out).
+        Never the formula. every_name: a [name] that is no measure, column or name made in the formula is a reason too."""
         tables = {t.name.lower(): t.name for t in model.tables}
         measures = {m.name.lower(): m for m in model.measures}
+        columns: dict[str, list] = {}
+        for c in model.columns:
+            columns.setdefault(c.name.lower(), []).append(c)
         used: set[str] = set()
         waiting, seen = list(formulas), set()
         while waiting:
@@ -494,6 +500,7 @@ class _Builder:
                 toks = dax_tokens(waiting.pop())
             except DaxUnreadable:
                 return used, "its formula couldn't be read"
+            made = {text.lower() for kind, text in toks if kind == "S"}
             for i, (kind, text) in enumerate(toks):
                 after = toks[i + 1] if i + 1 < len(toks) else ("", "")
                 before = toks[i - 1] if i else ("", "")
@@ -503,11 +510,21 @@ class _Builder:
                     used.add(tables[text.lower()])
                 elif kind == "I" and after != ("P", "(") and text.lower() in tables:
                     used.add(tables[text.lower()])
-                elif kind == "C" and before[0] != "T" and not (before[0] == "I" and before[1].lower() in tables):
+                elif kind == "C":
+                    of_table = before[1].lower() if before[0] in ("T", "I") and before[1].lower() in tables else None
                     measure = measures.get(text.lower())
-                    if measure is not None and text.lower() not in seen:
-                        seen.add(text.lower())
-                        waiting.append(measure.expression or "")
+                    found = [c for c in columns.get(text.lower(), ()) if of_table in (None, c.table.lower())]
+                    if measure is not None and (of_table is None or not found):       # Table[Measure] is allowed too
+                        found = [measure]
+                    elif not found and every_name and text.lower() not in made:
+                        return used, "its formula names something the model doesn't have"
+                    for item in found:
+                        key = (item is measure, item.table.lower(), text.lower())
+                        if (item is measure or item.calculated) and key not in seen:
+                            seen.add(key)
+                            if not item.expression:
+                                return used, "a formula it uses isn't there to read"
+                            waiting.append(item.expression)
         return used, None
 
     # ---- one Power BI table
@@ -551,12 +568,13 @@ def build(project: Project) -> Built:
         return Built(Graph(), [], {}, {}, [], {}, plan.adapter, "lineage.enabled is false")
     extra = [] if plan.adapter == "none" else [(f, resolve_folder(project, f)) for f in block["extra_folders"]]
     folders = plan.folders + extra
-    if not folders:
-        return Built(Graph(), [], {}, {}, [], {}, plan.adapter, plan.problem)
     patterns = identity_patterns_for(project)
     max_depth = load_setting(project, "model_checks.lineage.max_reference_depth")
     models = [read_model(c, f, plan.max_bytes, patterns, max_depth=max_depth, ending_rule=plan.ending_rule) for c, f in folders]
     builder = _Builder(project, block, patterns, models, max_depth)
+    if not folders:
+        return Built(builder.graph, [], {}, {}, sorted(n for w in builder.warehouses for n in w.notes), {}, plan.adapter,
+                     plan.problem, builder=builder)
     problems: dict[str, str] = {}
     for model in models:
         if len(builder.by_key[model.key]) > 1:
@@ -571,4 +589,5 @@ def build(project: Project) -> Built:
     notes = sorted(n for w in builder.warehouses for n in w.notes)
     return Built(builder.graph, [(builder.model_name(m), m) for m in models],
                  {m.key: plan.entries.get(c) or {} for (c, _), m in zip(folders, models)}, problems, notes, inputs, plan.adapter,
-                 keys={(m.key, t.name): builder.table_key(t) for m in models if m.key not in problems for t in m.tables})
+                 keys={(m.key, t.name): builder.table_key(t) for m in models if m.key not in problems for t in m.tables},
+                 builder=builder)

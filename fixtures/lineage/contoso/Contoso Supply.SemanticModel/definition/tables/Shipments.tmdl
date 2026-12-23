@@ -1,6 +1,11 @@
 table Shipments
 	lineageTag: a6757169-a892-4848-8d85-95c29e67cb61
 
+	/// Units in all shipments.
+	measure 'Units Shipped' = SUM(Shipments[Quantity])
+		formatString: 0
+		lineageTag: 3ac2701f-03e4-5d05-a244-fa2e5dd5814e
+
 	column ProductKey
 		dataType: int64
 		lineageTag: 71642a94-ac45-4dcd-8f15-4d7a4d6a5c06

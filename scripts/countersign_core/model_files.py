@@ -11,6 +11,9 @@ only an allow-list of files, through read_model_bytes(), the only open call in t
     Copilot/schema.json                                the AI data schema
     Copilot/VerifiedAnswers/version.json, definitions/**/*.json   verified answers
 
+A report folder (*.Report, lineage step L1) has its own allow-list, read through the same open call: definition.pbir, .platform,
+report.json, definition/report.json, and pages.json, page.json and visual.json under definition/pages/.
+
 model.bim (the older TMSL format) is only checked for existence, never opened. Everything else is left alone: .pbi/,
 diagramLayout.json, any data file, anything outside the configured folder. Links (symbolic links, Windows junctions) are
 never followed, and a file bigger than model_source.max_file_kb isn't read.
@@ -55,6 +58,19 @@ ALLOWED = (
 WALKED = ("definition", "definition/**", "Copilot", "Copilot/Instructions", "Copilot/VerifiedAnswers",
           "Copilot/VerifiedAnswers/definitions", "Copilot/VerifiedAnswers/definitions/**")
 
+# A report on disk (lineage step L1): which model it reads, and the fields its pages and visuals name.
+REPORT_ALLOWED = (
+    "definition.pbir",
+    PLATFORM,
+    "report.json",                                        # the older single-file format: only to say so
+    "definition/report.json",
+    "definition/pages/pages.json",
+    "definition/pages/*/page.json",
+    "definition/pages/*/visuals/*/visual.json",
+)
+REPORT_WALKED = ("definition", "definition/pages", "definition/pages/*", "definition/pages/*/visuals",
+                 "definition/pages/*/visuals/*")
+
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 
@@ -77,13 +93,13 @@ def _matches(rel: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(rel, pattern) and rel.count("/") == pattern.count("/")
 
 
-def allowed(rel: str) -> bool:
-    """Whether a path relative to the model folder is on the allow-list."""
-    return any(_matches(rel, p) for p in ALLOWED)
+def allowed(rel: str, report: bool = False) -> bool:
+    """Whether a path relative to the model (or report) folder is on its allow-list."""
+    return any(_matches(rel, p) for p in (REPORT_ALLOWED if report else ALLOWED))
 
 
-def _walked(rel_dir: str) -> bool:
-    return any(_matches(rel_dir, p) for p in WALKED)
+def _walked(rel_dir: str, report: bool = False) -> bool:
+    return any(_matches(rel_dir, p) for p in (REPORT_WALKED if report else WALKED))
 
 
 def is_link(path: Path) -> bool:
@@ -105,7 +121,7 @@ class Listing:
     model_bim: bool = False                               # model.bim exists (never opened)
 
 
-def walk(folder: Path) -> Listing:
+def walk(folder: Path, report: bool = False) -> Listing:
     """List the model folder without opening a file and without following a link. .pbi/ and other folders off the
     allow-list are listed as left alone, never entered."""
     listing = Listing()
@@ -119,14 +135,14 @@ def walk(folder: Path) -> Listing:
                     listing.links.append(rel)
                     continue
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name.lower() == DATA_FOLDER or not _walked(rel):
+                    if entry.name.lower() == DATA_FOLDER or not _walked(rel, report):
                         listing.left_alone.append(rel + "/")
                     else:
                         visit(path, rel)
                 elif entry.is_file(follow_symlinks=False):
                     if rel.lower() == MODEL_BIM:
                         listing.model_bim = True
-                    if allowed(rel):
+                    if allowed(rel, report):
                         listing.files.append(rel)
                     else:
                         listing.left_alone.append(rel)
@@ -136,7 +152,7 @@ def walk(folder: Path) -> Listing:
     return listing
 
 
-def checked_path(folder: Path, rel: str) -> Path:
+def checked_path(folder: Path, rel: str, report: bool = False) -> Path:
     """Where one allow-listed file of the model is. Refuses (ModelFileRefused) anything off the allow-list, anything in
     .pbi/, a path leaving the folder, a link anywhere on the way, and anything that isn't a file."""
     rel = rel.replace("\\", "/")
@@ -148,7 +164,7 @@ def checked_path(folder: Path, rel: str) -> Path:
         raise ModelFileRefused(f"{rel}: a path with . or .. isn't read")
     if any(p.lower() == DATA_FOLDER for p in parts):
         raise ModelFileRefused(f"{rel}: .pbi/ holds the model's data cache and local settings, which are never read")
-    if not allowed(rel):
+    if not allowed(rel, report):
         raise ModelFileRefused(f"{rel}: not on the model file allow-list")
     if is_link(folder):
         raise ModelFileRefused("the model folder itself is a link, which isn't followed")
@@ -170,10 +186,10 @@ def checked_path(folder: Path, rel: str) -> Path:
     return here
 
 
-def read_model_bytes(folder: Path, rel: str, max_bytes: int) -> bytes:
+def read_model_bytes(folder: Path, rel: str, max_bytes: int, report: bool = False) -> bytes:
     """One allow-listed file of the model, exactly as it is on disk. Refuses what checked_path refuses, and a file over
     max_bytes."""
-    here = checked_path(folder, rel)
+    here = checked_path(folder, rel, report)
     info = os.lstat(here)
     if info.st_size > max_bytes:
         raise ModelFileRefused(f"{rel}: too big to be a model file ({info.st_size // 1024:,} KB > "
@@ -185,9 +201,9 @@ def read_model_bytes(folder: Path, rel: str, max_bytes: int) -> bytes:
     return data
 
 
-def read_model_file(folder: Path, rel: str, max_bytes: int) -> str:
+def read_model_file(folder: Path, rel: str, max_bytes: int, report: bool = False) -> str:
     """The same file as text. Refuses a file that isn't UTF-8 too."""
-    data = read_model_bytes(folder, rel, max_bytes)
+    data = read_model_bytes(folder, rel, max_bytes, report)
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:

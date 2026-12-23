@@ -1,6 +1,16 @@
 table 'Supplier Scorecard'
 	lineageTag: 6d5f7b4a-db1e-4b10-8b16-c88dc9c23317
 
+	/// The average of the suppliers' scores.
+	measure 'Average Supplier Score' = AVERAGE('Supplier Scorecard'[Score])
+		formatString: 0.0
+		lineageTag: 2c90984d-e910-55ac-ae28-b22d225dc560
+
+	/// How many suppliers score under 60.
+	measure 'Suppliers Below Target' = CALCULATE(COUNTROWS('Supplier Scorecard'), 'Supplier Scorecard'[Score] < 60)
+		formatString: 0
+		lineageTag: 6f842976-2908-5d63-8279-c0a5bb21fbbf
+
 	column SupplierKey
 		dataType: int64
 		lineageTag: d26744dd-0f25-422b-81c7-aa9b65ca0c5d

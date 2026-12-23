@@ -143,6 +143,11 @@ lineage:                                   # model.table.lineage (R-051): each P
   keep_runs: 30                            # saved graphs kept; 1 to 1000
   extra_folders:                           # model folders traced here but left out of the other model checks
     - "fixtures/lineage/contoso/Contoso Supply.SemanticModel"        # made up
+  report_folders:                          # report files on disk: which fields each page uses. A filter's value is never kept
+    - powerbi/FEC.Report
+    - "fixtures/lineage/contoso/Supply Overview.Report"              # made up
+  same_model: []                           # a model folder and the Service model it is published as ({folder, model_id}).
+                                           # Never joined by name
   warehouses:                              # reader: none (built); reading a warehouse itself comes later. sources: how a
                                            # source is recognized as this warehouse (type, server, database; [] when it is
                                            # only reached through records). Records: a dbt manifest, load records (JSON
@@ -184,6 +189,11 @@ lineage:                                   # model.table.lineage (R-051): each P
       kind: shared file
       owner: Procurement team
       matches: [{path: '\\files.contoso.example\supply\*'}]
+    - id: contoso-finance-system           # made up; read by the scanned Finance Model
+      label: Finance system tables
+      kind: database
+      owner: Finance systems team
+      matches: [{type: Sql, server: sql01.contoso.example, database: FinanceDW, schema: dbo}]
   labels:                                  # your words for kinds of source; the first match wins; none: Power BI's own word
     - {label: Shared file area (SFA), path: '\\files.contoso.example\supply\*'}
     - {label: Database, type: [Sql, Snowflake, Oracle, PostgreSql]}
@@ -191,6 +201,11 @@ lineage:                                   # model.table.lineage (R-051): each P
   owners:                                  # who to ask about a model or table when no declared source says; first match wins
     - {match: "pbi:fec", owner: Data team}
     - {match: "pbi:contoso-supply", owner: Supply team}      # made up
+  consumers:                               # what uses a model that Countersign can't see, each with an owning team or role.
+                                           # uses: data or metadata
+    - {id: metric-catalog, name: Metric catalog, kind: catalog, uses: metadata, owner: Data team, models: ["pbi:fec"]}
+    - {id: contoso-planning-assistant, name: Planning assistant, kind: AI agent, uses: metadata, owner: Supply team,
+       models: ["pbi:contoso-supply"]}     # made up
 
 model_drafting:                            # AI drafts of Power BI descriptions (C6, scripts/draft_model.py). Every request
                                            # goes through the AI gateway (ai_policy.yml, the sensitivity block and each

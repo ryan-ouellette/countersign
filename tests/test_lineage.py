@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import fake_lineage as fl
-from tests.support import HAS_MANIFEST, ROOT, ScanProject
+from tests.support import HAS_MANIFEST, ROOT, ScanProject, demo_copy
 
 import export_marts
 import load_fec
@@ -294,7 +294,7 @@ class Matching(Lineage):
     def test_records_that_name_no_table_are_counted(self):
         self.set_up({"T": LOADED}, loads=[*fl.GOOD_LOADS, {"file": "x.csv"}, {"table": "noschema", "file": "y.csv"}])
         report = lr.run(self.project)
-        self.assertEqual(report.notes, ["Test warehouse: 2 of 4 load records name no table or no file, and were left out"])
+        self.assertEqual(report.built.notes, ["Test warehouse: 2 of 4 load records name no table or no file, and were left out"])
 
     def test_table_from_reads_older_lines(self):
         record = {**fl.WAREHOUSE["load_records"][0], "table_from": {"feed": {"l": "dbo.Loaded"}}}
@@ -460,6 +460,7 @@ class StoreAndCommand(Lineage):
         source = self.project.root / "fixtures" / "lineage" / "contoso" / "expected_lineage.json"
         data = json.loads(source.read_text(encoding="utf-8"))
         data["rows"] = [{"subject": "Test / T", "lineage": lg.TRACED}]
+        self.set_adapter("none")                                # no scanned models here
         source.write_text(json.dumps(data), encoding="utf-8")
         self.set_up({"T": GOOD})
         self.assertEqual(self.command("--checks", "--expect-fixture")[0], 0)
@@ -486,15 +487,17 @@ class Demo(unittest.TestCase):
 
     def test_the_pinned_rows_are_the_plans(self):
         """Section 6.3 of docs/plans/lineage.md, written out by hand."""
-        rows = ls.expected_rows(Project(ROOT))
+        rows = ls.expected_rows(Project(ROOT))                  # a committed file
         self.assertEqual({r["subject"]: r["lineage"] for r in rows}, self.PLAN)
         self.assertEqual([sum(r["status"] == s for r in rows) for s in (rules.PASSED, rules.FAILED, rules.NOT_CHECKED)], [12, 6, 3])
         self.assertEqual((sum(r["native"] for r in rows), sum(r["personal"] for r in rows)), (4, 1))
 
     @unittest.skipUnless(HAS_MANIFEST, "needs the dbt manifest (dbt parse)")
     def test_the_demo_gives_the_pinned_rows(self):
-        report = lr.run(Project(ROOT))
-        self.assertEqual(lr.compare_expected(report.rows, ls.expected_rows(Project(ROOT))), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            project = demo_copy(Path(tmp) / "demo")
+            report, expected = lr.run(project), ls.expected(project)
+        self.assertEqual(lr.compare_expected(report.rows, expected["rows"], ("owner",)), [])       # no catalog read here
         self.assertEqual(dict(report.models).get("FEC"), 4)                      # automatic date tables left out
 
     def test_the_second_organization(self):

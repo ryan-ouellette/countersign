@@ -8,6 +8,11 @@ used; so do two steps of the owner fallback (the workspace's owning team and the
 owners and to-do cards; a web node's key also has a hash of its path (never of its query), so two feeds on one host stay apart;
 typed-in rows merged with traced data follow `no_source`; and a warehouse's records can also declare a source by warehouse, schema and
 table.
+**Commit 3 is built** (the Service side and downstream): 1,977 test methods and 198 safety checks. Every row of section 6.4 came out as
+planned, and everything deferred from commit 2 is in. What differs from the plan: the FEC report has no visuals yet (section 9, step 1 is
+the owner's), so its page shows "it has no visuals"; the demo's Contoso Sales tables now show "An owner is set in the catalog", because the
+made-up catalog has owners for its metrics; counts of use sit outside the saved graph's content, because they move every day; and
+`--scan-counts` prints a few more counts.
 
 L1 answers two questions for every Power BI item. Upstream: where does this table's data come from? Downstream: what uses it? Code
 works out both from files, the dbt manifest and saved captures, and shows them in one HTML page you can demo.
@@ -43,7 +48,7 @@ patterns and `quiet_write.py`. **Extended:** `m_source.py`. **Left alone:** `cou
 
 | | Now | Commit 1 | Commit 2 | Commit 3 | Commit 4 | Commit 5 |
 |---|---|---|---|---|---|---|
-| Unit tests (methods in `tests/`) | 1,813 | 1,855 | about 1,960 | about 2,030 | about 2,075 | about 2,080 |
+| Unit tests (methods in `tests/`) | 1,813 | 1,855 | 1,921 | 1,977 | about 2,075 | about 2,080 |
 | Safety checks | 184 | 188 | 194 | 198 | 201 | 201 |
 | Policy fingerprint | `6b3e75fe035a4aeb` | same | same | same | same | same |
 | Ledger entries | 114 | same | same | same | same | same |
@@ -576,6 +581,9 @@ A table with one good branch and one that couldn't be checked is **Partly traced
 
 **Checks that change:** the client's call list, the C5 file allow-list (report files), and "the Status screen only reads" (one more store).
 
+**Claude's own checks of what a build writes use a temporary folder, never `scans/`** (the owner's rule, 2026-12-23), so "never open
+`scans/`" needs no exception.
+
 **Tests:** each status and each mix of branches; merges, appends, nested queries, two servers, a loop, the depth limit; one, none and two dbt
 matches; the database name changing as it does in CI; Windows and Linux line endings; an empty activity page with a next token; overlapping
 captures; every row of section 6. No fixed date is compared with the clock. I check the view in the built-in browser from a throwaway
@@ -691,7 +699,13 @@ whenever you like after this.
 ### Later, with no tenant (after commit 3)
 
 ```powershell
-python scripts\scan_lineage.py --scan-counts | Out-File -Encoding utf8 l1-09-scan-counts.txt
+python scripts\scan_service.py --list
+```
+
+Take the run ID of the newest `powerbi_admin_api` scan (without one, the made-up scan is counted):
+
+```powershell
+python scripts\scan_lineage.py --scan-counts RUN_ID | Out-File -Encoding utf8 l1-09-scan-counts.txt
 ```
 
 ### If you run out of time
@@ -729,9 +743,17 @@ You update the document; these are proposals. The new numbers follow R-095, the 
 |---|---|---|
 | **1. Activity capture** | the call, `--activity`, the store, the fixture, 4 safety checks, setup section 9h | built by Dec 29 |
 | **2. Graph, upstream** | the all-sources reader, statuses, settings, records, owners, `--build` and `--checks`, Contoso Supply and Contoso Coffee, the drafting-level fix | January |
-| **3. Service side and downstream** | scanned models, report files, reports, apps, use, declared consumers, at risk, `--scan-counts`, your FEC visuals | January |
+| **3. Service side and downstream** (built) | scanned models, report files, reports, apps, use, at risk, `--scan-counts`, your FEC visuals, and everything deferred from commit 2 (the list below) | January |
 | **4. The view** | HTML, the FEC SVG in the README, the Status section | January |
 | **5. Your real run** | counts only, activity names settled, the fixture corrected to the real shapes | after your captures |
+
+**Deferred from commit 2 to commit 3, all built there** (the owner's note, 2026-12-23: nothing deferred gets lost):
+
+- `lineage.report_folders`: report files on disk
+- `lineage.consumers`: declared consumers
+- Contoso Supply's two-page report on disk
+- owner step: the workspace's `owning_teams`
+- owner step: "an owner is set in the catalog"
 
 This is your split. Only commit 1 has a deadline. Commit 5's activity corrections can come earlier if commit 3 is still open. Each commit
 stages named files only, never your local `organization.yml` line, `Requirements\` or your note in `service_scan.md`.

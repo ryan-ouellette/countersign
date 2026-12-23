@@ -260,6 +260,26 @@ class ScanProject(unittest.TestCase):
         settings_edit.set_value(self.project.settings, "adapters.service_scanner", adapter)
 
 
+def demo_copy(root: Path) -> Project:
+    """The demo project's model, report, record and governance files in a temporary folder, with its own empty scans/ folder:
+    nothing here can read or write the real scans/. Never .env, .pbi/ or a data file."""
+    import subprocess
+    for name in ("governance", "fixtures", "powerbi"):
+        shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(".pbi", "*.abf", "ai_gateway_log.jsonl"))
+    shutil.copy2(ROOT / ".gitignore", root / ".gitignore")
+    (root / "data" / "raw").mkdir(parents=True)
+    for rel in ("data/export_record.json", "data/raw/load_log.jsonl"):
+        shutil.copy2(ROOT / rel, root / rel)
+    if HAS_MANIFEST:
+        (root / "fec_semantic" / "target").mkdir(parents=True)
+        shutil.copy2(ROOT / "fec_semantic" / "target" / "manifest.json", root / "fec_semantic" / "target" / "manifest.json")
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True, timeout=60)
+    project = Project(root)
+    for name in ("service_scanner", "governance_catalog"):        # the owner's local file may name the real ones
+        settings_edit.set_value(project.settings, f"adapters.{name}", "fixture")
+    return project
+
+
 FEC_DESCRIBED_IN_C5 = ("Total Independent Expenditures", "Candidates Targeted", "_Rows")
 
 

@@ -1,6 +1,7 @@
-"""Trace every Power BI table back to where its data comes from (lineage step L1, R-051). Reads files on disk only: the model
-folders, dbt manifests, load records and export records named in governance/organization.yml. No network, no data file, and
-nothing is sent to AI or written to the ledger.
+"""Trace every Power BI table back to where its data comes from, and list what uses each model (lineage step L1, R-051). Reads
+files on disk only: the model and report folders, dbt manifests, load records and export records named in
+governance/organization.yml, and the newest saved Service scan, tenant capture, activity capture and catalog read. No network, no
+data file, and nothing is sent to AI or written to the ledger.
 
 Usage (from the project root):
     python scripts/scan_lineage.py                 the same as --build
@@ -10,6 +11,10 @@ Usage (from the project root):
         --expect-fixture                           compare the demo models' rows with fixtures/lineage/contoso/
                                                    expected_lineage.json (the pipeline); a difference exits 3
     python scripts/scan_lineage.py --checks --where NAME    one model: every table, its owner and what to do about each gap
+                                                   A scanned model's name works too
+    python scripts/scan_lineage.py --scan-counts [RUN_ID]   one saved Service scan's lineage in numbers only: never a name, an ID
+                                                   or a path. Without RUN_ID, the newest scan of adapters.service_scanner; a
+                                                   named scan is judged as of its own time (scan_service.py --list)
     python scripts/scan_lineage.py --list          saved graphs, newest first
     python scripts/scan_lineage.py --if-configured for the pipeline: with no model configured, say so and exit 0
 
@@ -27,7 +32,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from countersign_core import lineage_rules, lineage_store, rules  # noqa: E402
+from countersign_core import lineage_rules, lineage_store, rules, scan_store  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 from scan_model import data_file_guard  # noqa: E402
@@ -35,12 +40,75 @@ from scan_model import data_file_guard  # noqa: E402
 HEADER = "Lineage (files on disk only; no network, nothing sent to AI or the ledger)"
 
 
+def _links(project: Project):
+    """Which metric links are signed: in the ledger, which is loaded only here, to read it."""
+    from countersign_core import pbi_links
+    return pbi_links.facts(project)
+
+
+def _seen_words(seen) -> str:
+    if seen.problem:
+        return seen.problem
+    text = "  ".join(f"{k} {n}" for k, n in {**seen.counts, **seen.access}.items())
+    return text + "".join(f"  {name} {n} (not mapped)" for name, n in sorted(seen.unmapped.items()))
+
+
+def print_usage(usage) -> None:
+    print(f"What uses {usage.model}")
+    print("  Built on it" + ("" if usage.built else ": nothing found"))
+    for u in usage.built:
+        print(f"    {u.line()}")
+    if usage.declared:
+        print("  Declared in settings")
+        for u in usage.declared:
+            print(f"    {u.line()}. Owner: {u.owner}")
+    s = usage.seen
+    if s.problem:
+        print(f"  Seen using it: {s.problem}")
+    else:
+        print(f"  Seen using it: {lineage_days(s)}\n    all of it: {_seen_words(s)}")
+        for name, one in usage.seen_by_report:
+            print(f"    report {name}: {_seen_words(one)}")
+    if usage.seen_only:
+        print(f"  Not in these lists: Reports in the activity log but not in the scan: {usage.seen_only}. A report nobody opened "
+              "stays unknown")
+    for line in usage.not_listed:
+        print(f"  Not in these lists: {line}")
+    for note in usage.notes:
+        print(f"  Note: {note}")
+
+
+def lineage_days(s) -> str:
+    days = s.complete + s.partial + s.missing
+    return (f"{days} days to {s.until} ({s.complete} captured, {s.partial} partly, {s.missing} missing). A missing day is never "
+            "counted as zero use")
+
+
+def scan_counts(project: Project, run_id: str | None) -> int:
+    try:
+        report = lineage_rules.run(project, scan_run=run_id)
+    except SettingsError as e:
+        print(f"Settings problem, nothing counted:\n{e}")
+        return 1
+    except scan_store.ScanStoreError:
+        print("That saved scan can't be read. Saved scans: python scripts/scan_service.py --list")
+        return 1
+    if report.scanned is None:
+        print("Not checked: lineage.enabled is false")
+        return 1
+    if report.scanned.stand_in:
+        print("This is the made-up fixture tenant. For a real scan give its run ID: python scripts/scan_service.py --list")
+    lines = lineage_rules.count_lines(report)
+    print("\n".join(lines))
+    return 1 if report.scanned.problem else 0
+
+
 def run(project: Project, checks: bool, where: str | None, if_configured: bool, expect_fixture: bool) -> int:
     guard = data_file_guard(project)
     if guard is not None:
         return guard
     try:
-        report = lineage_rules.run(project, where=where)
+        report = lineage_rules.run(project, where=where, links=_links(project))
         keep = load_setting(project, "lineage.keep_runs")
     except SettingsError as e:
         print(f"Settings problem, nothing traced:\n{e}")
@@ -49,23 +117,46 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
     if report.problem:
         print(f"Not checked: {report.problem}")
         return 0 if if_configured else 1
-    if where and not report.models:
-        print(f"No configured model folder is named {where}")
+    if where and not report.models and not report.scan_rows:
+        print(f"No configured model folder or scanned model is named {where}")
         return 1
     for name, automatic in report.models:
         print("  " + lineage_rules.model_line(name, automatic, report.rows))
     for note in report.notes:
         print(f"  Note: {note}")
-    print(report.rollup_line())
+    if report.rows or not where:
+        print(report.rollup_line())
+    scanned = report.scanned
+    if scanned.problem:
+        print(f"Service models: not checked: {scanned.problem}")
+    elif report.scan_rows or not where:
+        print(f"Models in the Service scan of {scanned.as_of}" + (" (made up)" if scanned.stand_in else ""))
+        shown = {r.model_key for r in report.scan_rows}
+        for m in scanned.models:
+            if m.key in shown:
+                print("  " + lineage_rules.model_line(m.label, 0, report.scan_rows, m.key))
+        print(report.rollup_line(scan=True))
+    if not where:
+        print("What uses each model")
+        for usage in report.usage.values():
+            print(f"  {usage.line()}")
+        for line in scanned.unseen:
+            print(f"  Not in these lists: {line}")
     if checks:
-        for row in report.rows:
+        for row in report.rows + report.scan_rows:
             if where or row.status != rules.PASSED:
                 print(row.line())
             if where:
                 print(f"    Owner: {row.owner}" + (f". Comes from: {', '.join(row.sources)}" if row.sources else ""))
                 for card in row.todo:
                     print("    To do: " + card.replace("\n", "\n        "))
-        if not where and any(r.todo for r in report.rows):
+        if where:
+            for usage in report.usage.values():
+                print_usage(usage)
+            if report.scan_rows:
+                for line in scanned.unseen:
+                    print(f"  Not in these lists: {line}")
+        if not where and any(r.todo for r in report.rows + report.scan_rows):
             print("What to do about each one: python scripts/scan_lineage.py --checks --where MODEL")
     if where:
         print("One model only: nothing saved")
@@ -77,7 +168,15 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
             return 1
         print(f"Graph saved: {project.rel(saved)}" if saved else "Unchanged since the last saved graph: nothing new saved")
     if expect_fixture:
-        differences = lineage_rules.compare_expected(report.rows, lineage_store.expected_rows(project))
+        expected = lineage_store.expected(project)
+        catalog_is_made_up = load_setting(project, "adapters.governance_catalog") == "fixture"
+        differences = lineage_rules.compare_expected(report.rows, expected["rows"], () if catalog_is_made_up else ("owner",))
+        if load_setting(project, "adapters.service_scanner") == "fixture":
+            differences += [f"scanned models: {scanned.problem}"] if scanned.problem else \
+                lineage_rules.compare_expected(report.scan_rows, expected["scan_rows"])
+            differences += lineage_rules.compare_usage(report.usage, expected["used_by"])
+        else:
+            print("The scanned models weren't compared: adapters.service_scanner isn't fixture.")
         if differences:
             print("The demo models' lineage differs from fixtures/lineage/contoso/expected_lineage.json:")
             for d in differences:
@@ -93,14 +192,17 @@ def main() -> None:
     parser.add_argument("--checks", action="store_true", help="also print every table that failed or couldn't be checked")
     parser.add_argument("--expect-fixture", action="store_true", help="with --checks: compare with expected_lineage.json")
     parser.add_argument("--where", metavar="NAME", help="only the model whose folder is NAME")
+    parser.add_argument("--scan-counts", nargs="?", const="", metavar="RUN_ID", help="one saved scan in numbers only")
     parser.add_argument("--list", action="store_true", help="saved graphs, newest first")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: nothing configured exits 0")
     args = parser.parse_args()
-    if sum((args.build, args.checks, args.list)) > 1:
-        parser.error("--build, --checks and --list are separate runs")
+    if sum((args.build, args.checks, args.list, args.scan_counts is not None)) > 1:
+        parser.error("--build, --checks, --scan-counts and --list are separate runs")
     if args.expect_fixture and (not args.checks or args.where):
         parser.error("--expect-fixture goes with --checks, for every model")
     project = Project()
+    if args.scan_counts is not None:
+        sys.exit(scan_counts(project, args.scan_counts or None))
     if args.list:
         found = lineage_store.runs(project)
         print("\n".join(found) if found else "No saved lineage graphs yet: python scripts/scan_lineage.py --build")

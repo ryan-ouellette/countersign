@@ -8,6 +8,8 @@ lineage:
   max_hops: 20
   keep_runs: 30
   extra_folders: []
+  report_folders: []
+  same_model: []
   warehouses:
     - name: roastery
       label: Roastery warehouse
@@ -29,6 +31,7 @@ lineage:
     - {label: Beans share, path: '\\share.coffee.example\*'}
   owners:
     - {match: "pbi:contoso-coffee", owner: Shop reporting team}
+  consumers: []
 
 settings_version: 1
 files:
