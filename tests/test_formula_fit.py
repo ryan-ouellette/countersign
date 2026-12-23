@@ -142,9 +142,11 @@ class Fits(unittest.TestCase):
         fec = pbip_model.read_model(str(folder), folder, 1 << 20, identity_patterns())
         measures = {m.name: m for m in fec.measures}
         for name, kind, unit in (("Total Independent Expenditures", "SUM", "DOLLARS"),
-                                 ("Independent Expenditures Opposing", "SUM", "DOLLARS"), ("Candidates Targeted", "COUNT", "COUNT")):
+                                 ("Independent Expenditures Supporting", "SUM", "DOLLARS"), ("Candidates Targeted", "COUNT", "COUNT")):
             found = F.fit(fec, measures[name], kind, unit)
             self.assertEqual((found.wrong, found.unclear, len(found.right)), ([], [], 2), name)
+        found = F.fit(fec, measures["Independent Expenditures Opposing"], "SUM", "DOLLARS")      # its IF shows $0 for no opposing spending
+        self.assertEqual((found.wrong, found.unclear), ([], ["the formula chooses between results"]))
 
 
 if __name__ == "__main__":

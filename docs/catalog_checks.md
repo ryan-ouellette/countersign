@@ -204,6 +204,8 @@ python scripts\review_catalog.py person
 The pipeline and CI run the checks on the made-up Contoso catalog and compare every result with
 `fixtures/catalog/contoso/expected_checks.json`; any difference fails. What it finds is listed in
 `fixtures/catalog/contoso/README.md`. The FEC model has no metric table yet, so it fails the metric-table check. Its
-five linked measures pass the coverage checks, and the three metrics with signed entries hold what was signed. Contoso Finance has a record listing two
+five linked measures pass the coverage checks, and the three metrics with signed entries hold what was signed.
+One definition fit is not checked: *Independent Expenditures Opposing* uses an `IF` to show $0, and Countersign doesn't judge a formula
+that chooses between results. A person compares it with MET-0002. Contoso Finance has a record listing two
 metrics and one table with no `METRIC_ID` column, so its record-only line fails. When the adapter isn't `fixture`, the
 comparison is skipped and says so.

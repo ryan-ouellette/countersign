@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-23T00:04:11",
+  "checked_at": "2026-12-23T00:47:41",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 184,
   "failed": 0,
@@ -284,7 +284,7 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 112 ledger entries checked; working file HEAD plus 8 new line(s), not committed yet"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 114 ledger entries checked; working file HEAD plus 2 new line(s), not committed yet"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "464 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "466 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",

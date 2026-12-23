@@ -44,6 +44,11 @@ checks still find 59 passed, 0 failed, 0 not checked.
 Desktop. Desktop added a trailing space to three blank `///` lines, which voids no signature. The model has 6 measures, and the checks find
 **61 passed, 0 failed, 0 not checked, 49 nothing to check**.
 
+**The opposing measure shows $0 (2026-12-23).** *Independent Expenditures Opposing* showed an empty cell for a candidate with no opposing
+spending, although its signed description and the dbt metric say $0. The formula now adds 0 whenever there is any spending, and stays blank
+when there is none, so visuals don't list every candidate. The owner checked it in Desktop and signed that measure and *Share of Spending
+Opposing* (whose formula uses it) again. Desktop also moved `report.json` to its format 3.5.0.
+
 ## Why Parquet
 
 Desktop can't read the DuckDB file (`data/fec.duckdb`) without an ODBC driver. An ODBC driver needs administrator

@@ -78,7 +78,7 @@ level or setting can send them. A table whose source has a person inside its pat
 `'Table name'` and `[Column]` are names, not literals, and stay. For example:
 
 ```
-In the file:  CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose")
+In the file:  CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "support")
 Sent:         CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "…")
 ```
 

@@ -15,7 +15,7 @@ table 'Independent Expenditures'
 	/// Total dollars of independent expenditures reported to defeat a candidate for the 2024 cycle, in US dollars. Excludes spending supporting candidates and rows lacking a support or oppose code. Counts money spent to defeat a candidate once after amendments, showing $0 rather than blank when there is no opposing spending.
 	/// 
 	/// Metric: Independent expenditures opposing (MET-0002)
-	measure 'Independent Expenditures Opposing' = CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose")
+	measure 'Independent Expenditures Opposing' = IF(NOT ISBLANK([Total Independent Expenditures]), CALCULATE([Total Independent Expenditures], 'Independent Expenditures'[support_oppose] = "oppose") + 0)
 		formatString: \$#,0.00;(\$#,0.00);\$#,0.00
 		displayFolder: Spending
 		lineageTag: b0830f84-665f-401f-9514-67841b02bba8

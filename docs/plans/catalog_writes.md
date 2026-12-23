@@ -67,6 +67,11 @@ model: two new measures with their descriptions, endings and link annotations.
 - **Two fixes.** An AI draft that cites its metric's own catalog text was reported as "changed since signing" once that same entry had been
   written; it now says so only when something else changed. And the bulk summary says "catalog entries", not "catalog_entrys".
 
+**Question 9, settled on 2026-12-23** (missed during the real run). Desktop showed an **empty** cell, not $0, for a candidate with no opposing
+spending. The formula was changed, not the description, because the signed dbt metric and MET-0002 say $0 too. It adds 0 only when there is some
+spending, so visuals still leave out candidates with none. Two descriptions were signed again (ledger 114). The made-up catalog's checks are now
+69 / 13 / 7 / 4: whether a formula with an `IF` fits its metric's type is for a person.
+
 After C8d, a person can sign what a catalog metric should say, and Countersign writes exactly that into the catalog. A Power BI
 measure with no metric can become a new one: checked for a match, signed lightly, created, linked, then signed in full.
 

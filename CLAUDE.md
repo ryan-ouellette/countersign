@@ -468,9 +468,11 @@ approved a signed metric, counted on made-up answers only (`catalog.approvals.si
 loaded by tests only. Still seven allowed calls and no status ever set. **Commit 4 is C8e, the owner's real run** (2026-12-22): MET-0003's
 description and MET-0004's denominator corrected, MET-0006 made from the measure *Independent Expenditures Supporting* and then filled in
 (ledger 112 entries; `governance/catalog_writes.jsonl` begins), and two FEC measures added with descriptions, endings and links. The new
-metric's default approval showed as a problem and cleared with a read made while it was In Review. The FEC fingerprint is `25d39d977a7c1c20`
-(6 measures, checks 61 passed, 0 failed, 0 not checked), and the made-up catalog has all six FEC metrics (70 passed, 13 failed, 6 not checked,
-4 nothing to check, 93 rows). Also fixed: an entry's own write no longer reads as its cited source having changed. C8 is done.
+metric's default approval showed as a problem and cleared with a read made while it was In Review. The FEC fingerprint is `8c5f32754403e950`
+(6 measures, checks 61 passed, 0 failed, 0 not checked), and the made-up catalog has all six FEC metrics (69 passed, 13 failed, 7 not checked,
+4 nothing to check, 93 rows). Also fixed: an entry's own write no longer reads as its cited source having changed. On 2026-12-23
+*Independent Expenditures Opposing* was changed to show $0, as its signed description says, and two descriptions were signed again (ledger 114).
+C8 is done.
 
 ## Earlier: step 2, the review app
 

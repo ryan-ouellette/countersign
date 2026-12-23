@@ -1,9 +1,9 @@
 {
   "about": "What scan_catalog.py --checks finds on the made-up catalog (fixtures/catalog/contoso/, OpenMetadata's shape) and the demo's models (the made-up Contoso Sales and the FEC model) with the demo's organization.yml. The pipeline and CI run it with --expect-fixture: any difference (a rule, group, subject, result, reason or note) fails. The R-063 notes aren't compared (they depend on the reads saved before). Update this file in the same commit as a deliberate change to the checks, the settings or a fixture.",
   "counts": {
-    "passed": 70,
+    "passed": 69,
     "failed": 13,
-    "not checked": 6,
+    "not checked": 7,
     "nothing to check": 4
   },
   "rows": [
@@ -283,11 +283,12 @@
       "rule": "catalog.coverage.definition_fit",
       "group": "model fec",
       "subject": "Independent Expenditures[Independent Expenditures Opposing]",
-      "status": "passed",
-      "reasons": [],
-      "notes": [
-        "links MET-0002 Independent expenditures opposing: a sum, shown as dollars"
-      ]
+      "status": "not checked",
+      "reasons": [
+        "links MET-0002 Independent expenditures opposing",
+        "the formula chooses between results"
+      ],
+      "notes": []
     },
     {
       "rule": "catalog.coverage.definition_fit",

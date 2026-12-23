@@ -20,7 +20,7 @@ safety check compare them). `catalog.fixture_shape` picks the shape; the demo re
 | `collibra/relations.json` | `GET /rest/2.0/relations`: which metrics each model covers (role `covers`; Contoso Finance covers Gross margin and Return rate) and which term defines a metric |
 | `collibra/responsibilities.json` | `GET /rest/2.0/responsibilities`: owners by role (three people and two groups) |
 | `previous/openmetadata/` | the same catalog one read earlier, for "changed since the last read" (R-063): MET-0101's description was shorter, MET-0109 had an older version stamp and the same content, and Repeat customer rate wasn't there yet; the FEC metrics are the same. `scan_catalog.py --read --fixture-previous` reads it |
-| `expected_checks.json` | every result of `scan_catalog.py --checks` with the demo's settings (the made-up catalog, the made-up model and the FEC model): 70 passed, 13 failed, 6 not checked, 4 nothing to check (93 rows). The pipeline and CI compare it (`--expect-fixture`); the R-063 notes aren't compared |
+| `expected_checks.json` | every result of `scan_catalog.py --checks` with the demo's settings (the made-up catalog, the made-up model and the FEC model): 69 passed, 13 failed, 7 not checked, 4 nothing to check (93 rows). The pipeline and CI compare it (`--expect-fixture`); the R-063 notes aren't compared |
 | `collibra_settings.json` | the catalog settings an organization on Collibra would set for these made-up field names, laid over the demo's block when the fixture answers in Collibra's shape |
 
 The OpenMetadata shapes follow OpenMetadata 2.1's documentation as Countersign reads it, and the Collibra shapes
