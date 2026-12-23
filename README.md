@@ -44,6 +44,25 @@ flowchart LR
   `governance/signers.yml` can sign.
 - **Secrets only in `.env`.** It is git-ignored and never read in CI. CI runs with no secrets and never calls a model.
 
+## How accuracy is tested
+
+- **Against published totals.** The 2024 total comes to $4.440 billion, against the FEC's published $4.427 billion:
+  0.3% higher. Super PAC spending is within $3,018 of the FEC's $2.72 billion. The gap in the total is concentrated in
+  party committees ($191.6 million here, $177.5 million in the FEC's table), most likely because the FEC's table uses
+  different reports for them. Each metric's known limits are written into
+  [its definition](fec_semantic/models/marts/fct_independent_expenditures.yml).
+- **Against the rubric.** All 8 demo models and metrics pass the quality rubric. A check that can't run blocks signing,
+  just like a failed one.
+- **On every push.** More than 1,800 automated tests and 180 AI safety checks run in GitHub Actions (as of December
+  2026).
+- **By a person.** AI drafts, but nothing counts until a named person has reviewed and signed it.
+
+**A mistake caught along the way.** Countersign is built with Claude Code, and I direct and check its work. When I moved
+the catalog checks from a made-up test catalog to a real OpenMetadata install, the first run was still pointed at the
+made-up one, because the setting hadn't been switched. Two safeguards showed it: every run names its source on the first
+line, and the live read refused to start. I switched the setting and ran it again, and the setup guide now says to check
+that line first. The lesson: confirm which source a result came from before trusting the result.
+
 ## Quick start (public FEC demo, Windows)
 
 You need Git and Python 3.10 to 3.13 (3.12 preferred).
@@ -80,16 +99,28 @@ powershell -ExecutionPolicy Bypass -File .\run_app.ps1    # review app at http:/
 
 ## Status and roadmap
 
-A working reference implementation on public FEC data: the sign-off ledger, the rubric, the AI gateway, an MCP
-server, the review app (Status screen), a read-only Power BI Service scan against a made-up tenant, and the first
-rules on that scan: row-level security, data sources, workspaces and reports, plus a read-only capture of tenant
-settings, connections, gateways, capacities, deployment pipelines and apps with rules on it
-([docs/service_rules.md](docs/service_rules.md)). For Power BI model files (PBIP/TMDL) it checks descriptions and lineage, drafts what
-is missing with AI, records a person's signature, and writes signed descriptions back into the files
-([docs/model_drafting.md](docs/model_drafting.md)).
+A working personal project in active development, not yet in production.
 
-Next: the review app's Inbox and Review screens, more rules on the Power BI scan,
-and connectors to source systems and a data catalog, all read-only toward source data.
+**Working today**
+
+- Tamper-evident sign-off ledger, with batch signing. Editing an item voids its signature.
+- Quality rubric as code, and one AI gateway that sends metadata only and logs every exchange.
+- MCP server: AI agents can read governed definitions and submit drafts, but can never sign.
+- Read-only Power BI scans of row-level security, connections, workspaces, reports and tenant settings, tested on a live
+  trial tenant ([service rules](docs/service_rules.md)).
+- Power BI descriptions end to end: AI drafts, a person signs, and Countersign writes them to the model files with a
+  preview and backup. All 47 in the demo model are signed ([model drafting](docs/model_drafting.md)).
+- Catalog checks that compare a data catalog with the Power BI models ([catalog checks](docs/catalog_checks.md)).
+- Metric links: a person signs which catalog metric a Power BI measure is, and Countersign writes that link into the
+  model ([metric links](docs/metric_links.md)).
+- Catalog writes: only signed values, with a preview and backup. Countersign can also create a new catalog metric from a
+  Power BI measure ([catalog writes](docs/catalog_writes.md)). The catalog features are tested on a local OpenMetadata
+  install.
+
+**Not built yet**
+
+- The full web app. Today there is a read-only status screen, and signing is by command line.
+- Connections to other catalogs, a visual lineage map, and enterprise hosting with company sign-in.
 
 ## License
 
