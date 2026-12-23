@@ -1147,6 +1147,202 @@ RECORDED = "recorded only"
 BLOCK_RULES: dict[str, Callable[[str, dict, Project | None], list[str]]] = {}
 
 
+# ---------------------------------------------------------------- lineage (lineage step L1, R-051)
+
+LINEAGE_READERS = ("none",)                                 # warehouse readers; later: snowflake (L2)
+ADDRESS_PATTERN_FIELDS = ("type", "server", "database", "host", "path")
+DECLARED_FIELDS = ADDRESS_PATTERN_FIELDS + ("warehouse", "schema", "table", "loaded_file")
+_SHORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+_UNC = re.compile(r"^(?:\\\\|//)([^\\/]+)(.*)$", re.S)
+MAX_LINEAGE_ENTRIES = 500
+
+
+def lineage_pattern(entry: dict) -> dict:
+    """One set of patterns as source_key.matches reads them: a path given as a share (\\\\server\\folder\\*) becomes the
+    share's host and the path on it."""
+    out = dict(entry)
+    if isinstance(out.get("path"), str):
+        share = _UNC.match(out["path"])
+        if share:
+            out.setdefault("host", share.group(1))
+            out["path"] = share.group(2) or "*"
+        out["path"] = out["path"].replace("\\", "/")
+    return out
+
+
+def _entries(key: str, value: Any, needed: set[str], optional: set[str] = frozenset()) -> tuple[list[tuple[str, dict]], list[str]]:
+    """The entries of a list of maps that have the right keys, and the problems with the others."""
+    if not isinstance(value, list):
+        return [], [f"{key}: must be a list ([] for none), found {_kind(value)}"]
+    if len(value) > MAX_LINEAGE_ENTRIES:
+        return [], [f"{key}: lists {len(value)}; at most {MAX_LINEAGE_ENTRIES}"]
+    good, problems = [], []
+    for i, entry in enumerate(value):
+        where = f"{key}[{i}]"
+        if not isinstance(entry, dict):
+            problems.append(f"{where}: must be a map with {', '.join(sorted(needed))}")
+            continue
+        missing, extra = sorted(needed - set(entry)), sorted(str(k) for k in set(entry) - needed - set(optional))
+        if missing:
+            problems.append(f"{where}: missing {', '.join(missing)}")
+        if extra:
+            problems.append(f"{where}: unknown key {', '.join(extra)}")
+        if not missing and not extra:
+            good.append((where, entry))
+    return good, problems
+
+
+def _short_text(where: str, value: Any) -> list[str]:
+    if isinstance(value, str) and value.strip() and len(value) <= 80 and "\n" not in value:
+        return []
+    return [f"{where}: must be text of 1 to 80 characters on one line, found {_kind(value)}"]
+
+
+def _short_name(where: str, value: Any, seen: set[str]) -> list[str]:
+    if not isinstance(value, str) or not _SHORT_NAME.fullmatch(value):
+        return [f"{where}: must be a short name (lowercase letters, digits and -), found {_kind(value)}"]
+    if value in seen:
+        return [f"{where}: {value} is listed twice"]
+    seen.add(value)
+    return []
+
+
+def _pattern_map(where: str, value: Any, fields: tuple[str, ...], needs: tuple[str, ...]) -> list[str]:
+    """A map of patterns (* and ? wildcards). At least one of `needs` must be there and not only wildcards, so one line can't
+    match everything."""
+    if not isinstance(value, dict) or not value:
+        return [f"{where}: must be a map of {', '.join(fields)}"]
+    problems = [f"{where}: unknown key {k}; choose from {', '.join(fields)}" for k in value if k not in fields]
+    problems += [f"{where}.{k}: must be a pattern of 1 to {MAX_PATTERN} characters" for k, v in value.items()
+                 if k in fields and (not isinstance(v, str) or not v.strip() or len(v) > MAX_PATTERN)]
+    if not problems and not any(k in value and not _only_wildcards(value[k]) for k in needs):
+        problems.append(f"{where}: must give at least one of {', '.join(needs)} that isn't only * and ?")
+    return problems
+
+
+def _record_file(where: str, value: Any, suffixes: tuple[str, ...]) -> list[str]:
+    """A JSON file inside the project folder: relative, forward slashes, no .., never in .pbi/ or scans/."""
+    if not isinstance(value, str) or not value.strip():
+        return [f"{where}: must be a file in the project folder, found {_kind(value)}"]
+    parts = value.split("/")
+    if "\\" in value or value.startswith("/") or _DRIVE_PATH.match(value) or any(p in ("", ".", "..") for p in parts):
+        return [f"{where}: must be a relative path with forward slashes and no . or .. parts"]
+    if any(p.lower() in (".pbi", "scans", ".git") for p in parts):
+        return [f"{where}: may not be inside .pbi, scans or .git"]
+    if not value.lower().endswith(suffixes):
+        return [f"{where}: must end in {' or '.join(suffixes)}"]
+    return []
+
+
+def _extra_folders(key: str, value: Any, project: Project | None) -> list[str]:
+    problems = [f"{key}[{i}]: must be a folder path (a level or an owner goes in model_source.folders)"
+                for i, v in enumerate(value) if isinstance(v, dict)] if isinstance(value, list) else []
+    return problems or _model_folders(key, value, project)
+
+
+def _warehouses(key: str, value: Any, _: Project | None) -> list[str]:
+    good, problems = _entries(key, value, {"name", "label", "reader", "sources", "dbt_manifest", "load_records",
+                                           "export_records"})
+    names: set[str] = set()
+    for where, w in good:
+        problems += _short_name(f"{where}.name", w["name"], names) + _short_text(f"{where}.label", w["label"])
+        if w["reader"] not in LINEAGE_READERS:
+            problems.append(f"{where}.reader: must be {' or '.join(LINEAGE_READERS)} (reading a warehouse itself isn't built "
+                            f"yet), found {_kind(w['reader'])}")
+        if not isinstance(w["sources"], list):
+            problems.append(f"{where}.sources: must be a list ([]: reached only through records)")
+        else:
+            for j, s in enumerate(w["sources"]):
+                problems += _pattern_map(f"{where}.sources[{j}]", s, ADDRESS_PATTERN_FIELDS, ("server", "database", "host"))
+        if w["dbt_manifest"] is not None:
+            problems += _record_file(f"{where}.dbt_manifest", w["dbt_manifest"], (".json",))
+        loads, more = _entries(f"{where}.load_records", w["load_records"], {"file", "fields"}, {"table_from"})
+        problems += more
+        for at, load in loads:
+            problems += _record_file(f"{at}.file", load["file"], (".jsonl",))
+            fields = load["fields"]
+            if (not isinstance(fields, dict) or not {"table", "file"} <= set(fields) <= {"table", "file", "at"}
+                    or not all(isinstance(v, str) and v.strip() for v in fields.values())):
+                problems.append(f"{at}.fields: must say which field holds the table and the file, and optionally at (the time)")
+            made = load.get("table_from", {})
+            if not isinstance(made, dict) or not all(
+                    isinstance(k, str) and isinstance(v, dict) and v and all(isinstance(t, str) and "." in t for t in v.values())
+                    for k, v in made.items()):
+                problems.append(f"{at}.table_from: must be a map from a field to its values and the schema.table each one means")
+        if not isinstance(w["export_records"], list):
+            problems.append(f"{where}.export_records: must be a list ([] for none)")
+        else:
+            for j, f in enumerate(w["export_records"]):
+                problems += _record_file(f"{where}.export_records[{j}]", f, (".json",))
+    return problems
+
+
+def _declared_sources(key: str, value: Any, _: Project | None) -> list[str]:
+    good, problems = _entries(key, value, {"id", "label", "kind", "owner", "matches"})
+    ids: set[str] = set()
+    for where, d in good:
+        problems += _short_name(f"{where}.id", d["id"], ids)
+        for name in ("label", "kind", "owner"):
+            problems += _short_text(f"{where}.{name}", d[name])
+        if not isinstance(d["matches"], list) or not d["matches"]:
+            problems.append(f"{where}.matches: must be a non-empty list")
+            continue
+        for j, m in enumerate(d["matches"]):
+            problems += _pattern_map(f"{where}.matches[{j}]", m, DECLARED_FIELDS,
+                                     ("server", "database", "host", "path", "warehouse", "loaded_file"))
+    return problems
+
+
+def _source_labels(key: str, value: Any, _: Project | None) -> list[str]:
+    good, problems = _entries(key, value, {"label"}, set(ADDRESS_PATTERN_FIELDS))
+    for where, entry in good:
+        problems += _short_text(f"{where}.label", entry["label"])
+        kinds = entry.get("type", [])
+        kinds = [kinds] if isinstance(kinds, str) else kinds
+        if not isinstance(kinds, list) or not all(isinstance(k, str) and k.strip() for k in kinds):
+            problems.append(f"{where}.type: must be a source type or a list of them")
+        rest = {k: v for k, v in entry.items() if k not in ("label", "type")}
+        if rest:
+            problems += _pattern_map(where, rest, ADDRESS_PATTERN_FIELDS[1:], ADDRESS_PATTERN_FIELDS[1:])
+        elif not kinds:
+            problems.append(f"{where}: must say which sources it names: a type, or a server, database, host or path")
+    return problems
+
+
+def _lineage_owners(key: str, value: Any, _: Project | None) -> list[str]:
+    good, problems = _entries(key, value, {"match", "owner"})
+    for where, entry in good:
+        problems += _short_text(f"{where}.owner", entry["owner"])
+        if not isinstance(entry["match"], str) or _only_wildcards(entry["match"]) or len(entry["match"]) > MAX_PATTERN:
+            problems.append(f"{where}.match: must be a lineage key or a pattern of one, for example pbi:sales")
+    return problems
+
+
+def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
+    """Owners and labels are teams and roles. One that names a listed signer, or has a person inside it by the identity
+    patterns, is refused: lineage is shown to people who shouldn't be handed names. The message never repeats it."""
+    if project is None:
+        return []
+    from .service_scan import identity_patterns_for
+    texts = [(f"{key}.{part}[{i}].{name}", entry[name])
+             for part, names in (("warehouses", ("name", "label")), ("declared_sources", ("id", "label", "kind", "owner")),
+                                 ("labels", ("label",)), ("owners", ("owner",)))
+             for i, entry in enumerate(value.get(part) if isinstance(value.get(part), list) else [])
+             for name in names if isinstance(entry, dict) and isinstance(entry.get(name), str)]
+    try:
+        patterns = identity_patterns_for(project)
+    except SettingsError:
+        return []                                            # that setting's own problem is reported where it is
+    people: list[str] = []
+    try:
+        listed = (yaml.safe_load(project.signers.read_text(encoding="utf-8")) or {}).get("signers") or {}
+        people = [str(p).lower() for sid, s in listed.items() for p in (sid, s.get("name"), s.get("email")) if p]
+    except (OSError, yaml.YAMLError, AttributeError):
+        pass                                                 # a broken signers.yml stops signing, with its own message
+    return [f"{where}: names a person; use a team or role" for where, text in texts
+            if patterns.found_in(text) or any(p in text.lower() for p in people)]
+
+
 def _per_model_toggle(feature: str) -> dict:
     return {"default": Leaf(_toggle_off(feature), "not built: must stay false"),
             "per_model": Leaf(_per_model_empty(feature), "not built: must stay {}")}
@@ -1246,6 +1442,16 @@ SHAPE: dict = {
             "dbt_link": Leaf(_one_of(DBT_LINK_CHOICES), "built; link a traced source to a dbt model of the same name"),
             "max_reference_depth": Leaf(_whole_number(1, 10), "built; how far references to other queries are followed"),
         },
+    },
+    "lineage": {
+        "enabled": Leaf(_flag, "built; model.table.lineage (R-051): every table traced to its sources; off shows not checked"),
+        "max_hops": Leaf(_whole_number(1, 100), "built; a branch with more steps back than this can't be checked"),
+        "keep_runs": Leaf(_keep_runs, "built; saved graphs kept in scans/lineage/ (git-ignored)"),
+        "extra_folders": Leaf(_extra_folders, "built; model folders traced here but left out of the other model checks"),
+        "warehouses": Leaf(_warehouses, "built; each warehouse, how a source is recognized as it, and its records"),
+        "declared_sources": Leaf(_declared_sources, "built; sources with no record behind them, each with an owning team"),
+        "labels": Leaf(_source_labels, "built; your words for kinds of source; the first match wins"),
+        "owners": Leaf(_lineage_owners, "built; the team or role to ask about a model or table; the first match wins"),
     },
     "model_drafting": {
         "enabled": Leaf(_flag, "built; AI drafts of Power BI descriptions (C6, draft_model.py); false: nothing is drafted"),
@@ -1528,6 +1734,7 @@ BLOCK_RULES["signing"] = _signing_block
 BLOCK_RULES["catalog"] = _catalog_block
 BLOCK_RULES["sensitivity"] = _sensitivity_block
 BLOCK_RULES["service_rules.connections"] = _connections_block
+BLOCK_RULES["lineage"] = _lineage_block
 
 
 def _tenant_capture_block(key: str, value: dict, _: Project | None) -> list[str]:

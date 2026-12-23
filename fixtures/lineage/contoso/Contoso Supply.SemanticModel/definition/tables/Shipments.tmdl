@@ -1,0 +1,23 @@
+table Shipments
+	lineageTag: a6757169-a892-4848-8d85-95c29e67cb61
+
+	column ProductKey
+		dataType: int64
+		lineageTag: 71642a94-ac45-4dcd-8f15-4d7a4d6a5c06
+		summarizeBy: none
+		sourceColumn: ProductKey
+
+	column Quantity
+		dataType: int64
+		lineageTag: 3988a07a-79e2-44b1-8a3e-85c569cb8f23
+		summarizeBy: none
+		sourceColumn: Quantity
+
+	partition Shipments = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(ServerName, "SalesDW"),
+				    Shipments = Source{[Schema="mart", Item="fct_shipments"]}[Data]
+				in
+				    Shipments

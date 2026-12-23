@@ -135,6 +135,63 @@ model_checks:                              # checks on Power BI model files (C5)
     dbt_link: by_name                      # by_name | off: link a traced source to a dbt model of the same name
     max_reference_depth: 5                 # 1 to 10: how far references to other queries are followed
 
+lineage:                                   # model.table.lineage (R-051): each Power BI table traced back to where its data
+                                           # comes from (scan_lineage.py, docs/lineage.md). Files on disk only; results in the
+                                           # git-ignored scans/lineage/, never to AI or the ledger
+  enabled: true                            # false: every table shows not checked
+  max_hops: 20                             # 1 to 100: a branch with more steps back can't be checked
+  keep_runs: 30                            # saved graphs kept; 1 to 1000
+  extra_folders:                           # model folders traced here but left out of the other model checks
+    - "fixtures/lineage/contoso/Contoso Supply.SemanticModel"        # made up
+  warehouses:                              # reader: none (built); reading a warehouse itself comes later. sources: how a
+                                           # source is recognized as this warehouse (type, server, database; [] when it is
+                                           # only reached through records). Records: a dbt manifest, load records (JSON
+                                           # Lines; fields says which field holds what) and export records
+    - name: fec-duckdb
+      label: FEC warehouse
+      reader: none
+      sources: []
+      dbt_manifest: fec_semantic/target/manifest.json
+      load_records:
+        - file: data/raw/load_log.jsonl
+          fields: {table: table, file: file, at: loaded_at}
+          table_from:                      # lines from before the loader wrote the table: found from another field
+            source: {ie: raw.independent_expenditures, candidates: raw.candidates, committees: raw.committees}
+      export_records: [data/export_record.json]
+    - name: contoso-sales-dw               # made up
+      label: Sales warehouse
+      reader: none
+      sources: [{type: Sql, server: sql.contoso.example, database: SalesDW}]
+      dbt_manifest: fixtures/lineage/contoso/manifest.json
+      load_records:
+        - file: fixtures/lineage/contoso/load_log.jsonl
+          fields: {table: table, file: file, at: loaded_at}
+      export_records: []
+  declared_sources:                        # sources with no record behind them, each with an owning team or role, never a
+                                           # person. A personal location can't be declared
+    - id: fec-bulk
+      label: FEC bulk downloads
+      kind: public download
+      owner: Data team
+      matches: [{loaded_file: "independent_expenditure_*.csv"}, {loaded_file: "cn??.zip"}, {loaded_file: "cm??.zip"}]
+    - id: contoso-exchange-rates           # made up
+      label: Treasury exchange rates
+      kind: web feed
+      owner: Treasury team
+      matches: [{host: rates.contoso.example, path: /daily*}]
+    - id: contoso-supplier-list            # made up
+      label: Supplier master list
+      kind: shared file
+      owner: Procurement team
+      matches: [{path: '\\files.contoso.example\supply\*'}]
+  labels:                                  # your words for kinds of source; the first match wins; none: Power BI's own word
+    - {label: Shared file area (SFA), path: '\\files.contoso.example\supply\*'}
+    - {label: Database, type: [Sql, Snowflake, Oracle, PostgreSql]}
+    - {label: Web / API, type: [Web, OData]}
+  owners:                                  # who to ask about a model or table when no declared source says; first match wins
+    - {match: "pbi:fec", owner: Data team}
+    - {match: "pbi:contoso-supply", owner: Supply team}      # made up
+
 model_drafting:                            # AI drafts of Power BI descriptions (C6, scripts/draft_model.py). Every request
                                            # goes through the AI gateway (ai_policy.yml, the sensitivity block and each
                                            # model's level above). Drafts are unsigned, in the git-ignored drafts/powerbi/

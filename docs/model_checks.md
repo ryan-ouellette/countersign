@@ -87,6 +87,9 @@ With `dbt_link: by_name`, a traced table or file whose name matches a dbt model 
 file without its extension) gets a note "dbt: fct_independent_expenditures". No match is a note, not a failure: most
 sources in an organization aren't dbt models. Without a dbt manifest, the note says the link wasn't checked.
 
+This check looks at the first source of a table's own query. Following every source all the way back is a separate check,
+`model.table.lineage` ([lineage](lineage.md)), where a dbt model of the same name is only a hint and never a match.
+
 ## Switching a check off
 
 `model_checks.descriptions.enabled`, `id_columns.enabled` and `lineage.enabled` turn a check off. Its lines then show

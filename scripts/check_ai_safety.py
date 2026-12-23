@@ -7159,6 +7159,220 @@ def _():
     return f"{len(cases)} ways a day can fail: each partial or missing with its reason, no numbers on a missing day; a complete day is never replaced by a partial one"
 
 
+# ---- lineage, upstream (L1, commit 2)
+
+LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
+                   "countersign_core/lineage_store.py", "scan_lineage.py")
+
+
+def _lineage(name: str, tables: dict[str, str], **options):
+    """(the project, {table: row}, the report) for one made-up model and its records in a throwaway project."""
+    _fake_powerbi()                                          # puts the project folder on the path, for tests/
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_rules as lr
+    project = _scan_project(name)
+    fl.set_up(project, settings_edit.set_value, tables, **options)
+    report = lr.run(project)
+    return project, {r.table: r for r in report.rows}, report
+
+
+@check("lineage", "an unknown function, warehouse, record or loop is never Traced")
+def _():
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    good = fl.db("Good")
+    exec_sql = f'Value.NativeQuery(Sql.Database("{fl.SERVER}", "DW"), "EXEC dbo.Good")'
+    built = f'Sql.Database(Text.Lower("{fl.SERVER}"), "DW"){{[Schema="dbo",Item="Good"]}}[Data]'
+    bad = {"unknown function": 'Contoso.Feed("x")', "other warehouse": fl.db("Good", server="other.contoso.example"),
+           "other database": fl.db("Good", database="Other"), "procedure": exec_sql, "server from parts": built,
+           "nothing builds it": fl.db("Nowhere"), "undeclared address": 'Web.Contents("https://x.contoso.example/a")',
+           "query loop": "LoopA", "missing query": "NotThere"}
+    tables = {"control": good, **bad, **{f"{k}, merged": f"Table.Combine({{{good}, {v}}})" for k, v in bad.items()},
+              "formula loop 1": "dax:UNION('formula loop 2', control)", "formula loop 2": "dax:UNION('formula loop 1', control)"}
+    _, rows, _ = _lineage("lineage_unknown", tables, queries={"LoopA": "LoopB", "LoopB": "LoopA"})
+    assert rows["control"].lineage == "Traced", f"the control isn't traced ({rows['control'].reasons}): this proves nothing"
+    for table, row in rows.items():
+        assert table == "control" or (row.lineage not in ("Traced", "Declared source", "No source") and row.status != "passed"), \
+            f"{table}: {row.lineage}, {row.status}"
+    _, rows, _ = _lineage("lineage_no_records", {"T": good}, nodes=[], loads=[])
+    assert rows["T"].status == "failed", "a table no record names passed"
+    project, _, _ = _lineage("lineage_no_files", {"T": good})
+    from countersign_core import lineage_rules as lr
+    for name in ("manifest.json", "loads.jsonl"):
+        (project.root / "records" / name).unlink()
+    row, = lr.run(project).rows
+    assert row.status == "not checked", f"with its records missing the table shows {row.status}"
+    deep = settings_edit.set_value
+    project, _, _ = _lineage("lineage_deep", {"T": good})
+    deep(project.settings, "lineage.max_hops", 1)
+    assert lr.run(project).rows[0].status == "not checked", "a chain longer than max_hops passed"
+    return f"{len(tables) - 1} unknown, broken and looping tables, alone and merged with a good one: none traced; missing records " \
+           "and a chain over max_hops are not checked"
+
+
+@check("lineage", "every source of a merged table is followed: a bad second branch is never hidden")
+def _():
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    good, bad = fl.db("Good"), fl.db("Nowhere")
+    sql = f'Value.NativeQuery(Sql.Database("{fl.SERVER}", "DW"), "SELECT * FROM {{}}")'
+    pairs = {"append": "Table.Combine({{{0}, {1}}})", "join": 'Table.NestedJoin({0}, "k", {1}, "k", "n")',
+             "steps": 'let A = {0}, B = {1}, C = Table.Join(A, "k", B, "k") in C',
+             "inside each": 'Table.AddColumn({0}, "n", each {1})', "nested": "let Q = let Z = {1} in Z in Table.Combine({{{0}, Q}})"}
+    tables = {}
+    for name, shape in pairs.items():
+        tables[f"{name} good"] = shape.format(good, good)
+        tables[f"{name} bad second"], tables[f"{name} bad first"] = shape.format(good, bad), shape.format(bad, good)
+        tables[f"{name} other queries"] = shape.format("GoodQuery", "BadQuery")
+    tables["sql good"] = sql.format("dbo.Good")
+    for name, text in {"join": "dbo.Good g JOIN dbo.Nowhere n ON 1=1", "in": "dbo.Good WHERE k IN (SELECT k FROM dbo.Nowhere)",
+                       "union": "dbo.Good UNION ALL SELECT * FROM dbo.Nowhere"}.items():
+        tables[f"sql {name} bad"] = sql.format(text)
+    _, rows, _ = _lineage("lineage_merged", tables, queries={"GoodQuery": good, "BadQuery": bad})
+    for table, row in rows.items():
+        wanted = "Traced" if table.endswith("good") else "Partly traced"
+        assert row.lineage == wanted, f"{table}: {row.lineage}, expected {wanted}"
+        assert wanted == "Traced" or "dbo.Nowhere" in " ".join(row.reasons), f"{table}: the bad branch isn't named"
+    return f"{len(rows)} tables: appends, joins, nested queries and SQL; the bad branch is found first, second or inside another query"
+
+
+@check("lineage", "a personal path is never shown, hashed, labelled or declared; tokens in a web address never appear")
+def _():
+    import contextlib
+    import hashlib
+    import io
+    import os
+    from unittest import mock
+    from countersign_core import lineage_rules as lr
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_lineage
+    people = {"user folder": "C:\\Users\\jordan.sample\\Budget\\plan.csv", "local drive": "D:\\private-folder\\plan.csv",
+              "home share": "\\\\files.contoso.example\\home\\jordan.sample\\plan.csv"}
+    onedrive = "https://contoso-my.sharepoint.com/personal/jordan_contoso_example/Documents/plan.csv"
+    address = "https://feed.contoso.example/made-up-path/rates?key=made-up-key#made-up-part"
+    tables = {**{k: f'Csv.Document(File.Contents("{v}"))' for k, v in people.items()},
+              "onedrive": f'Csv.Document(Web.Contents("{onedrive}"))', "feed": f'Json.Document(Web.Contents("{address}"))',
+              "signed-in feed": 'Json.Document(Web.Contents("' + "https://made-up-user:made-up-pass" + "@" + 'other.contoso.example/x"))'}
+    greedy = {"id": "greedy", "label": "Greedy label", "kind": "anything", "owner": "Greedy team",
+              "matches": [{"path": "*plan*"}, {"host": "contoso-my*"}, {"path": "*jordan*"}]}
+    project, rows, report = _lineage("lineage_personal", tables, declared_sources=[greedy],
+                                     labels=[{"label": "Greedy word", "type": ["File", "Web"]}],
+                                     loads=[{"table": "dbo.Loaded", "file": people["user folder"], "at": "2026-01-01"}])
+    out = io.StringIO()
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), contextlib.redirect_stdout(out):
+        assert scan_lineage.run(project, True, None, False, False) == 0
+        assert scan_lineage.run(project, True, "Test", False, False) == 0
+    shown = out.getvalue() + json.dumps(report.as_dict(), ensure_ascii=False)
+    for word in ("jordan", "private-folder", "plan.csv", "contoso-my", "made-up-"):
+        assert word not in shown, f"{word} is shown"
+    for path in (*people.values(), onedrive):
+        forms = {path, path.lower(), path.replace("\\", "/"), path.replace("\\", "/").lower()}
+        forms |= {f.rpartition("/")[0] for f in forms} | {f.strip("/") for f in forms}
+        for form in forms - {""}:
+            assert hashlib.sha256(form.encode()).hexdigest()[:12] not in shown, "a personal path is hashed"
+    for table in (*people, "onedrive"):
+        row = rows[table]
+        assert (row.lineage, row.status, row.personal, row.sources) == ("Broken chain", "failed", True, []), f"{table}: {row}"
+        assert row.owner == lr.NO_OWNER, f"{table} took the declared source's owner"
+    assert "feed.contoso.example" in shown, "the feed's host isn't shown; this check would prove nothing"
+    from tests import fake_lineage as fl
+    _, rows, report = _lineage("lineage_personal_load", {"T": fl.db("Loaded")},
+                               loads=[{"table": "dbo.Loaded", "file": people["user folder"], "at": "2026-01-01"}])
+    assert rows["T"].personal and "jordan" not in json.dumps(report.as_dict()), "a personal file in a load record is shown"
+    return f"{len(people) + 1} personal locations and one in a load record: masked, unhashed, unlabelled, undeclared, failed; only a " \
+           "web address's host is shown"
+
+
+@check("lineage", "the lineage code has no network import, opens no data file and loads nothing from the AI side")
+def _():
+    opens = []
+    for rel in LINEAGE_MODULES:
+        tree = ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or "", *(a.name for a in node.names)] if isinstance(node, ast.ImportFrom) else []
+            for n in names:
+                top = n.split(".")[0]
+                assert not (top in DATA_LIBRARIES or n in NETWORK_IMPORTS or top in ("urllib", "http", "ai_gateway", "streamlit",
+                            "export_marts", "load_fec", "draft_model", "model_drafting", "ai_policy", "signing")), f"{rel} imports {n}"
+            if isinstance(node, ast.Call):
+                name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+                if name in ("open", "read_text", "read_bytes", "fdopen", "urlopen"):
+                    opens.append((rel, name))
+    assert opens == [("countersign_core/lineage_readers.py", "read_bytes"), ("countersign_core/lineage_store.py", "read_text"),
+                     ("countersign_core/lineage_store.py", "read_text")], f"file reads: {opens}"
+    from countersign_core import lineage_readers as readers
+    project = _scan_project("lineage_files")
+    outside = TMP / "lineage_outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    (project.root / "data.duckdb").write_bytes(b"x")
+    for rel in ("data.duckdb", "../lineage_outside.json", str(outside), "governance/organization.yml"):
+        try:
+            readers.read_record(project, rel)
+        except readers.RecordProblem:
+            continue
+        raise AssertionError(f"read_record opened {rel}")
+    return f"{len(LINEAGE_MODULES)} modules: records only through read_record (JSON files inside the project), and the store's own files"
+
+
+@check("lineage", "the same inputs give byte-identical graphs, whatever the order they are read in")
+def _():
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_rules as lr
+    from countersign_core.quiet_write import json_text
+    tables = {"A": fl.db("Good"), "B": f'Table.Combine({{{fl.db("GOOD", "DBO")}, {fl.db("Nowhere")}, {fl.db("NOWHERE", "DBO")}}})',
+              "C": "dax:UNION(A, B)", "D": fl.db("Loaded"), "E": 'Web.Contents("https://x.contoso.example/a")'}
+    loads = fl.GOOD_LOADS + [{"table": "dbo.Loaded", "file": f, "at": "2026-01-01T00:00:00Z"} for f in ("b.csv", "c.csv")]
+    made = set()
+    for i, turn in enumerate((lambda x: list(x), lambda x: list(x)[::-1])):
+        project, _, _ = _lineage(f"lineage_order_{i}", dict(turn(tables.items())), nodes=turn(fl.GOOD_NODES), loads=turn(loads),
+                                 exports=turn([{"file": f"o/{m}.parquet", "schema": "dbo", "mart": m} for m in ("Good", "Loaded")]))
+        records = project.root / "records"
+        for ending in ("\n", "\r\n"):                       # Linux and Windows checkouts
+            path = records / "loads.jsonl"
+            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", ending.encode()))
+            for _ in range(2):
+                made.add(json_text(lr.run(project).content()))
+    assert len(made) == 1, f"{len(made)} different graphs from the same inputs"
+    assert "generated_at" not in next(iter(made)) and "built_at" not in next(iter(made)), "a time is inside the graph's content"
+    return "8 builds with the tables, records and line endings in different orders: one graph; times stay outside it"
+
+
+@check("lineage", "a second organization works from settings alone, and no organization's names are in the code")
+def _():
+    import shutil
+    from countersign_core import lineage_rules as lr
+    root = TMP / "lineage_second_org"
+    shutil.copytree(PROJECT_ROOT / "fixtures" / "lineage" / "second_org", root)
+    kinds = {p.suffix for p in root.rglob("*") if p.is_file()}
+    assert kinds <= {".yml", ".jsonl", ".tmdl", ".pbism"}, f"the second organization holds more than settings and data: {kinds}"
+    found = sorted(r.lineage for r in lr.run(_Project(root)).rows)
+    assert found == ["Broken chain", "Couldn't check", "Declared source", "Traced"], f"the second organization gave {found}"
+    words: set[str] = set()
+    for path in (PROJECT_ROOT / "governance" / "organization.yml", root / "governance" / "organization.yml"):
+        block = yaml.safe_load(path.read_text(encoding="utf-8"))["lineage"]
+        for w in block["warehouses"]:
+            words |= {w["name"], w["label"], *(str(v) for s in w["sources"] for k, v in s.items() if k != "type")}
+        for d in block["declared_sources"]:
+            words |= {d["id"], d["label"], d["owner"]}
+        words |= {o["owner"] for o in block["owners"]} | {e["label"] for e in block["labels"] if set(e) - {"label", "type"}}
+    code = {}
+    for p in SCRIPTS.rglob("*.py"):
+        if "__pycache__" in p.parts:
+            continue
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        explained = {id(n.body[0].value) for n in ast.walk(tree)                      # docstrings only explain
+                     if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef)) and n.body and isinstance(n.body[0], ast.Expr)}
+        code[p] = "\n".join(n.value.lower() for n in ast.walk(tree)
+                            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in explained)
+    # This file plants the made-up organization's server in other checks' tests, so only the scripts it checks are searched.
+    bad = [f"{p.relative_to(SCRIPTS).as_posix()} has {w!r}" for p, text in code.items() if p.name != "check_ai_safety.py"
+           for w in sorted(words) if w.lower() in text]
+    assert not bad, "; ".join(bad)
+    return f"4 tables, 4 statuses from its own settings; {len(words)} warehouse, source and team names looked for in {len(code) - 1} scripts"
+
+
 def main() -> None:
     if OPTIONS.list:
         return list_checks()

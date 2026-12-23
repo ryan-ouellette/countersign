@@ -1,0 +1,24 @@
+table Suppliers
+	lineageTag: 04213846-964f-42cd-8756-8b400ef963aa
+
+	column SupplierKey
+		dataType: int64
+		lineageTag: 7a0fa0ab-15b4-4c49-8434-30de8742a6c8
+		summarizeBy: none
+		sourceColumn: SupplierKey
+
+	column SupplierName
+		dataType: string
+		lineageTag: cd4d8397-1de0-454a-8e2c-6a30a5311047
+		summarizeBy: none
+		sourceColumn: SupplierName
+
+	partition Suppliers = m
+		mode: import
+		source =
+				let
+				    Source = Excel.Workbook(File.Contents("\\files.contoso.example\supply\lists\suppliers.xlsx"), null, true),
+				    Sheet = Source{[Item = "Suppliers", Kind = "Sheet"]}[Data],
+				    Promoted = Table.PromoteHeaders(Sheet, [PromoteAllScalars = true])
+				in
+				    Promoted

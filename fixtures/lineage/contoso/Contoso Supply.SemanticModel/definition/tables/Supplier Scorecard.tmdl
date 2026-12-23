@@ -1,0 +1,27 @@
+table 'Supplier Scorecard'
+	lineageTag: 6d5f7b4a-db1e-4b10-8b16-c88dc9c23317
+
+	column SupplierKey
+		dataType: int64
+		lineageTag: d26744dd-0f25-422b-81c7-aa9b65ca0c5d
+		summarizeBy: none
+		sourceColumn: SupplierKey
+
+	column Score
+		dataType: double
+		lineageTag: 7e420ef3-9df4-4029-84a8-fe64507a70bc
+		summarizeBy: none
+		sourceColumn: Score
+
+	partition 'Supplier Scorecard' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(ServerName, "SalesDW"),
+				    Suppliers = Source{[Schema="mart", Item="dim_suppliers"]}[Data],
+				    Scores = Json.Document(Web.Contents("https://scores.contoso.example/api/suppliers?key=made-up-key-0000")),
+				    ScoreTable = Table.FromRecords(Scores),
+				    Merged = Table.NestedJoin(Suppliers, {"SupplierKey"}, ScoreTable, {"supplier"}, "Score", JoinKind.LeftOuter),
+				    Expanded = Table.ExpandTableColumn(Merged, "Score", {"score"}, {"Score"})
+				in
+				    Expanded

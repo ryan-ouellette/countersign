@@ -4,12 +4,14 @@ All offline: no model is called."""
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import unittest
 
 from tests.support import HAS_MANIFEST, MODEL_FIXTURE, MODEL_FIXTURE_REL, ROOT, ScanProject
 
 from ai_gateway import Gateway
-from countersign_core import model_levels as ml, pbip_model as pm, settings as org, settings_edit
+from countersign_core import m_source, model_levels as ml, pbip_model as pm, settings as org, settings_edit
 from countersign_core.ai_policy import load_policy
 from countersign_core.policy_baseline import DEMO_MODEL_LEVELS
 from countersign_core.project import Project
@@ -117,6 +119,69 @@ class Suggestion(unittest.TestCase):
         s = ml.suggest(self.fec, None, "no manifest yet", "confidential")
         self.assertIsNone(s.level)
         self.assertEqual(s.problem, "Countersign's suggestion needs the dbt manifest: no manifest yet")
+
+    # ---- every source of a table counts, not only the first (L1)
+    SQL = 'Sql.Database("sql.contoso.example", "SalesDW")'
+
+    def one_table(self, m_text, queries=None):
+        """The model with one table left, reading m_text."""
+        table = copy.copy(next(t for t in self.fec.tables if t.name == "Candidates"))
+        table.name, table.source_restricted = "Mixed", False
+        table.source = m_source.source_of(m_text, queries or {}, {})
+        table.origins = m_source.sources_of(m_text, queries or {}, {})
+        return dataclasses.replace(self.fec, tables=[table])
+
+    def item(self, name):
+        return self.SQL + '{[Schema="dbo", Item="' + name + '"]}[Data]'
+
+    def suggested(self, m_text, nodes, queries=None):
+        return ml.suggest(self.one_table(m_text, queries), nodes, None, "confidential")
+
+    def test_a_merged_table_takes_the_highest_level_of_all_its_sources(self):
+        merged = f"Table.NestedJoin({self.item('Orders')}, \"k\", {self.item('Pay')}, \"k\", \"p\")"
+        s = self.suggested(merged, self.nodes(orders="public", pay="restricted"))
+        self.assertEqual((s.level, s.basis), ("restricted", "1 table, 2 dbt models"))
+        s = self.suggested(merged, self.nodes(orders="public", pay="public"))
+        self.assertEqual((s.level, s.basis), ("public", "1 table, 2 dbt models, all public"))
+
+    def test_native_sql_takes_the_highest_level_of_every_table_it_reads(self):
+        sql = f"Value.NativeQuery({self.SQL}, \"SELECT * FROM dbo.Orders o JOIN dbo.Pay p ON p.k = o.k\")"
+        self.assertEqual(self.suggested(sql, self.nodes(orders="public", pay="internal")).level, "internal")
+
+    def test_a_second_source_that_traces_to_nothing_counts_as_unclassified(self):
+        for other in ('Csv.Document(File.Contents("C:\\files\\targets.csv"))', self.item("Unknown"),
+                      'Contoso.Feed("x")', 'Json.Document(Web.Contents("https://feed.contoso.example/r"))'):
+            s = self.suggested(f"Table.Combine({{{self.item('Orders')}, {other}}})", self.nodes(orders="public"))
+            self.assertEqual((s.level, s.basis), ("confidential", "1 table, 1 dbt model, all public, 1 with another "
+                                                                  "source not traced to a dbt model"), other)
+
+    def test_a_source_reached_through_another_query_counts(self):
+        s = self.suggested("Table.Combine({First, Second})", self.nodes(orders="public", pay="restricted"),
+                           {"First": self.item("Orders"), "Second": self.item("Pay")})
+        self.assertEqual(s.level, "restricted")
+
+    def test_the_suggestion_is_never_lower_than_the_first_source_alone_gave(self):
+        """The rule before L1 took the first dbt model found by name. Every mix of levels: at least as strict now."""
+        def before(table, nodes):
+            node = next((nodes[n.lower()] for n in table.source.link_names if n.lower() in nodes), None)
+            level = node and node.get("config", {}).get("meta", {}).get("sensitivity")
+            return level or "confidential"
+        a, b = self.item("Orders"), self.item("Pay")
+        queries = {"First": a, "Second": b}
+        shapes = [a, f"Table.Combine({{{a}, {b}}})", f"Table.Combine({{{b}, {a}}})", "Table.Combine({First, Second})",
+                  f"Value.NativeQuery({self.SQL}, \"SELECT * FROM dbo.Orders, dbo.Pay\")", "First",
+                  f"let x = {b} in {a}", 'Contoso.Feed("x")']
+        checked = 0
+        for shape in shapes:
+            for one in (*ml.LEVELS, None, "missing"):
+                for two in (*ml.LEVELS, None, "missing"):
+                    nodes = self.nodes(**{k: v for k, v in (("orders", one), ("pay", two)) if v != "missing"})
+                    model = self.one_table(shape, queries)
+                    now = ml.suggest(model, nodes, None, "confidential").level
+                    was = before(model.tables[0], nodes)
+                    self.assertGreaterEqual(ml.LEVELS.index(now), ml.LEVELS.index(was), (shape, one, two))
+                    checked += 1
+        self.assertEqual(checked, 288)
 
     @unittest.skipUnless(HAS_MANIFEST, "needs the dbt manifest (dbt parse)")
     def test_the_real_fec_model_suggests_public(self):

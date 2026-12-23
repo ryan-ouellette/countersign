@@ -32,6 +32,10 @@ model_source:
   to. A visible table with its own source that traces to no dbt model makes the suggestion `unclassified_as`, because
   nothing says what that data is. Calculated tables and calculation groups are left out, since their rows come from the
   model's other tables. The FEC model's three tables trace to three public dbt marts, so its suggestion is public.
+- **Every source of a table counts** (lineage step L1). A table that merges or appends queries, or whose SQL reads several
+  tables, takes the highest level of all of them, and one source that traces to no dbt model makes the suggestion at least
+  `sensitivity.unclassified_as`. Before L1 only the first dbt model found was used, so this can raise a suggestion and
+  never lowers one. A table with one source gets the same suggestion as before.
 - **A level at or above the suggestion** needs nothing more.
 - **A level below the suggestion** needs `lowered_because:` with a sentence saying why. Without it the model is not
   checked for drafting: nothing is sent, and the Status screen says why. In this file-based demo, the commit that adds

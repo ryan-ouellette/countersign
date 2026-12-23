@@ -1,0 +1,574 @@
+"""What lineage is read from (lineage step L1, R-051), and how one thing is matched with the next.
+
+    build(project)     the graph of every configured model's tables, back to their sources: Built
+
+The readers, all of files on disk:
+
+    query              each Power BI table's own query: every source of it (m_source.sources_of), and a calculated table's
+                       formula, for the tables it uses
+    dbt                a warehouse's dbt manifest: which model, seed or source a table is, and what each is built from
+    load records       JSON Lines files that say which file was loaded into which table; field names come from settings
+    export records     which mart an exported file holds (scripts/export_marts.py writes data/export_record.json)
+
+Matching goes by the configured warehouse (type, server and database, as in source_key.py), then schema and name, ignoring
+case. One match links; none is a broken chain; two or more can't be told. The database name dbt gives a table isn't used: it
+differs from machine to machine. A dbt model that only has the same name is never a match (that stays a hint in the model
+checks). Everything about an organization (warehouses, records, labels, owners, declared sources) comes from the lineage
+block of organization.yml.
+
+A personal location (a person inside the address, or a local drive) is never named, hashed, labelled or declared. An address
+is never shown: only a warehouse's label, a schema and table, a file's name, or a web address's host.
+
+Reads only the JSON files named in settings, through read_record. No data file, no network, nothing from the AI side.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from . import m_source
+from .dbt_state import dbt_access
+from .fingerprint import fingerprint, sha256_text
+from .lineage_graph import (BROKEN_END, BY_DECLARATION, BY_QUERY, BY_RECORD, DECLARED_END, RECORDED, TYPED, UNKNOWN_END, End,
+                            Graph, Node)
+from .pbip_model import CALC_GROUP, CALCULATED_TABLE, Model, Table, model_key, models_from_settings, read_model, resolve_folder
+from .project import Project
+from .rules import Access
+from .service_rules import DaxUnreadable, dax_tokens
+from .settings import lineage_pattern, load_setting
+from .source_key import SourceRef, matches, source_of
+
+MAX_RECORD_BYTES = 200 * 1024 * 1024                 # a big dbt project's manifest is tens of megabytes
+PBI_TABLE = "Power BI table"
+DBT_KINDS = {"model": "dbt model", "seed": "dbt seed", "snapshot": "dbt snapshot", "source": "dbt source"}
+NAME_HIDDEN = "(name not shown: a person is inside it)"
+PERSONAL = "a personal location (not shown: it holds a person's name, or is on a local drive)"
+MAX_SHOWN = 120
+
+
+class RecordProblem(Exception):
+    pass
+
+
+def read_record(project: Project, rel: str) -> bytes:
+    """One record file named in settings: JSON or JSON Lines, inside the project folder, never through a link out."""
+    root = project.root.resolve()
+    path = (project.root / rel).resolve()
+    if not path.is_relative_to(root) or path.suffix.lower() not in (".json", ".jsonl"):
+        raise RecordProblem(f"{rel} isn't a JSON file inside the project folder")
+    if not path.is_file():
+        raise RecordProblem(f"{rel} doesn't exist")
+    if path.stat().st_size > MAX_RECORD_BYTES:
+        raise RecordProblem(f"{rel} is too big to read")
+    try:
+        return path.read_bytes()
+    except OSError:
+        raise RecordProblem(f"{rel} can't be read") from None
+
+
+def _json(project: Project, rel: str) -> Any:
+    try:
+        return json.loads(read_record(project, rel).decode("utf-8-sig"))
+    except ValueError:
+        raise RecordProblem(f"{rel} isn't valid JSON") from None
+
+
+def _relation(text: str) -> tuple[str, str] | None:
+    """raw.orders, SalesDW.dbo.Orders or "raw"."orders" -> (schema, table); None without a schema."""
+    parts = [p.strip().strip('"`[]') for p in text.split(".")]
+    return (parts[-2], parts[-1]) if len(parts) >= 2 and parts[-2] and parts[-1] else None
+
+
+def _low(pair: tuple[str, str]) -> tuple[str, str]:
+    return pair[0].lower(), pair[1].lower()
+
+
+# ---------------------------------------------------------------- one warehouse, as its records describe it
+
+@dataclass
+class Warehouse:
+    name: str
+    label: str
+    sources: list[dict]
+    nodes: dict[str, dict] = field(default_factory=dict)                 # dbt: unique ID -> node (sources too)
+    relations: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    loads: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)      # (schema, table) -> (when, file)
+    exports: list[tuple[str, tuple[str, str]]] = field(default_factory=list)         # (end of the path, (schema, mart))
+    dbt_problem: str | None = None
+    load_problem: str | None = None
+    export_problem: str | None = None
+    has_records: bool = False                                            # a manifest or a load record is configured
+    notes: list[str] = field(default_factory=list)
+    inputs: dict[str, str] = field(default_factory=dict)                 # times only: never part of the graph
+
+
+def _when(value: Any) -> str:
+    """A record's time in one comparable form; "" when it has none that can be read (then the oldest)."""
+    try:
+        at = dt.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    return (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).isoformat()
+
+
+def _read_dbt(project: Project, wh: Warehouse, rel: str) -> None:
+    if (project.root / rel).resolve() == project.manifest.resolve():
+        access = dbt_access(project)                                     # refuses stand-ins, as everywhere else
+        manifest = access.manifest
+        if manifest is None:
+            wh.dbt_problem = access.access.why_missing(Access.MANIFEST)
+            return
+    else:
+        try:
+            manifest = _json(project, rel)
+        except RecordProblem as e:
+            wh.dbt_problem = f"no usable dbt manifest: {e}. Run dbt parse"
+            return
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("nodes"), dict):
+        wh.dbt_problem = f"{rel} isn't a dbt manifest. Run dbt parse"
+        return
+    built = (manifest.get("metadata") or {}).get("generated_at") if isinstance(manifest.get("metadata"), dict) else None
+    if built:
+        wh.inputs[rel] = str(built)
+    for uid, node in {**manifest["nodes"], **(manifest.get("sources") or {})}.items():
+        if not isinstance(node, dict) or node.get("resource_type") not in DBT_KINDS:
+            continue
+        wh.nodes[uid] = node
+        name = node.get("identifier") or node.get("alias") or node.get("name")
+        ephemeral = (node.get("config") or {}).get("materialized") == "ephemeral"      # no table of its own
+        if node.get("schema") and name and not ephemeral:
+            wh.relations.setdefault(_low((str(node["schema"]), str(name))), []).append(uid)
+
+
+def _read_loads(project: Project, wh: Warehouse, entry: dict) -> None:
+    fields, table_from = entry["fields"], entry.get("table_from") or {}
+    try:
+        text = read_record(project, entry["file"]).decode("utf-8-sig")
+        lines = [json.loads(line) for line in text.splitlines() if line.strip()]
+        if not all(isinstance(line, dict) for line in lines):
+            raise ValueError
+    except RecordProblem as e:
+        wh.load_problem = f"load records: {e}"
+        return
+    except ValueError:
+        wh.load_problem = f"load records: {entry['file']} has a line that isn't JSON"
+        return
+    unnamed = 0
+    for line in lines:
+        named = line.get(fields["table"])
+        if not isinstance(named, str) or not named.strip():
+            named = next((values[str(line.get(name))] for name, values in table_from.items() if str(line.get(name)) in values),
+                         None)
+        table = _relation(named) if named else None
+        file = line.get(fields["file"])
+        if table is None or not isinstance(file, str) or not file.strip():
+            unnamed += 1
+            continue
+        record = (_when(line.get(fields["at"])) if fields.get("at") else "", file.strip())
+        wh.loads[_low(table)] = max(record, wh.loads.get(_low(table), ("", "")))        # the newest, in any order
+    if unnamed:
+        wh.notes.append(f"{wh.label}: {unnamed} of {len(lines)} load records name{'s' if unnamed == 1 else ''} no table "
+                        f"or no file, and {'was' if unnamed == 1 else 'were'} left out")
+
+
+def _read_exports(project: Project, wh: Warehouse, rel: str) -> None:
+    try:
+        data = _json(project, rel)
+        rows = data["exports"]
+        for row in rows:
+            file = row["file"].replace("\\", "/").strip("/").lower()
+            if "/" not in file:                                          # a bare name would match any folder
+                raise ValueError
+            wh.exports.append((file, (row["schema"], row["mart"])))
+    except RecordProblem as e:
+        wh.export_problem = f"export record: {e}"
+    except (KeyError, TypeError, ValueError, AttributeError):
+        wh.export_problem = f"export record: {rel} isn't in the form export_marts.py writes"
+
+
+def read_warehouse(project: Project, entry: dict) -> Warehouse:
+    wh = Warehouse(entry["name"], entry["label"], [lineage_pattern(s) for s in entry["sources"]])
+    wh.has_records = bool(entry["dbt_manifest"] or entry["load_records"])
+    if entry["dbt_manifest"]:
+        _read_dbt(project, wh, entry["dbt_manifest"])
+    for record in entry["load_records"]:
+        _read_loads(project, wh, record)
+    for rel in entry["export_records"]:
+        _read_exports(project, wh, rel)
+    return wh
+
+
+# ---------------------------------------------------------------- the graph
+
+@dataclass
+class Built:
+    graph: Graph
+    models: list[tuple[str, Model]]                      # (name to show, the model), in the settings' order
+    entries: dict[str, dict]                             # model key -> its model_source entry, for the owner
+    problems: dict[str, str]                             # model key -> why none of its tables could be followed
+    notes: list[str]
+    inputs: dict[str, str]
+    adapter: str
+    problem: str | None = None                           # nothing could be read at all
+    keys: dict[tuple[str, str], str] = field(default_factory=dict)       # (model key, table name) -> its node
+
+
+class _Builder:
+    def __init__(self, project: Project, block: dict, patterns, models: list[Model], max_depth: int):
+        self.block, self.patterns, self.models, self.max_depth = block, patterns, models, max_depth
+        self.graph = Graph()
+        self.warehouses = [read_warehouse(project, w) for w in block["warehouses"]]
+        self.declared = [{**d, "matches": [lineage_pattern(m) for m in d["matches"]]} for d in block["declared_sources"]]
+        self.labels = [{**lineage_pattern({k: v for k, v in e.items() if k not in ("label", "type")}), "label": e["label"],
+                        **({"type": e["type"]} if "type" in e else {})} for e in block["labels"]]
+        seen: dict[str, int] = {}
+        for wh in self.warehouses:
+            for uid in wh.nodes:
+                seen[uid] = seen.get(uid, 0) + 1
+        self.shared_ids = {uid for uid, n in seen.items() if n > 1}      # the same dbt ID in two warehouses
+        self.by_key: dict[str, list[Model]] = {}
+        for m in models:
+            self.by_key.setdefault(m.key, []).append(m)
+        hidden = sorted({t.key for m in models for t in m.tables if patterns.found_in(t.key)})
+        self.hidden_keys = {key: f"pbi:(name not shown {i})" for i, key in enumerate(hidden, 1)}
+        hidden = sorted({uid for wh in self.warehouses for uid in wh.nodes if patterns.found_in(uid)})
+        self.hidden_ids = {uid: f"(name not shown {i})" for i, uid in enumerate(hidden, 1)}
+
+    def table_key(self, t: Table) -> str:
+        """The table's own key; a number in its place when a person is inside its name."""
+        return self.hidden_keys.get(t.key, t.key)
+
+    # ---- what may be shown
+    def safe(self, text: str) -> str:
+        if self.patterns.found_in(text):
+            return NAME_HIDDEN
+        line = " ".join(text.split())
+        return line if len(line) <= MAX_SHOWN else line[:MAX_SHOWN - 3] + "..."
+
+    def source_label(self, ref: SourceRef, raw_type: str) -> str:
+        """The organization's word for a source: the first line of lineage.labels that matches, or the raw type."""
+        for entry in self.labels:
+            types = entry.get("type")
+            if types is not None and ref.type not in [t.lower() for t in ([types] if isinstance(types, str) else types)]:
+                continue
+            if matches(ref, {k: v for k, v in entry.items() if k not in ("label", "type")}):
+                return entry["label"]
+        return self.safe(raw_type) or "unknown"
+
+    # ---- declared sources
+    def declared_for(self, ref: SourceRef | None = None, **also: str | None) -> dict | None:
+        """The first declared source that matches. Never asked about a personal location."""
+        have = {**({f: ref.value(f) for f in ("type", "server", "database", "host", "path")} if ref else {}),
+                **{k: v.lower() if v else None for k, v in also.items()}}
+        from fnmatch import fnmatchcase
+        for entry in self.declared:
+            for wanted in entry["matches"]:
+                if all(have.get(k) is not None and fnmatchcase(have[k], str(v).lower()) for k, v in wanted.items()):
+                    return entry
+        return None
+
+    def declare(self, entry: dict, target: str) -> None:
+        key = self.graph.add(Node(f"declared:{entry['id']}", "declared source", entry["label"],
+                                  (End(DECLARED_END, f"declared in settings as {entry['label']} ({entry['kind']})"),),
+                                  fingerprint({k: entry[k] for k in ("id", "label", "kind", "matches")}),
+                                  owner=entry["owner"]))
+        self.graph.link(key, target, "declares", BY_DECLARATION, "settings")
+
+    # ---- a warehouse table
+    def relation(self, wh: Warehouse, schema: str, name: str, ref: SourceRef | None = None,
+                 source: str | None = None) -> str:
+        """The node for one warehouse table, with everything behind it."""
+        found = sorted(wh.relations.get(_low((schema, name)), ()))
+        shown = f"{self.safe(schema + '.' + name)} in {wh.label}"
+        if len(found) == 1:
+            return self.dbt(wh, found[0], source)
+        key = f"wh:{wh.name}:{schema.lower()}.{name.lower()}"
+        node = Node(key, "warehouse table", shown, fingerprint=fingerprint([wh.name, schema.lower(), name.lower()]),
+                    source=source)
+        if len(found) > 1:
+            names = ", ".join(self.safe(uid) for uid in found)
+            return self.graph.add(replace(node, ends=(End(UNKNOWN_END, f"reached {shown}; {len(found)} dbt items build a "
+                                                                      f"table of that name: {names}"),)))
+        self.graph.add(node)
+        self._loaded(wh, key, schema, name, shown, ref, "no dbt model or load record builds it")
+        return key
+
+    def _loaded(self, wh: Warehouse, key: str, schema: str, name: str, shown: str, ref: SourceRef | None, why: str) -> None:
+        """What fills a table no dbt model builds: a load record, a declared source, or nothing."""
+        record = wh.loads.get(_low((schema, name)))
+        if record is not None:
+            self.graph.link(self._loaded_file(wh, record[1], schema, name), key, "loads", BY_RECORD, "load records")
+            return
+        entry = self.declared_for(ref, warehouse=wh.name, schema=schema, table=name)
+        if entry is not None:
+            self.declare(entry, key)
+        elif not wh.has_records:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; no reader for that warehouse", "reader"))
+        elif wh.dbt_problem or wh.load_problem:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; "
+                                                 + "; ".join(p for p in (wh.dbt_problem, wh.load_problem) if p)))
+        else:
+            self.graph.end(key, End(BROKEN_END, f"reached {shown}; {why}", "table"))
+
+    def _loaded_file(self, wh: Warehouse, file: str, schema: str, name: str) -> str:
+        if self.patterns.found_in(file):
+            return self.graph.add(Node(f"personal:{wh.name}:{schema.lower()}.{name.lower()}", "file", PERSONAL,
+                                       (End(BROKEN_END, f"loaded from {PERSONAL}", "personal"),), personal=True))
+        folder, _, base = file.replace("\\", "/").rpartition("/")
+        key = f"file:{wh.name}:{self._hash(folder) + ':' if folder else ''}{base.lower()}"
+        shown = self.safe(base)
+        self.graph.add(Node(key, "loaded file", shown, (End(RECORDED, f"a load record says {shown} was loaded"),),
+                            fingerprint(["loaded file", wh.name, base.lower()])))
+        entry = self.declared_for(None, loaded_file=base, warehouse=wh.name)
+        if entry is not None:
+            self.declare(entry, key)                                     # shown behind the file; the record is the evidence
+        return key
+
+    @staticmethod
+    def _hash(text: str) -> str:
+        return sha256_text(text.replace("\\", "/").strip("/").lower())[len("sha256:"):][:12]
+
+    def dbt(self, wh: Warehouse, uid: str, source: str | None = None) -> str:
+        """One dbt item and everything it is built from."""
+        def key_of(u: str) -> str:
+            shown = self.hidden_ids.get(u, u)
+            return f"dbt:{shown}@{wh.name}" if u in self.shared_ids else f"dbt:{shown}"
+        waiting, start = [uid], key_of(uid)
+        done: set[str] = set()
+        while waiting:
+            one = waiting.pop()
+            if one in done:
+                continue
+            done.add(one)
+            key, node = key_of(one), wh.nodes.get(one)
+            if node is None:
+                self.graph.add(Node(key, "dbt item", self.safe(one),
+                                    (End(UNKNOWN_END, f"the dbt manifest names {self.safe(one)} but doesn't describe it"),)))
+                continue
+            kind = node["resource_type"]
+            schema = str(node.get("schema") or "")
+            name = str(node.get("identifier") or node.get("alias") or node.get("name"))
+            shown = f"{self.safe(schema + '.' + name)} in {wh.label}"
+            checksum = (node.get("checksum") or {}).get("checksum") if isinstance(node.get("checksum"), dict) else None
+            self.graph.add(Node(key, DBT_KINDS[kind], shown, fingerprint=fingerprint(["dbt", one, checksum]),
+                                source=source if one == uid else None))
+            above = [u for u in ((node.get("depends_on") or {}).get("nodes") or []) if isinstance(u, str)]
+            if kind == "source":
+                self._loaded(wh, key, schema, name, shown, None, "dbt reads it as a source, and no load record fills it")
+            elif kind == "seed":
+                self.graph.end(key, End(RECORDED, f"a dbt seed: {self.safe(name)} is a file kept with the dbt project"))
+            elif not above:
+                self.graph.end(key, End(BROKEN_END, f"reached {shown}; the dbt {kind} names nothing it is built from", "table"))
+            for u in above:
+                self.graph.link(key_of(u), key, "builds", BY_RECORD, "dbt manifest")
+                waiting.append(u)
+        return start
+
+    # ---- one source of one Power BI table
+    def origin(self, o: m_source.Origin, table_key: str) -> tuple[str | None, End | None]:
+        """(the node it comes from, None) or (None, how the branch ends at the table itself)."""
+        if o.kind == m_source.ENTERED:
+            return None, End(TYPED, "typed in")
+        if any(self.patterns.found_in(t) for t in o.texts):
+            return self._personal(table_key), None
+        if o.kind == m_source.UNKNOWN:
+            return None, End(UNKNOWN_END, self.safe(o.reason or "its source couldn't be worked out"))
+        details = {k: v for k, v in (("server", o.server), ("database", o.database), ("url", o.url), ("path", o.path)) if v}
+        ref = source_of({"datasourceType": o.type, "connectionDetails": details}, self.patterns)
+        if ref.restricted:
+            return self._personal(table_key), None
+        if o.kind == m_source.MODEL:
+            return self._model(o, ref)
+        if o.kind == m_source.DATABASE:
+            return self._database(o, ref)
+        if o.kind == m_source.FILE:
+            return self._file(o, ref, table_key)
+        host = self.safe(ref.host or "(no address)")
+        key = f"web:{ref.host}:{self._hash(ref.path or '/')}"
+        self.graph.add(Node(key, "web", host, fingerprint=fingerprint(["web", ref.host, ref.path]),
+                            source=self.source_label(ref, o.type)))
+        entry = self.declared_for(ref)
+        if entry is not None:
+            self.declare(entry, key)
+        else:
+            self.graph.end(key, End(BROKEN_END, f"a web address on {host} that nobody declared", "web"))
+        return key, None
+
+    def _personal(self, table_key: str) -> str:
+        return self.graph.add(Node(f"personal:{table_key}", "personal location", PERSONAL,
+                                   (End(BROKEN_END, f"it comes from {PERSONAL}", "personal"),), personal=True))
+
+    def _database(self, o: m_source.Origin, ref: SourceRef) -> tuple[str | None, End | None]:
+        label = self.source_label(ref, o.type)
+        name = o.name or ""
+        if not o.schema:
+            return None, End(UNKNOWN_END, f"the query names the table {self.safe(name)} without its schema")
+        found = [w for w in self.warehouses if any(matches(ref, s) for s in w.sources)]
+        if len(found) > 1:
+            return None, End(UNKNOWN_END, "its database matches more than one warehouse in settings: "
+                                          + ", ".join(sorted(w.label for w in found)))
+        if found:
+            return self.relation(found[0], o.schema, name, ref, label), None
+        shown = f"{self.safe(o.schema + '.' + name)} in a {label} warehouse"
+        key = f"wh:?{self._hash(ref.key)}:{o.schema.lower()}.{name.lower()}"
+        self.graph.add(Node(key, "warehouse table", shown, fingerprint=fingerprint([ref.key, o.schema.lower(), name.lower()]),
+                            source=label))
+        entry = self.declared_for(ref, schema=o.schema, table=name)
+        if entry is not None:
+            self.declare(entry, key)
+        else:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; no reader for that warehouse (none in lineage.warehouses "
+                                                 "matches it)", "reader"))
+        return key, None
+
+    def _file(self, o: m_source.Origin, ref: SourceRef, table_key: str) -> tuple[str | None, End | None]:
+        path = (o.path or "").replace("\\", "/").lower()
+        exported = {(w.name, file, relation): w for w in self.warehouses for file, relation in w.exports
+                    if path == file or path.endswith("/" + file)}
+        base = o.name or "(folder)"
+        if len(exported) > 1:
+            return None, End(UNKNOWN_END, f"{len(exported)} export records match the file {self.safe(base)}")
+        if exported:
+            (_, file, (schema, mart)), wh = next(iter(exported.items()))
+            key = self.graph.add(Node(f"file:{wh.name}:{file}", "exported file", self.safe(base),
+                                      fingerprint=fingerprint(["exported file", wh.name, file]),
+                                      source=self.source_label(ref, o.type)))
+            self.graph.link(self.relation(wh, schema, mart), key, "exports", BY_RECORD, "export records")
+            return key, None
+        if ref.personal:                                                 # a local drive: only that computer has it
+            return self._personal(table_key), None
+        folder = path.rpartition("/")[0]
+        key = f"file:{self._hash(folder)}:{base.lower()}"
+        self.graph.add(Node(key, "file", self.safe(base), fingerprint=fingerprint(["file", path]),
+                            source=self.source_label(ref, o.type)))
+        entry = self.declared_for(ref)
+        problems = sorted(w.export_problem for w in self.warehouses if w.export_problem)
+        if entry is not None:
+            self.declare(entry, key)
+        elif problems:
+            self.graph.end(key, End(UNKNOWN_END, f"the file {self.safe(base)}; {problems[0]}"))
+        else:
+            self.graph.end(key, End(BROKEN_END, f"the file {self.safe(base)}, which no record names and nobody declared", "file"))
+        return key, None
+
+    # ---- another model
+    def _model(self, o: m_source.Origin, ref: SourceRef) -> tuple[str | None, End | None]:
+        name = self.safe(o.database or "(not named)")
+        found = self.by_key.get(model_key(o.database), []) if o.database else []
+        if len(found) != 1:
+            entry = self.declared_for(ref)
+            if not found and entry is not None:
+                key = self.graph.add(Node(f"model:{self._hash(ref.key)}", "Power BI model", name,
+                                          source=self.source_label(ref, o.type)))
+                self.declare(entry, key)
+                return key, None
+            return None, End(UNKNOWN_END, f"it reads the model {name}, " + (
+                "a name more than one model folder has" if found else "which isn't one of the model folders in settings"), "model")
+        if o.reason:
+            return None, End(UNKNOWN_END, f"it reads the model {name}: {self.safe(o.reason)}")
+        model = found[0]
+        used, why = ({o.name}, None) if o.name else self.tables_used(model, [o.dax or ""])
+        tables = {t.name.lower(): t for t in model.tables}
+        if why or not used or any(u.lower() not in tables for u in used):
+            return None, End(UNKNOWN_END, f"it reads the model {name}, but which of its tables couldn't be worked out")
+        key = self.graph.add(Node(f"query:{model.key}:{self._hash(o.name or o.dax or '')}", "query on another model",
+                                  f"the model {name}", source=self.source_label(ref, o.type)))
+        for u in sorted(used):
+            self.graph.link(self.table_key(tables[u.lower()]), key, "reads", BY_QUERY, "query")
+        return key, None
+
+    # ---- a formula's tables
+    @staticmethod
+    def tables_used(model: Model, formulas: list[str]) -> tuple[set[str], str | None]:
+        """(names of the model's tables the DAX uses, measures followed; why it couldn't be worked out). Never the formula."""
+        tables = {t.name.lower(): t.name for t in model.tables}
+        measures = {m.name.lower(): m for m in model.measures}
+        used: set[str] = set()
+        waiting, seen = list(formulas), set()
+        while waiting:
+            try:
+                toks = dax_tokens(waiting.pop())
+            except DaxUnreadable:
+                return used, "its formula couldn't be read"
+            for i, (kind, text) in enumerate(toks):
+                after = toks[i + 1] if i + 1 < len(toks) else ("", "")
+                before = toks[i - 1] if i else ("", "")
+                if kind == "T":
+                    if text.lower() not in tables:
+                        return used, "its formula names a table the model doesn't have"
+                    used.add(tables[text.lower()])
+                elif kind == "I" and after != ("P", "(") and text.lower() in tables:
+                    used.add(tables[text.lower()])
+                elif kind == "C" and before[0] != "T" and not (before[0] == "I" and before[1].lower() in tables):
+                    measure = measures.get(text.lower())
+                    if measure is not None and text.lower() not in seen:
+                        seen.add(text.lower())
+                        waiting.append(measure.expression or "")
+        return used, None
+
+    # ---- one Power BI table
+    def table(self, model: Model, t: Table) -> None:
+        key = self.table_key(t)
+        self.graph.add(Node(key, PBI_TABLE, f"{self.model_name(model)} / {self.safe(t.name)}", fingerprint=t.fingerprint,
+                            native=any(o.native for o in t.origins)))
+        if t.kind == CALC_GROUP:
+            self.graph.end(key, End(TYPED, "a calculation group"))
+        elif t.kind == CALCULATED_TABLE:
+            used, why = self.tables_used(model, list(t.expressions)) if t.expressions else (set(), "it has no formula")
+            by_name = {x.name: x for x in model.tables}
+            for name in sorted(used):
+                self.graph.link(self.table_key(by_name[name]), key, "calculated from", BY_QUERY, "formula")
+            if why:
+                self.graph.end(key, End(UNKNOWN_END, why))
+            elif not used:
+                self.graph.end(key, End(TYPED, "calculated from nothing else in the model"))
+        elif not t.origins:
+            self.graph.end(key, End(UNKNOWN_END, self.safe(t.source.reason or "the table has no source")))
+        for o in t.origins:
+            node, end = self.origin(o, key)
+            if node is not None:
+                self.graph.link(node, key, "reads", BY_QUERY, "query")
+            if end is not None:
+                self.graph.end(key, end)
+        if t.source_restricted:                                          # a person inside its query, wherever it sits
+            self.graph.add(replace(self.graph.nodes[key], personal=True))
+
+    def model_name(self, model: Model) -> str:
+        name = model.folder.name
+        return self.safe(name[:-len(".SemanticModel")] if name.lower().endswith(".semanticmodel") else name)
+
+
+def build(project: Project) -> Built:
+    """Read everything the settings name and build the graph. Raises SettingsError on a broken setting."""
+    from .service_scan import identity_patterns_for
+    block = load_setting(project, "lineage")
+    plan = models_from_settings(project)
+    if not block["enabled"]:
+        return Built(Graph(), [], {}, {}, [], {}, plan.adapter, "lineage.enabled is false")
+    extra = [] if plan.adapter == "none" else [(f, resolve_folder(project, f)) for f in block["extra_folders"]]
+    folders = plan.folders + extra
+    if not folders:
+        return Built(Graph(), [], {}, {}, [], {}, plan.adapter, plan.problem)
+    patterns = identity_patterns_for(project)
+    max_depth = load_setting(project, "model_checks.lineage.max_reference_depth")
+    models = [read_model(c, f, plan.max_bytes, patterns, max_depth=max_depth, ending_rule=plan.ending_rule) for c, f in folders]
+    builder = _Builder(project, block, patterns, models, max_depth)
+    problems: dict[str, str] = {}
+    for model in models:
+        if len(builder.by_key[model.key]) > 1:
+            problems[model.key] = "two model folders have this name, so their tables can't be told apart"
+        elif model.problem:
+            problems[model.key] = ("the model couldn't be read (reason not shown: a person is inside it)"
+                                   if patterns.found_in(model.problem) else f"the model couldn't be read: {model.problem}")
+        else:
+            for t in model.tables:
+                builder.table(model, t)
+    inputs = {f"{w.name}: {rel}": at for w in builder.warehouses for rel, at in w.inputs.items()}
+    notes = sorted(n for w in builder.warehouses for n in w.notes)
+    return Built(builder.graph, [(builder.model_name(m), m) for m in models],
+                 {m.key: plan.entries.get(c) or {} for (c, _), m in zip(folders, models)}, problems, notes, inputs, plan.adapter,
+                 keys={(m.key, t.name): builder.table_key(t) for m in models if m.key not in problems for t in m.tables})

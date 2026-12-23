@@ -1,0 +1,19 @@
+{
+  "exports": [
+    {
+      "file": "data/powerbi/dim_candidates.parquet",
+      "schema": "main",
+      "mart": "dim_candidates"
+    },
+    {
+      "file": "data/powerbi/dim_committees.parquet",
+      "schema": "main",
+      "mart": "dim_committees"
+    },
+    {
+      "file": "data/powerbi/fct_independent_expenditures.parquet",
+      "schema": "main",
+      "mart": "fct_independent_expenditures"
+    }
+  ]
+}

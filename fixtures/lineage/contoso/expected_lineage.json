@@ -1,0 +1,318 @@
+{
+ "note": "What scripts/scan_lineage.py --checks --expect-fixture must find (docs/plans/lineage.md section 6.3).",
+ "rows": [
+  {
+   "subject": "Contoso Sales / Customers",
+   "lineage": "Broken chain",
+   "status": "failed",
+   "reasons": [
+    "reached dbo.Customer in Sales warehouse; no dbt model or load record builds it"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Date",
+   "lineage": "No source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "calculated from nothing else in the model"
+   ],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Legacy Orders",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "a stored procedure (EXEC) can't be traced"
+   ],
+   "notes": [],
+   "sources": [],
+   "owner": "No owner set",
+   "native": true,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Metrics",
+   "lineage": "No source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "calculated from nothing else in the model"
+   ],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Partner Feed",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "unknown function Contoso.Feed"
+   ],
+   "notes": [],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Regions",
+   "lineage": "No source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "typed in"
+   ],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Returns",
+   "lineage": "Partly traced",
+   "status": "failed",
+   "reasons": [
+    "reached dbo.Returns in Sales warehouse; no dbt model or load record builds it"
+   ],
+   "notes": [
+    "a load record says orders_20261130.csv was loaded"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "No owner set",
+   "native": true,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Sales",
+   "lineage": "Partly traced",
+   "status": "failed",
+   "reasons": [
+    "reached dbo.Returns in Sales warehouse; no dbt model or load record builds it"
+   ],
+   "notes": [
+    "a load record says orders_20261130.csv was loaded"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "No owner set",
+   "native": true,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Sales / Targets",
+   "lineage": "Broken chain",
+   "status": "failed",
+   "reasons": [
+    "it comes from a personal location (not shown: it holds a person's name, or is on a local drive)"
+   ],
+   "notes": [],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": true
+  },
+  {
+   "subject": "Contoso Sales / Time Intelligence",
+   "lineage": "No source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a calculation group"
+   ],
+   "sources": [],
+   "owner": "No owner set",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Exchange Rates",
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as Treasury exchange rates (web feed)"
+   ],
+   "sources": [
+    "Web / API"
+   ],
+   "owner": "Treasury team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Old Stock",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached STOCK.STOCK_HISTORY in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Supply team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Open Orders",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a load record says orders_20261130.csv was loaded"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Supply team",
+   "native": true,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Sales Customers",
+   "lineage": "Broken chain",
+   "status": "failed",
+   "reasons": [
+    "reached dbo.Customer in Sales warehouse; no dbt model or load record builds it"
+   ],
+   "notes": [],
+   "sources": [
+    "AnalysisServices",
+    "Database"
+   ],
+   "owner": "Supply team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Shipments",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a load record says shipments_20261130.csv was loaded"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Supply team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Stock Levels",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a dbt seed: product_groups is a file kept with the dbt project",
+    "a load record says products_20261130.csv was loaded",
+    "a load record says stock_20261130.csv was loaded"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Supply team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Supplier Scorecard",
+   "lineage": "Partly traced",
+   "status": "failed",
+   "reasons": [
+    "a web address on scores.contoso.example that nobody declared"
+   ],
+   "notes": [
+    "a load record says suppliers_20261130.csv was loaded"
+   ],
+   "sources": [
+    "Database",
+    "Web / API"
+   ],
+   "owner": "Supply team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Supply / Suppliers",
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as Supplier master list (shared file)"
+   ],
+   "sources": [
+    "Shared file area (SFA)"
+   ],
+   "owner": "Procurement team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "FEC / Candidates",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a load record says cn24.zip was loaded"
+   ],
+   "sources": [
+    "File"
+   ],
+   "owner": "Data team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "FEC / Committees",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a dbt seed: committee_interest_groups is a file kept with the dbt project",
+    "a load record says cm24.zip was loaded"
+   ],
+   "sources": [
+    "File"
+   ],
+   "owner": "Data team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "FEC / Independent Expenditures",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "a dbt seed: filing_reviews is a file kept with the dbt project",
+    "a load record says independent_expenditure_2024.csv was loaded"
+   ],
+   "sources": [
+    "File"
+   ],
+   "owner": "Data team",
+   "native": false,
+   "personal": false
+  }
+ ]
+}

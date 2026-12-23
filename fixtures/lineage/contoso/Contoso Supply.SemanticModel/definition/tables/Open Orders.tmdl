@@ -1,0 +1,22 @@
+table 'Open Orders'
+	lineageTag: 2ccee8ff-53d8-4d0a-8fa7-ccd008653cc3
+
+	column ProductKey
+		dataType: int64
+		lineageTag: 6dbd3317-659d-4e7f-8f40-7c8a634ffe40
+		summarizeBy: none
+		sourceColumn: ProductKey
+
+	column Quantity
+		dataType: int64
+		lineageTag: 19e47827-7c55-4f23-810c-6fe18cfc13d7
+		summarizeBy: none
+		sourceColumn: Quantity
+
+	partition 'Open Orders' = m
+		mode: import
+		source =
+				let
+				    Source = Value.NativeQuery(Sql.Database(ServerName, "SalesDW"), "SELECT ProductKey, SUM(Quantity) AS Quantity FROM dbo.Orders WHERE Shipped = 0 GROUP BY ProductKey")
+				in
+				    Source

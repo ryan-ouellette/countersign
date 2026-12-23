@@ -10,8 +10,9 @@ A model gets its level from its entry in model_source.folders (governance/organi
       owner: <signer ID>
 
 Countersign suggests a level from lineage (principle 3, R-004): the highest level among the dbt models the model's
-visible tables trace to (C5's link by name, the same sensitivity_of lookup the metric drafter uses). A visible table with
-its own source that traces to no dbt model, or to an unclassified one, makes the suggestion unclassified_as, because
+visible tables trace to (C5's link by name, the same sensitivity_of lookup the metric drafter uses). Every source of a
+table counts, not only the first (L1): a table that merges or appends queries takes the highest level of them all. A
+source that traces to no dbt model, or to an unclassified one, makes the suggestion at least unclassified_as, because
 nothing says what that data is. Calculated tables and calculation groups are left out: their rows come from the model's
 other tables. A level at or above the suggestion needs nothing; a level below it needs lowered_because (in this file-
 based demo the commit that adds it, by a listed signer, is the admin's approval). Without it the whole model is not
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 
 from . import settings as org
 from .dbt_state import dbt_access
-from .pbip_model import CALC_GROUP, CALCULATED_TABLE, Model, ReadPlan
+from .pbip_model import CALC_GROUP, CALCULATED_TABLE, Model, ReadPlan, Table
 from .project import Project
 from .rules import Access
 from .sensitivity import sensitivity_of
@@ -99,6 +100,11 @@ def dbt_models_by_name(manifest: dict) -> dict[str, dict]:
     return found
 
 
+def _names(table: Table) -> list[str]:
+    """Every name one of the table's sources could be linked to a dbt model by."""
+    return list(dict.fromkeys([*table.source.link_names, *(o.link_name for o in table.origins if o.link_name)]))
+
+
 def suggest(model: Model, dbt_nodes: dict[str, dict] | None, dbt_problem: str | None,
             unclassified_as: str) -> Suggestion:
     """Countersign's suggested level for a model's metadata, from the dbt models its tables trace to."""
@@ -107,32 +113,38 @@ def suggest(model: Model, dbt_nodes: dict[str, dict] | None, dbt_problem: str | 
     tables = [t for t in model.tables if not t.hidden and t.kind not in DERIVED_TABLE_KINDS]
     if not tables:
         return Suggestion(unclassified_as, "no visible table with its own source, so nothing says what the data is")
-    if dbt_nodes is None and any(t.source.link_names and not t.source_restricted for t in tables):
+    if dbt_nodes is None and any(_names(t) and not t.source_restricted for t in tables):
         return Suggestion(None, "its tables trace to sources Countersign can't look up",
                           f"Countersign's suggestion needs the dbt manifest: {dbt_problem}")
-    level, linked, untraced, unclassified, levels_seen = None, set(), 0, 0, set()
+    level, linked, untraced, partly, unclassified, levels_seen = LEVELS[0], set(), 0, 0, 0, set()
     for t in tables:
-        node = None
-        if not t.source_restricted:
-            node = next((dbt_nodes[n.lower()] for n in t.source.link_names if dbt_nodes and n.lower() in dbt_nodes), None)
-        if node is None:
+        nodes = {} if t.source_restricted or not dbt_nodes else {
+            dbt_nodes[n.lower()]["name"]: dbt_nodes[n.lower()] for n in _names(t) if n.lower() in dbt_nodes}
+        if not nodes:
             untraced += 1
-            this = unclassified_as
-        else:
-            linked.add(node["name"])
+            level = _higher(level, unclassified_as)
+            continue
+        if any((o.link_name or "").lower() not in dbt_nodes for o in t.origins):
+            partly += 1
+            level = _higher(level, unclassified_as)
+        without_level = False
+        for name, node in nodes.items():
+            linked.add(name)
             this = sensitivity_of(node)
-            if this not in LEVELS:
-                unclassified += 1
-                this = unclassified_as
-            else:
+            if this in LEVELS:
                 levels_seen.add(this)
-        level = this if level is None else _higher(level, this)
+            else:
+                without_level, this = True, unclassified_as
+            level = _higher(level, this)
+        unclassified += without_level
     parts = [f"{len(tables)} table{'s' if len(tables) != 1 else ''}"]
     if linked:
         parts.append(f"{len(linked)} dbt model{'s' if len(linked) != 1 else ''}"
                      + (f", all {next(iter(levels_seen))}" if len(levels_seen) == 1 and not unclassified else ""))
     if untraced:
         parts.append(f"{untraced} not traced to a dbt model")
+    if partly:
+        parts.append(f"{partly} with another source not traced to a dbt model")
     if unclassified:
         parts.append(f"{unclassified} traced to an unclassified dbt model")
     return Suggestion(level, ", ".join(parts))

@@ -1,0 +1,25 @@
+table 'Loyalty Cards'
+	lineageTag: 2f1e8029-e2fe-41d9-8ee2-73be329a34b7
+
+	column ShopKey
+		dataType: int64
+		lineageTag: 852c4f50-699e-4dda-8f1b-f8d3072f44b9
+		summarizeBy: none
+		sourceColumn: ShopKey
+
+	column Cards
+		dataType: int64
+		lineageTag: ce129899-193e-4b33-8ff4-b30e64b9d26a
+		summarizeBy: none
+		sourceColumn: Cards
+
+	partition 'Loyalty Cards' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("coffee.snowflake.example", "REPORTING_WH"),
+				    Db = Source{[Name = "ROASTERY", Kind = "Database"]}[Data],
+				    Schema = Db{[Name = "SHOPS", Kind = "Schema"]}[Data],
+				    Result = Schema{[Name = "LOYALTY_CARDS", Kind = "Table"]}[Data]
+				in
+				    Result

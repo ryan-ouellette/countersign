@@ -1,0 +1,22 @@
+table Weather
+	lineageTag: b3e959a7-741e-4417-8145-3de16c737474
+
+	column Day
+		dataType: dateTime
+		lineageTag: 4ea1d2fa-0292-458b-8983-b23e7feb44cb
+		summarizeBy: none
+		sourceColumn: Day
+
+	column High
+		dataType: double
+		lineageTag: 898a8691-c35e-4c38-8d52-5ce7c6cd585a
+		summarizeBy: none
+		sourceColumn: High
+
+	partition Weather = m
+		mode: import
+		source =
+				let
+				    Source = Contoso.WeatherFeed("daily")
+				in
+				    Source

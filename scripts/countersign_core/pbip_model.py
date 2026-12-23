@@ -128,6 +128,10 @@ class Table:
     source: m_source.Source
     source_restricted: bool = False             # a person is inside its source (path, address, query text)
     m_fingerprints: tuple[str, ...] = ()        # fingerprints of its partitions' M text (the text isn't kept)
+    origins: tuple[m_source.Origin, ...] = ()   # every source of every partition (L1); in no fingerprint, and empty for
+                                                # calculated tables. Addresses are confidential: never printed from here
+    expressions: tuple[str, ...] = ()           # a calculated table's DAX (L1): read for the tables it uses, never shown
+    automatic: bool = False                     # one of Desktop's own auto date/time tables (L1)
     columns: list[Column] = field(default_factory=list)
     measures: list[Measure] = field(default_factory=list)
     fingerprint: str = ""
@@ -412,6 +416,30 @@ def _build(model: Model, nodes: list[Node], patterns, max_depth: int = 5) -> Non
             m.fingerprint = fingerprint(_measure_definition(m))
 
 
+AUTOMATIC_DATE_TABLES = ("__PBI_TemplateDateTable", "__PBI_LocalDateTable")      # Desktop's marks on the tables it makes
+
+
+def _origins(partitions: list[Node], name: str, queries: dict[str, str], params: dict[str, str],
+             max_depth: int) -> tuple[m_source.Origin, ...]:
+    """Every source of every partition (L1). A partition that isn't Power Query is one that couldn't be worked out."""
+    found: dict[m_source.Origin, None] = {}
+    for p in partitions:
+        text, kind = p.prop("source"), (p.value or "").strip().lower()
+        shared = _text(p, "expressionSource") or next((_text(c, "expressionSource") for c in p.child("source")
+                                                       if _text(c, "expressionSource")), None)
+        if kind == "m" and isinstance(text, str):
+            for origin in m_source.sources_of(text, queries, params, max_depth, _seen=(name,)):
+                found[origin] = None
+        elif kind == "entity" and shared in queries:
+            holder = next((n for n in (p, *p.child("source")) if _text(n, "entityName")), p)
+            for origin in m_source.entity_source(queries[shared], _text(holder, "entityName") or name,
+                                                 _text(holder, "schemaName"), queries, params, max_depth):
+                found[origin] = None
+        else:
+            found[m_source.Origin(m_source.UNKNOWN, reason="the partition's source isn't Power Query (M) text")] = None
+    return tuple(found)
+
+
 def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, str], patterns,
            max_depth: int = 5) -> Table:
     name = node.name
@@ -438,6 +466,7 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
                 if (other.kind, other.objects) != (source.kind, source.objects):
                     source = m_source.Source(m_source.UNKNOWN, reason="its partitions read different sources")
                     break
+    origins = _origins(partitions, name, queries, params, max_depth) if kind in (POWER_QUERY, ENTERED) else ()
     restricted = False
     if source.kind != m_source.ENTERED:                 # entered data's text is never looked at
         for text in m_texts:
@@ -450,7 +479,9 @@ def _table(model: Model, node: Node, queries: dict[str, str], params: dict[str, 
     _check(model, f"table {shown} description", node.description, patterns)
     table = Table(name, f"pbi:{model.key}:table:{name}", kind, node.description, _flag(node, "isHidden"),
                   _text(node, "lineageTag"), _place(node), source, restricted,
-                  tuple(sha256_text(t) for t in m_texts))
+                  tuple(sha256_text(t) for t in m_texts), origins,
+                  tuple(t for t in m_texts if isinstance(t, str)) if kind == CALCULATED_TABLE else (),
+                  any(a.name in AUTOMATIC_DATE_TABLES for a in node.child("annotation")))
 
     for c in node.child("column"):
         if not c.name:

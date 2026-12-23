@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-23T11:30:25",
+  "checked_at": "2026-12-23T13:06:21",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 188,
+  "passed": 194,
   "failed": 0,
   "not_checked": 0,
-  "total": 188,
+  "total": 194,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "73 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "77 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "196 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "204 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "470 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "504 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1321,6 +1321,48 @@
       "status": "passed",
       "passed": true,
       "detail": "5 ways a day can fail: each partial or missing with its reason, no numbers on a missing day; a complete day is never replaced by a partial one"
+    },
+    {
+      "group": "lineage",
+      "check": "an unknown function, warehouse, record or loop is never Traced",
+      "status": "passed",
+      "passed": true,
+      "detail": "20 unknown, broken and looping tables, alone and merged with a good one: none traced; missing records and a chain over max_hops are not checked"
+    },
+    {
+      "group": "lineage",
+      "check": "every source of a merged table is followed: a bad second branch is never hidden",
+      "status": "passed",
+      "passed": true,
+      "detail": "24 tables: appends, joins, nested queries and SQL; the bad branch is found first, second or inside another query"
+    },
+    {
+      "group": "lineage",
+      "check": "a personal path is never shown, hashed, labelled or declared; tokens in a web address never appear",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 personal locations and one in a load record: masked, unhashed, unlabelled, undeclared, failed; only a web address's host is shown"
+    },
+    {
+      "group": "lineage",
+      "check": "the lineage code has no network import, opens no data file and loads nothing from the AI side",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 modules: records only through read_record (JSON files inside the project), and the store's own files"
+    },
+    {
+      "group": "lineage",
+      "check": "the same inputs give byte-identical graphs, whatever the order they are read in",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 builds with the tables, records and line endings in different orders: one graph; times stay outside it"
+    },
+    {
+      "group": "lineage",
+      "check": "a second organization works from settings alone, and no organization's names are in the code",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 tables, 4 statuses from its own settings; 27 warehouse, source and team names looked for in 104 scripts"
     }
   ]
 }

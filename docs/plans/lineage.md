@@ -2,6 +2,12 @@
 
 **Status: approved by the owner on 2026-12-23**, the activity events call in section 2.1 included, exactly as written. The answers are in
 section 13. Five commits. **Commit 1 is built** (the activity capture): 1,855 test methods and 188 safety checks.
+**Commit 2 is built** (the graph and the upstream side): 1,921 test methods and 194 safety checks. Every row of section 6.3 came out as
+planned. What differs from the plan: `report_folders`, `consumers` and Contoso Supply's report move to commit 3, where they are first
+used; so do two steps of the owner fallback (the workspace's owning team and the catalog's owner); `lineage_rules.py` holds the rows,
+owners and to-do cards; a web node's key also has a hash of its path (never of its query), so two feeds on one host stay apart;
+typed-in rows merged with traced data follow `no_source`; and a warehouse's records can also declare a source by warehouse, schema and
+table.
 
 L1 answers two questions for every Power BI item. Upstream: where does this table's data come from? Downstream: what uses it? Code
 works out both from files, the dbt manifest and saved captures, and shows them in one HTML page you can demo.

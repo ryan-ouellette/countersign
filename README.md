@@ -110,6 +110,8 @@ A working personal project in active development, not yet in production.
   trial tenant ([service rules](docs/service_rules.md)).
 - Power BI descriptions end to end: AI drafts, a person signs, and Countersign writes them to the model files with a
   preview and backup. All 47 in the demo model are signed ([model drafting](docs/model_drafting.md)).
+- Lineage from each Power BI table back to its source, through dbt and load records, with every gap named
+  ([lineage](docs/lineage.md)).
 - Catalog checks that compare a data catalog with the Power BI models ([catalog checks](docs/catalog_checks.md)).
 - Metric links: a person signs which catalog metric a Power BI measure is, and Countersign writes that link into the
   model ([metric links](docs/metric_links.md)).

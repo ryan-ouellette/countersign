@@ -1,0 +1,26 @@
+table 'Stock Levels'
+	lineageTag: cc22d5cf-2c08-4576-861c-b0cf67a1f190
+
+	column ProductKey
+		dataType: int64
+		lineageTag: 8ba2fb3f-4e26-498c-8604-3d3f0eedce5a
+		summarizeBy: none
+		sourceColumn: ProductKey
+
+	column Quantity
+		dataType: int64
+		lineageTag: 12e3c9aa-759a-4978-8507-171260c3bd8a
+		summarizeBy: none
+		sourceColumn: Quantity
+
+	partition 'Stock Levels' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database(ServerName, "SalesDW"),
+				    Stock = Source{[Schema="mart", Item="fct_stock"]}[Data],
+				    Products = Source{[Schema="mart", Item="dim_products"]}[Data],
+				    Merged = Table.NestedJoin(Stock, {"ProductKey"}, Products, {"ProductKey"}, "Product", JoinKind.LeftOuter),
+				    Expanded = Table.ExpandTableColumn(Merged, "Product", {"ProductName"})
+				in
+				    Expanded

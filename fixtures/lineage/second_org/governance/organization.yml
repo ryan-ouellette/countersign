@@ -1,0 +1,469 @@
+# A second made-up organization's settings (Contoso Coffee), for the lineage tests: a Snowflake-style warehouse, no dbt, its own
+# load records with other field names, and one declared share. Everything about it is in this file and the files beside it, and
+# no code knows its names. What sits below the lineage block is the starter template's values
+# (governance/templates/organization.yml), with model_source pointed at this organization's one model.
+
+lineage:
+  enabled: true
+  max_hops: 20
+  keep_runs: 30
+  extra_folders: []
+  warehouses:
+    - name: roastery
+      label: Roastery warehouse
+      reader: none
+      sources: [{type: Snowflake, server: coffee.snowflake.example, database: ROASTERY}]
+      dbt_manifest: null
+      load_records:
+        - file: records/ingest.jsonl
+          fields: {table: target, file: object, at: finished}
+      export_records: []
+  declared_sources:
+    - id: bean-price-share
+      label: Bean price list
+      kind: shared file
+      owner: Bean buying team
+      matches: [{path: '\\share.coffee.example\beans\*'}]
+  labels:
+    - {label: Coffee data cloud, type: Snowflake, server: "*.snowflake.example"}
+    - {label: Beans share, path: '\\share.coffee.example\*'}
+  owners:
+    - {match: "pbi:contoso-coffee", owner: Shop reporting team}
+
+settings_version: 1
+files:
+  signers: governance/signers.yml
+  ai_policy: governance/ai_policy.yml
+  rubric: governance/rubric.yml
+adapters:
+  identity: git_signers
+  ledger_store: jsonl
+  ai_providers: []
+  semantic_model_platform: dbt
+  governance_catalog: none
+  source_systems: []
+  service_scanner: none
+  model_source: pbip_folder
+signing:
+  allowed_roles:
+  - Business Analyst
+  - Business Owner
+  - Product Owner
+  bulk:
+    enabled: false
+    roles: []
+    max_items: 50
+sensitivity:
+  max_sensitivity_sent: internal
+  unclassified_as: confidential
+  user_input_as: internal
+  sample_values_allowed_for:
+  - public
+  public_only_providers:
+  - gemini
+  audience_ceilings:
+    mcp_agent: internal
+service_scan:
+  lineage: true
+  datasource_details: true
+  dataset_schema: true
+  dataset_expressions: true
+  artifact_users: true
+  exclude_personal_workspaces: true
+  exclude_inactive_workspaces: true
+  keep_runs: 30
+  poll_seconds: 30
+  batch_minutes: 30
+  scans_in_flight: 16
+  full_scan_every_hours: 24
+  identity_patterns: {}
+model_source:
+  folders:
+  - models/Contoso Coffee.SemanticModel
+  max_file_kb: 2048
+  keep_runs: 30
+model_checks:
+  descriptions:
+    enabled: true
+    hidden_columns_need_description: false
+    vague:
+      phrases:
+      - tbd
+      - todo
+      - to do
+      - n/a
+      - na
+      - description
+      - placeholder
+      - test
+      - see above
+      same_as_name: fail
+  supporting_measures:
+    hidden: true
+    display_folders: []
+    supporting_min_length: 20
+  id_columns:
+    enabled: true
+    name_patterns:
+    - (?i)^(.*[_ ])?(id|key)$
+    - ^.*[a-z0-9](ID|Id|Key)$
+    year_patterns: []
+    relationship_columns: true
+    summarize_allowed:
+    - none
+  lineage:
+    enabled: true
+    no_source: note
+    personal_storage: fail
+    dbt_link: by_name
+    max_reference_depth: 5
+model_drafting:
+  enabled: false
+  kinds:
+  - table
+  - column
+  - measure
+  requests_per_minute: 5
+  max_items_per_request: 20
+  max_requests_per_run: 50
+  neighbour_names: 50
+  evidence:
+    dbt: by_lineage
+    same_model_descriptions: true
+    reference_documents: true
+  description:
+    max_chars: 400
+    first_sentence_max_chars: 200
+model_writeback:
+  enabled: false
+  keep_backups: 20
+tenant_capture:
+  tenant_settings: true
+  connections: true
+  gateways: true
+  capacities: true
+  pipelines: true
+  apps: true
+  app_users: true
+  max_pages: 50
+  max_app_user_calls: 100
+  keep_runs: 30
+  max_age_hours: 168
+activity_capture:
+  days: 3
+  max_calls: 100
+  keep_days: 90
+service_rules:
+  sensitivity_labels: {}
+  owning_teams: []
+  rls:
+    has_role:
+      enabled: true
+      levels_needing_role:
+      - confidential
+      - restricted
+    members_are_groups:
+      enabled: true
+      allowed_member_types:
+      - Group
+    filters:
+      enabled: true
+      identity_functions:
+      - USERPRINCIPALNAME
+      - USEROBJECTID
+      - CUSTOMDATA
+      other_identity_functions: fail
+      static_filters: pass_with_note
+      person_columns: (?i)(e-?mail|e-?mail address|user ?e-?mail|upn|user ?principal ?name|user ?name|user ?id|login|login
+        ?name|owner)
+    bypass:
+      enabled: true
+      access_rights:
+      - Admin
+      - Member
+      - Contributor
+      model_write_rights:
+      - ReadWrite
+      - ReadWriteReshare
+      - ReadWriteExplore
+      - ReadWriteReshareExplore
+      individuals: fail
+  connections:
+    environments: []
+    production:
+    - production
+    environment:
+      enabled: true
+      unknown: fail
+      personal_storage: fail
+    names:
+      enabled: true
+      patterns: {}
+      no_pattern: fail
+    production_only:
+      enabled: true
+      endorsements_checked:
+      - Certified
+      no_sources: not_checked
+  workspaces:
+    admins:
+      enabled: true
+      min_admins: 2
+      a_group_is_enough: true
+      admins_must_be_groups: true
+    roles:
+      enabled: true
+      viewers: groups
+    naming:
+      enabled: true
+      patterns:
+      - ?* - ?*
+    separation:
+      enabled: true
+      same_workspace: note
+  reports:
+    owner:
+      enabled: true
+    endorsement:
+      enabled: true
+      required_in: []
+      accepted:
+      - Promoted
+      - Certified
+    label:
+      enabled: true
+      levels_needing_label:
+      - confidential
+      - restricted
+      at_least_model_level: true
+    source_model:
+      enabled: true
+      model_endorsement: []
+    visuals:
+      enabled: false
+  tenant_settings:
+    baseline:
+      enabled: true
+      new_settings: note
+      removed_settings: note
+    expected: []
+  capacities:
+    state:
+      enabled: true
+    admins:
+      enabled: true
+      min_admins: 2
+  pipelines:
+    users:
+      enabled: true
+      users_must_be_groups: true
+    stages:
+      enabled: true
+  apps:
+    users:
+      enabled: true
+      users_must_be_groups: true
+  gateways:
+    setup:
+      enabled: true
+      allow_personal: false
+      min_members: 2
+  security_groups:
+    enabled: false
+catalog:
+  sensitivity: internal
+  id: null
+  fixture_shape: openmetadata
+  keep_runs: 20
+  max_age_hours: 24
+  metric_id:
+    from: id
+    attribute: null
+    pattern: null
+  ending: 'Metric: {name} ({id})'
+  status:
+    from: native
+    property: null
+  statuses:
+    Candidate: candidate
+    In Progress: in_progress
+    Accepted: accepted
+  certified_by: status
+  certified_attribute: null
+  attribute_map:
+    name:
+      name: Name
+      rule: required
+      filled_by: ai_drafts
+    short_name:
+      name: Short Name
+      rule: optional
+      filled_by: ai_drafts
+    display_name:
+      name: Display Name
+      rule: optional
+      filled_by: ai_drafts
+    description:
+      name: Description
+      rule: required
+      filled_by: ai_drafts
+    business_definition:
+      name: Business Definition
+      rule: optional
+      filled_by: ai_drafts
+    extended_definition:
+      name: Extended Definition
+      rule: optional
+      filled_by: ai_drafts
+    technical_definition:
+      name: Technical Definition
+      rule: optional
+      filled_by: ai_drafts
+    calculation_type:
+      name: Calculation Type
+      rule: required
+      filled_by: ai_drafts
+    format:
+      name: Format
+      rule: optional
+      filled_by: ai_drafts
+    unit:
+      name: Unit
+      rule: optional
+      filled_by: ai_drafts
+    methodology:
+      name: Calculation Methodology
+      rule: required
+      filled_by: ai_drafts
+    inclusion_rules:
+      name: Inclusion Rules
+      rule: optional
+      filled_by: ai_drafts
+    exclusion_rules:
+      name: Exclusion Rules
+      rule: required
+      filled_by: ai_drafts
+    numerator:
+      name: Numerator
+      rule: required_for_ratios
+      filled_by: ai_drafts
+    denominator:
+      name: Denominator
+      rule: required_for_ratios
+      filled_by: ai_drafts
+    target_direction:
+      name: Target Direction
+      rule: optional
+      filled_by: ai_drafts
+    period_aggregation:
+      name: Period Aggregation
+      rule: optional
+      filled_by: ai_drafts
+    refresh_cadence:
+      name: Refresh Cadence
+      rule: optional
+      filled_by: ai_drafts
+    data_source:
+      name: Data Source
+      rule: required
+      filled_by: ai_drafts
+    business_owner:
+      name: Business Owner
+      rule: required
+      filled_by: people
+    product_owner:
+      name: Product Owner
+      rule: optional
+      filled_by: people
+    enterprise_owner:
+      name: Enterprise Owner
+      rule: optional
+      filled_by: people
+    domain:
+      name: Domain
+      rule: optional
+      filled_by: people
+    group:
+      name: Group
+      rule: optional
+      filled_by: people
+    subgroup:
+      name: Subgroup
+      rule: optional
+      filled_by: people
+    display_order:
+      name: Display Order
+      rule: optional
+      filled_by: people
+    goal:
+      name: Goal
+      rule: optional
+      filled_by: people
+    notes:
+      name: Notes
+      rule: optional
+      filled_by: people
+    active:
+      name: Active
+      rule: optional
+      filled_by: people
+    hidden:
+      name: Hidden
+      rule: optional
+      filled_by: people
+    used_in_reports:
+      name: Used In Reports
+      rule: optional
+      filled_by: countersign
+  metric_table:
+    name: null
+    id_column: null
+  model_metric_table:
+    from: columns
+    property: null
+  coverage:
+    from: relation
+    name: null
+    model_key: null
+  asset_types:
+    metric: null
+    term: null
+    model: null
+  openmetadata:
+    base_url: http://127.0.0.1:8585
+    version: 2.1.2
+    max_pages: 50
+    max_calls: 300
+  checks:
+    metric_table: true
+    consistency: true
+    definition_fit: true
+    required_attributes: true
+    weak_descriptions: true
+    changed_since_last_read: true
+  writeback:
+    enabled: false
+    keep_backups: 20
+  approvals:
+    signers: {}
+toggles:
+  separation_of_duties:
+    default: false
+    per_model: {}
+  product_owner_sign_and_approve:
+    default: false
+    per_model: {}
+  emergency_admin_signing: false
+  built_in_catalog: false
+  governed_renames:
+    default: false
+    per_model: {}
+  publish_owner_roles: false
+  role_names_to_ai: false
+conventions:
+  naming: {}
+retention:
+  backup_days: 90
+notices:
+  naming_notice_every_days: 7
+  admin_alert_after: 5

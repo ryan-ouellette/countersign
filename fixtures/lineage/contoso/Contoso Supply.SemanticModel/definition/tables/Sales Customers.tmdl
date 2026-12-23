@@ -1,0 +1,14 @@
+table 'Sales Customers'
+	lineageTag: 6054ae5f-d2fb-4d00-87cd-38b096a95168
+
+	column CustomerKey
+		dataType: int64
+		lineageTag: c9fe4fe0-afdd-4325-8d07-7be6cb128230
+		summarizeBy: none
+		sourceColumn: CustomerKey
+
+	partition 'Sales Customers' = entity
+		mode: directQuery
+		source
+			entityName: Customers
+			expressionSource: 'DirectQuery to AS - Contoso Sales'

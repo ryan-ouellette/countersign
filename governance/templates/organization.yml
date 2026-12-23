@@ -137,6 +137,30 @@ model_checks:                              # checks on Power BI model files (C5)
     dbt_link: by_name                      # by_name | off: link a traced source to a dbt model of the same name
     max_reference_depth: 5                 # 1 to 10: how far references to other queries are followed
 
+lineage:                                   # model.table.lineage (R-051): each Power BI table traced back to where its data
+                                           # comes from (scan_lineage.py, docs/lineage.md). Files on disk only; results in the
+                                           # git-ignored scans/lineage/, never to AI or the ledger
+  enabled: true                            # false: every table shows not checked
+  max_hops: 20                             # 1 to 100: a branch with more steps back can't be checked
+  keep_runs: 30                            # saved graphs kept; 1 to 1000
+  extra_folders: []                        # model folders traced here but left out of the other model checks
+  warehouses: []                           # each warehouse and its records, for example:
+                                           #   - name: sales-dw
+                                           #     label: Sales warehouse
+                                           #     reader: none          # reading a warehouse itself isn't built yet
+                                           #     sources: [{type: Sql, server: sql.example.com, database: SalesDW}]
+                                           #     dbt_manifest: dbt/target/manifest.json      # or null
+                                           #     load_records:         # JSON Lines: which file was loaded into which table
+                                           #       - file: records/loads.jsonl
+                                           #         fields: {table: table, file: file, at: loaded_at}
+                                           #     export_records: []
+  declared_sources: []                     # sources with no record behind them, each with a team or role, never a person:
+                                           #   - {id: supplier-list, label: Supplier list, kind: shared file,
+                                           #      owner: Procurement team, matches: [{path: '\\files.example.com\supply\*'}]}
+  labels: []                               # your words for kinds of source, the first match wins, for example:
+                                           #   - {label: Database, type: [Sql, Snowflake]}
+  owners: []                               # who to ask, the first match wins: - {match: "pbi:sales", owner: Sales team}
+
 model_drafting:                            # AI drafts of Power BI descriptions (C6, scripts/draft_model.py). Every request
                                            # goes through the AI gateway (ai_policy.yml, the sensitivity block and each
                                            # model's level above). Drafts are unsigned, in the git-ignored drafts/powerbi/

@@ -1,0 +1,8 @@
+expression ServerName = "sql.contoso.example" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+expression 'DirectQuery to AS - Contoso Sales' =
+		let
+		    Source = AnalysisServices.Database("powerbi://api.powerbi.com/v1.0/myorg/Contoso%20Finance", "Contoso Sales"),
+		    Cubes = Table.Combine(Source{[]}[Data])
+		in
+		    Source

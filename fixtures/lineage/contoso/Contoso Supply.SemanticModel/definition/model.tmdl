@@ -1,0 +1,12 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+
+ref table Shipments
+ref table 'Stock Levels'
+ref table 'Open Orders'
+ref table 'Supplier Scorecard'
+ref table 'Exchange Rates'
+ref table Suppliers
+ref table 'Sales Customers'
+ref table 'Old Stock'

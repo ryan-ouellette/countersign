@@ -1,0 +1,23 @@
+table 'Exchange Rates'
+	lineageTag: d247ee6a-a403-417b-8865-2a60632afdb0
+
+	column Currency
+		dataType: string
+		lineageTag: 8e830512-58b1-49ce-85f9-03a75475ce6a
+		summarizeBy: none
+		sourceColumn: Currency
+
+	column Rate
+		dataType: double
+		lineageTag: 2a27ec2b-e4f6-4dc2-8396-cb390e85ecae
+		summarizeBy: none
+		sourceColumn: Rate
+
+	partition 'Exchange Rates' = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(Web.Contents("https://rates.contoso.example/daily/rates.csv?token=made-up-token-0000"), [Delimiter = ","]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true])
+				in
+				    Promoted

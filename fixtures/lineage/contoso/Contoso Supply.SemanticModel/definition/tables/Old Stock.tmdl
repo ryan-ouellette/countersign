@@ -1,0 +1,23 @@
+table 'Old Stock'
+	lineageTag: 2e136773-bb56-453a-8ae7-4997e17dbbcc
+
+	column ProductKey
+		dataType: int64
+		lineageTag: c99e254f-6483-4384-888e-ebd8c9d3a942
+		summarizeBy: none
+		sourceColumn: ProductKey
+
+	column Quantity
+		dataType: int64
+		lineageTag: ba7965ce-55fb-4433-8b23-a88c2b4678e7
+		summarizeBy: none
+		sourceColumn: Quantity
+
+	partition 'Old Stock' = m
+		mode: import
+		source =
+				let
+				    Source = Oracle.Database("oldstock.contoso.example"),
+				    Stock = Source{[Schema = "STOCK", Name = "STOCK_HISTORY"]}[Data]
+				in
+				    Stock

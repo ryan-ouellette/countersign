@@ -1,0 +1,8 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+
+ref table 'Cups Sold'
+ref table 'Bean Prices'
+ref table 'Loyalty Cards'
+ref table Weather

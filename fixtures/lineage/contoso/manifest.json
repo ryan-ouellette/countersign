@@ -1,0 +1,196 @@
+{
+ "metadata": {
+  "project_name": "contoso_warehouse",
+  "generated_at": "2026-12-01T06:00:00Z"
+ },
+ "nodes": {
+  "model.contoso_warehouse.Orders": {
+   "unique_id": "model.contoso_warehouse.Orders",
+   "resource_type": "model",
+   "schema": "dbo",
+   "name": "Orders",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "f72d12a9c43bc29c18e8e3447bcec5c5e30269af2147c7a61d4f1ed60e5e8d39"
+   },
+   "alias": "Orders",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "model.contoso_warehouse.stg_orders"
+    ]
+   }
+  },
+  "model.contoso_warehouse.stg_orders": {
+   "unique_id": "model.contoso_warehouse.stg_orders",
+   "resource_type": "model",
+   "schema": "staging",
+   "name": "stg_orders",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "d2eca76d79ab57bb8360eacb17fb24e0f39e0b8e8ba21b3ca0e8ede570dc4fa3"
+   },
+   "alias": "stg_orders",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "source.contoso_warehouse.landing.orders"
+    ]
+   }
+  },
+  "model.contoso_warehouse.fct_shipments": {
+   "unique_id": "model.contoso_warehouse.fct_shipments",
+   "resource_type": "model",
+   "schema": "mart",
+   "name": "fct_shipments",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "9ff52db637077321abaa4c4ccec9f3f17c73b978e5d013c69cf30a47630b4a84"
+   },
+   "alias": "fct_shipments",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "model.contoso_warehouse.stg_shipments"
+    ]
+   }
+  },
+  "model.contoso_warehouse.stg_shipments": {
+   "unique_id": "model.contoso_warehouse.stg_shipments",
+   "resource_type": "model",
+   "schema": "staging",
+   "name": "stg_shipments",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "1a5f8668ceadbf8d4f0b9100e9ff27ca16f00bfe52968828b6c0be1fa8097227"
+   },
+   "alias": "stg_shipments",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "source.contoso_warehouse.landing.shipments"
+    ]
+   }
+  },
+  "model.contoso_warehouse.fct_stock": {
+   "unique_id": "model.contoso_warehouse.fct_stock",
+   "resource_type": "model",
+   "schema": "mart",
+   "name": "fct_stock",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "2e11e871201ce80be183b5f8b43416f0a1db8c27f805164e062ac406a2f16ddd"
+   },
+   "alias": "fct_stock",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "source.contoso_warehouse.landing.stock"
+    ]
+   }
+  },
+  "model.contoso_warehouse.dim_products": {
+   "unique_id": "model.contoso_warehouse.dim_products",
+   "resource_type": "model",
+   "schema": "mart",
+   "name": "dim_products",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "219a1e81d469da9e5039e89e3348db36b815f84acd675bac239022507b0d2fe4"
+   },
+   "alias": "dim_products",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "source.contoso_warehouse.landing.products",
+     "seed.contoso_warehouse.product_groups"
+    ]
+   }
+  },
+  "seed.contoso_warehouse.product_groups": {
+   "unique_id": "seed.contoso_warehouse.product_groups",
+   "resource_type": "seed",
+   "schema": "mart",
+   "name": "product_groups",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "a824583bb5d0caf2b09c58559bd9cc1c805c9cf389d72a6cc9def612fc8c7236"
+   },
+   "alias": "product_groups",
+   "config": {
+    "materialized": "seed"
+   },
+   "depends_on": {
+    "nodes": []
+   }
+  },
+  "model.contoso_warehouse.dim_suppliers": {
+   "unique_id": "model.contoso_warehouse.dim_suppliers",
+   "resource_type": "model",
+   "schema": "mart",
+   "name": "dim_suppliers",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "f7aaf595b5b949e31679ef4b9ab6261cc232a3156a8533bb6707ab935e025c14"
+   },
+   "alias": "dim_suppliers",
+   "config": {
+    "materialized": "table"
+   },
+   "depends_on": {
+    "nodes": [
+     "source.contoso_warehouse.landing.suppliers"
+    ]
+   }
+  }
+ },
+ "sources": {
+  "source.contoso_warehouse.landing.orders": {
+   "unique_id": "source.contoso_warehouse.landing.orders",
+   "resource_type": "source",
+   "schema": "landing",
+   "name": "orders",
+   "identifier": "orders"
+  },
+  "source.contoso_warehouse.landing.shipments": {
+   "unique_id": "source.contoso_warehouse.landing.shipments",
+   "resource_type": "source",
+   "schema": "landing",
+   "name": "shipments",
+   "identifier": "shipments"
+  },
+  "source.contoso_warehouse.landing.stock": {
+   "unique_id": "source.contoso_warehouse.landing.stock",
+   "resource_type": "source",
+   "schema": "landing",
+   "name": "stock",
+   "identifier": "stock"
+  },
+  "source.contoso_warehouse.landing.products": {
+   "unique_id": "source.contoso_warehouse.landing.products",
+   "resource_type": "source",
+   "schema": "landing",
+   "name": "products",
+   "identifier": "products"
+  },
+  "source.contoso_warehouse.landing.suppliers": {
+   "unique_id": "source.contoso_warehouse.landing.suppliers",
+   "resource_type": "source",
+   "schema": "landing",
+   "name": "suppliers",
+   "identifier": "suppliers"
+  }
+ }
+}

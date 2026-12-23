@@ -1,0 +1,22 @@
+table 'Bean Prices'
+	lineageTag: 68419f9d-dcad-4bec-82f7-62856243694b
+
+	column Bean
+		dataType: string
+		lineageTag: f8afb244-afd2-4f14-81cd-2197981d0b4b
+		summarizeBy: none
+		sourceColumn: Bean
+
+	column Price
+		dataType: double
+		lineageTag: aa6cc3af-e7ae-4771-87e7-1200213d6fe9
+		summarizeBy: none
+		sourceColumn: Price
+
+	partition 'Bean Prices' = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents("\\share.coffee.example\beans\prices.csv"), [Delimiter = ","])
+				in
+				    Source

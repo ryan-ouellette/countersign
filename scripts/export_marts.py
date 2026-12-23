@@ -5,8 +5,12 @@ build. Desktop reads Parquet with its own connector, so the three marts are copi
 with DuckDB's own COPY. The FEC model in powerbi/ reads them through its DataFolder parameter
 (docs/setup/powerbi-desktop-fec.md).
 
+It also writes data/export_record.json: which mart each file holds, so lineage (scripts/scan_lineage.py) can follow a Power BI
+table back through the file. That record is committed and has no times and no row counts, so it changes only when the exports
+do.
+
 This is the one C5 script that touches data. It reads the local DuckDB file only (read only), writes only into
-data/powerbi/, and shares no code with the model reader (scripts/scan_model.py), which never opens a data file. Row
+data/powerbi/ (and that record), and shares no code with the model reader (scripts/scan_model.py), which never opens a data file. Row
 counts printed come from queries.
 
 Usage (from the project root):
@@ -17,6 +21,7 @@ Usage (from the project root):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -26,6 +31,7 @@ DEFAULT_DB = PROJECT_ROOT / "data" / "fec.duckdb"
 OUT_DIR = PROJECT_ROOT / "data" / "powerbi"
 MARTS = ("dim_candidates", "dim_committees", "fct_independent_expenditures")
 SCHEMA = "main"
+RECORD = PROJECT_ROOT / "data" / "export_record.json"
 
 
 def export(db_path: Path, out_dir: Path, marts: tuple[str, ...] = MARTS) -> list[tuple[str, int]]:
@@ -58,6 +64,18 @@ def export(db_path: Path, out_dir: Path, marts: tuple[str, ...] = MARTS) -> list
     return written
 
 
+def write_record(written: list[tuple[str, int]], folder: str, path: Path) -> bool:
+    """Say which mart each exported file holds. Written only when it changes; returns whether it did."""
+    rows = [{"file": f"{folder}/{name}", "schema": SCHEMA, "mart": name.removesuffix(".parquet")} for name, _ in sorted(written)]
+    text = (json.dumps({"exports": rows}, indent=2) + "\n").encode("utf-8")
+    if path.is_file() and path.read_bytes().replace(b"\r\n", b"\n") == text:
+        return False
+    temp = path.with_name(path.name + ".part")
+    temp.write_bytes(text)
+    os.replace(temp, path)
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db", type=Path, default=Path(os.environ.get("FEC_DUCKDB_PATH", str(DEFAULT_DB))))
@@ -70,6 +88,8 @@ def main() -> None:
     print(f"Marts copied for Power BI Desktop to {OUT_DIR.relative_to(PROJECT_ROOT).as_posix()}/ (git-ignored):")
     for name, rows in written:
         print(f"    {name}: {rows:,} rows")
+    changed = write_record(written, OUT_DIR.relative_to(PROJECT_ROOT).as_posix(), RECORD)
+    print(f"Export record {RECORD.relative_to(PROJECT_ROOT).as_posix()}: {'updated' if changed else 'unchanged'}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+table 'Cups Sold'
+	lineageTag: 0a3be6c8-2ab5-485b-8122-06ec081b72a8
+
+	column ShopKey
+		dataType: int64
+		lineageTag: 0697eae4-b300-4023-8c37-7bb99ce6b4b5
+		summarizeBy: none
+		sourceColumn: ShopKey
+
+	column Cups
+		dataType: int64
+		lineageTag: 1fb5b171-d5b4-4b38-8754-894223dd6181
+		summarizeBy: none
+		sourceColumn: Cups
+
+	partition 'Cups Sold' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("coffee.snowflake.example", "REPORTING_WH"),
+				    Db = Source{[Name = "ROASTERY", Kind = "Database"]}[Data],
+				    Schema = Db{[Name = "SHOPS", Kind = "Schema"]}[Data],
+				    Result = Schema{[Name = "CUPS_SOLD", Kind = "Table"]}[Data]
+				in
+				    Result

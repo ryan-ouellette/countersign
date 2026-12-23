@@ -5,8 +5,8 @@ Loads three files into the raw schema, every column as text (dbt does the typing
     candidates  candidate master (cn)     -> raw.candidates
     committees  committee master (cm)     -> raw.committees
 
-Each load appends a line to data/raw/load_log.jsonl (file hash, row count, time) so any
-published number can be traced to the exact FEC file it came from.
+Each load appends a line to data/raw/load_log.jsonl (the table filled, file hash, row count, time, and whether
+the file was downloaded in that run) so any published number can be traced to the exact FEC file it came from.
 
 Usage (from the project root, with the virtual environment active):
     python scripts/load_fec.py                         # all three files, 2024 cycle
@@ -103,6 +103,13 @@ def extract_single_txt(zip_path: Path) -> Path:
     return target
 
 
+def origin_of(url: str, downloaded: bool, given: bool) -> dict:
+    """Where a loaded file came from, for the load log. Only a file downloaded in this run says the FEC's address: nothing here
+    can tell where an older file, or one given with --file, came from. Never a local path."""
+    return {"origin": url if downloaded else "given with --file" if given else "a file already in data/raw",
+            "downloaded": downloaded}
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -161,6 +168,7 @@ def load_one(con, name: str, source: dict, path: Path, cycle: int, allow_rejects
         "loaded_at": loaded_at,
         "cycle": cycle,
         "source": name,
+        "table": source["table"],
         "file": path.name,
         "sha256": sha256(path),
         "rows_loaded": rows,
@@ -194,8 +202,11 @@ def main() -> None:
     for name in args.only or SOURCES:
         source = SOURCES[name]
         fname = file_name(source, args.cycle)
-        path = overrides.get(name) or download(BASE_URL.format(cycle=args.cycle) + fname, RAW_DIR / fname, args.force)
-        entries.append(load_one(con, name, source, path, args.cycle, args.allow_rejects, args.encoding))
+        url = BASE_URL.format(cycle=args.cycle) + fname
+        fetch = name not in overrides and (args.force or not (RAW_DIR / fname).exists())
+        path = overrides.get(name) or download(url, RAW_DIR / fname, args.force)
+        entry = load_one(con, name, source, path, args.cycle, args.allow_rejects, args.encoding)
+        entries.append({**entry, **origin_of(url, fetch, name in overrides)})
     con.close()
 
     with open(RAW_DIR / "load_log.jsonl", "a", encoding="utf-8") as log:
