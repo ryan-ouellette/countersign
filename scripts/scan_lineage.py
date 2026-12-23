@@ -164,7 +164,8 @@ def svg(project: Project, name: str, check: bool) -> int:
         print(f"No configured model folder is named {name}" if not keys else f"More than one model folder is named {name}")
         return 1
     key, public = keys.pop(), public_models(project, report)
-    drawn = lineage_view.committed(report, key)
+    from countersign_core import pbi_links               # which links are signed: in the ledger, which is only read
+    drawn = lineage_view.committed(report, key, pbi_links.signed_in_files(project))
     if key not in public or drawn is None:
         print(f"Refused: {rows[0].model} " + ("isn't a public model (model_source.folders), and this picture is committed" if key not in public
                                               else "couldn't be read"))
@@ -174,7 +175,7 @@ def svg(project: Project, name: str, check: bool) -> int:
         print(f"Refused: it reads {', '.join(sorted(others))}, which isn't a public model, and this picture is committed")
         return 1
     path = project.root / "docs" / "lineage" / f"{key}_lineage.svg"
-    text = lineage_draw.picture(drawn, alone=True) + "\n"
+    text = lineage_draw.story(drawn) + "\n"
     if check:
         if lineage_store.same_text(path, text):
             print(f"{project.rel(path)} is up to date.")

@@ -23,7 +23,7 @@ from tests.test_lineage_downstream import CONSUMER, NOW, Downstream, other_model
 
 import scan_lineage
 from countersign_core import (lineage_draw as ld, lineage_graph as lg, lineage_rules as lr, lineage_store as ls,
-                              lineage_view as lv, status)
+                              lineage_view as lv, pbi_links, status)
 from countersign_core.lineage_layout import SPACE, lay_out
 
 PERSONAL = r'Excel.Workbook(File.Contents("C:\Users\made.up\budget.xlsx"))'
@@ -70,6 +70,20 @@ class Layout(unittest.TestCase):
     def test_two_tables_of_the_main_column_stay_in_it(self):
         p = lay_out(dict.fromkeys(("s", "t", "u", "m"), 40), [("s", "t"), ("t", "u"), ("u", "m")], {"t", "u"}, {"m"})
         self.assertEqual((p.column, p.beside), ({"s": 0, "t": 1, "u": 1, "m": 2}, {("t", "u")}))
+
+    def test_an_order_and_lanes_are_kept_and_nothing_meets(self):
+        keys = {"s": 60, "a1": 80, "a2": 40, "b1": 50, "b2": 70, "seed": 60, "T": 90, "U": 90}
+        lines = [("s", "a1"), ("a1", "a2"), ("a2", "U"), ("s", "b1"), ("b1", "b2"), ("b2", "T"), ("seed", "T")]
+        at = {"s": 0, "a1": 1, "b1": 1, "a2": 2, "b2": 2, "seed": 2, "T": 3, "U": 3}
+        for order in (["T", "U"], ["U", "T"]):
+            lanes = [{"T": ["b1", "b2", "seed", "T"], "U": ["a1", "a2", "U"]}[t] for t in order]
+            p = lay_out(keys, lines, order=order, at=at, lanes=lanes)
+            self.assertEqual(p.column, at)
+            self.assertLess(p.y[order[0]], p.y[order[1]])
+            self.assertEqual(len({p.y[k] + keys[k] // 2 for k in ("a1", "a2", "U")}), 1, "one straight line")
+            for column in range(4):
+                spans = sorted((p.y[k], p.y[k] + keys[k]) for k in keys if at[k] == column)
+                self.assertTrue(all(b[0] - a[1] >= SPACE - 2 for a, b in zip(spans, spans[1:])))
 
     def test_nothing_and_a_long_chain(self):
         self.assertEqual(lay_out({}, []).height, 0)
@@ -121,7 +135,8 @@ class Pictures(Viewed):
         t, whole = self.table("T"), self.view().models[0].picture
         folded = [b for b in whole.boxes.values() if len(b.lines) > 1]
         self.assertEqual([b.lines for b in folded], [["good.csv", "raw.good", "Good"]])
-        self.assertEqual(len(t.picture.boxes), 4)                          # its own page shows each step alone
+        self.assertEqual([name for name, _, _ in t.branches[0]], ["good.csv", "raw.good", "Good", "T"])      # each step alone
+        self.assertIn("good.csv \u2192 raw.good \u2192", ld.picture(whole))
         self.assertIn("broken", self.looks(whole))
 
     def test_a_personal_place_is_never_named(self):
@@ -146,6 +161,60 @@ class Pictures(Viewed):
         self.assertIn("broken", self.looks(view.models[0].tables[0].picture))
         self.assertIn("Only the pages of other", view.left_out[0])
         self.assertEqual(self.view("nothing").models, [])
+
+    def test_the_map_goes_by_status_then_name(self):
+        self.set_up({"Zed": GOOD, "Good": GOOD, "Part": both(GOOD, BAD), "Broken": BAD, "Typed": TYPED, "Odd": UNKNOWN, "Web": WEB},
+                    declared_sources=[FEED])
+        p = self.view().models[0].picture
+        _, _, placed = ld.place(p)
+        self.assertEqual([p.boxes[k].lines[0] for k in sorted(p.zero, key=placed.y.get)],
+                         ["Good", "Zed", "Web", "Part", "Broken", "Typed", "Odd"])
+
+    def never_a_source(self, view: lv.View) -> None:
+        """Nothing that uses data stands where data comes from, and whoever a picture is about is at the right."""
+        for label, p in view.consumers:
+            _, _, placed = ld.place(p)
+            self.assertEqual(placed.column[next(iter(p.zero))], placed.columns - 1, label)
+        for p in [q for _, q in view.sources + view.consumers] + [m.picture for m in view.models if m.picture] + \
+                [t.picture for m in view.models for t in m.tables if t.picture]:
+            _, _, placed = ld.place(p)
+            for k, b in p.boxes.items():
+                if placed.column[k] == 0:
+                    self.assertNotIn(b.kind, lv.DOWNSTREAM, f"{p.title}: {b.full}")
+
+    def test_what_uses_data_is_never_drawn_as_a_source(self):
+        self.set_up({"T": GOOD, "U": BAD}, consumers=[CONSUMER])
+        fl.add_formulas(self.project.root, 0, "column k", "measure Fixed = 1", "measure Counted = COUNTROWS(T)")
+        self.set("lineage.report_folders", [
+            fl.write_report(self.project.root, "Empty", {"P": [], "Q": []}),
+            fl.write_report(self.project.root, "Mixed", {"Full": [fl.fld("Column", "T", "k")], "Bare": [], "Odd": [fl.fld("Column", "T", "gone")]})])
+        self.scan(*self.spaces())
+        view = self.view()
+        self.never_a_source(view)
+        consumers = dict(view.consumers)
+        empty, mixed = consumers["Empty (report)"], consumers["Mixed (report)"]
+        self.assertIn("Test", [b.lines[0] for b in empty.boxes.values()], "through the model")
+        self.assertTrue(all("no visuals yet" in b.sub for b in empty.boxes.values() if b.kind == "report page"))
+        self.assertEqual({b.lines[0] for b in mixed.boxes.values() if b.kind == "report page"}, {"Full", "Bare", "Odd"})
+
+    def test_an_empty_report_is_on_every_table_of_its_model(self):
+        self.set_up({"T": GOOD, "U": BAD})
+        self.set("lineage.report_folders", [fl.write_report(self.project.root, "R", {"P": []})])
+        for name in ("T", "U"):
+            t = self.table(name)
+            self.assertEqual((t.users, t.empty), ({}, {"report page": 1, "report": 1}))
+            self.assertEqual({b.lines[0]: b.look for k, b in t.picture.boxes.items() if k in t.picture.down}, {"P": "used", "R": "used"})
+        self.assertIn("<b>Built on the model: 2</b> (1 report, 1 report page), no visuals yet", ld.page(self.view()))
+
+    def test_long_names_are_wrapped_never_cut(self):
+        name = "A_very_long_table_name_that_goes_on_" * 2 + "x" * 45
+        self.set_up({name: GOOD})
+        p = self.view().models[0].tables[0].picture
+        words, _, placed = ld.place(p)
+        focus, = p.zero
+        self.assertEqual("".join(words[focus][0]), name)
+        self.assertTrue(all(ld._long(line.removesuffix(" \u2192"), 12.5) <= ld.BOX - 22 for lines, _ in words.values() for line in lines))
+        self.assertEqual(min(placed.y.values()), 0, "no empty room above")
 
     def test_too_many_pictures_are_left_out_out_loud(self):
         self.set_up({"T": GOOD, "U": GOOD, "V": GOOD})
@@ -274,6 +343,26 @@ class Page(Viewed):
         self.assertIn('id="src-"', text)
         self.assertIn('id="con-"', text)
 
+    def test_every_map_can_be_zoomed(self):
+        self.set_up({"T": GOOD, "B": BAD}, consumers=[CONSUMER])
+        view = self.view()
+        found = Tags(ld.page(view))
+        maps = sum("data-map" in a for _, a in found.tags)
+        self.assertEqual(maps, len(view.sources) + len(view.consumers) + 1 + 2)
+        for kind in ("in", "out", "fit", "full"):
+            self.assertEqual(sum(a.get("data-zoom") == kind and bool(a.get("aria-label")) for _, a in found.tags), maps)
+        self.assertEqual(sum(a.get("class") == "frame" and a.get("tabindex") == "0" for _, a in found.tags), maps)
+
+    def test_an_owner_only_the_catalog_knows_is_short_in_the_list_and_explained_once(self):
+        self.set_up({"T": GOOD, "B": BAD})
+        view = self.view()
+        for t in view.models[0].tables:
+            t.row.owner = lr.IN_CATALOG
+        text = ld.page(view)
+        self.assertEqual(text.count("<td>Set in catalog</td>"), 2)
+        self.assertEqual(text.count("Set in catalog: an owner is set in the catalog (not named here)."), 1)
+        self.assertIn("<b>Owner:</b> set in the catalog (not named here)</p><h3>To do</h3>", text)
+
     def test_the_steps_to_copy_keep_their_lines(self):
         self.set_up({"T": WEB})
         self.assertIn("\n    - id: &lt;short-name&gt;\n", ld.page(self.view()))
@@ -387,11 +476,13 @@ class Demo(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(cls.folder.cleanup)
-        cls.report = lr.run(demo_copy(Path(cls.folder.name)), NOW)
+        project = demo_copy(Path(cls.folder.name))
+        cls.report = lr.run(project, NOW)
+        cls.story = lv.committed(cls.report, "fec", pbi_links.signed_in_files(project))
         cls.view = lv.build(cls.report)
 
     def test_the_committed_picture_is_up_to_date(self):
-        fresh = ld.picture(lv.committed(self.report, "fec"), alone=True) + "\n"
+        fresh = ld.story(self.story) + "\n"
         self.assertTrue(ls.same_text(ROOT / "docs" / "lineage" / "fec_lineage.svg", fresh),
                         "draw it again: python scripts/scan_lineage.py --svg FEC")
 
@@ -399,10 +490,38 @@ class Demo(unittest.TestCase):
         text = (ROOT / "docs" / "lineage" / "fec_lineage.svg").read_text(encoding="utf-8")
         ET.fromstring(text)
         for name in ("FEC bulk downloads", "raw.candidates", "stg_fec__committees", "int_ie__current_filings", "dim_candidates.parquet",
-                     "filing_reviews", "Independent Expenditures", "Share of Spending Opposing"):
+                     "filing_reviews", "Independent Expenditures", "Share of Spending Opposing", "MET-0001", "no visuals yet",
+                     "3 of 3 tables traced \u00b7 6 measures \u00b7 5 catalog metrics"):
             self.assertIn(name, text)
-        for other in ("MET-", "Metric catalog", "DateTable"):
+        self.assertEqual(text.count(">signed link<"), 5)
+        for other in ("Metric catalog", "DateTable"):
             self.assertNotIn(other, text)
+
+    def test_it_can_be_read_where_github_shows_it(self):
+        tree = ET.fromstring((ROOT / "docs" / "lineage" / "fec_lineage.svg").read_text(encoding="utf-8"))
+        self.assertLessEqual(int(tree.get("width")), 980)
+        sizes = dict(re.findall(r"\.lin \.(\w+)(?:,\.lin \.l)?\{[^}]*font-size:([\d.]+)px", ld.SVG_CSS))
+        used = {e.get("class") for e in tree.iter() if e.tag.endswith("}text")} - {"l"}
+        self.assertTrue(used and used <= set(sizes), used - set(sizes))
+        self.assertGreaterEqual(min(float(sizes[c]) for c in used), 12)
+
+    def test_every_step_is_a_box_in_a_row_with_a_heading(self):
+        s = self.story
+        self.assertEqual(s.rows, ["Original source", "Loaded file", "Raw table", "Staging", "Intermediate and seeds", "Mart",
+                                  "Parquet export", "Power BI table"])
+        self.assertTrue(all(len(b.lines) == 1 for b in s.boxes.values()))
+        self.assertTrue(all(s.at[a] < s.at[b] for a, b in s.lines), "every line runs down")
+        self.assertEqual([s.boxes[k].lines[0] for k in s.order], ["Candidates", "Committees", "Independent Expenditures"])
+        steps = [(s.at[k], s.boxes[k].lines[0]) for k in s.lanes()[0]]
+        self.assertEqual([n for _, n in sorted(steps)], ["cn24.zip", "raw.candidates", "stg_fec__candidates", "dim_candidates",
+                                                         "dim_candidates.parquet", "Candidates"])
+
+    def test_nothing_that_uses_data_is_a_source_in_the_demo(self):
+        Pictures.never_a_source(self, self.view)
+
+    def test_a_link_nobody_signed_isnt_marked(self):
+        text = ld.story(lv.committed(self.report, "fec"))
+        self.assertEqual((text.count(">signed link<"), text.count(">not signed<")), (0, 5))
 
     def test_the_counts_are_the_checks_counts(self):
         files = [m for m in self.view.models if not m.scanned]

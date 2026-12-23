@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-BOX, BETWEEN, SPACE, THIN = 256, 46, 14, 10               # a box's width, the room between columns and between boxes, a passing line
+BOX, BETWEEN, SPACE, THIN = 212, 38, 14, 10               # a box's width, the room between columns and between boxes, a passing line
 SWEEPS = 8
 
 
@@ -62,10 +62,42 @@ def _settle(order: list, wanted: dict, height: dict) -> dict:
     return {k: at[k] + s for k, s in zip(order, shifts)}
 
 
+def _straighten(places: list[list], middle: dict, height: dict, lanes: list[list[str]], before: dict, after: dict) -> None:
+    """Each lane is as tall as its tallest column needs, and what is in it sits around its middle. Anything else goes beside what
+    it is joined to. Boxes that would meet still make room for each other."""
+    lane = {k: i for i, keys in enumerate(lanes) for k in keys}
+    for column_places in places:                          # a line that stays inside a lane
+        lane.update({k: lane[k[0]] for k in column_places if isinstance(k, tuple) and k[0] in lane and lane.get(k[1]) == lane[k[0]]})
+    groups = [[[k for k in column_places if lane.get(k) == i] for i in range(len(lanes))] for column_places in places]
+
+    def tall(keys: list) -> int:
+        return sum(height[k] for k in keys) + SPACE * (len(keys) - 1) if keys else 0
+    wanted, start = {}, 0.0
+    for i in range(len(lanes)):
+        room = max((tall(column[i]) for column in groups), default=0)
+        for column in groups:
+            here = start + (room - tall(column[i])) / 2
+            for k in column[i]:
+                wanted[k] = here + height[k] / 2
+                here += height[k] + SPACE
+        start += room + 2 * SPACE
+    for _ in range(3):
+        for column_places in places:
+            for k in column_places:
+                joined = [wanted[n] for n in before[k] + after[k] if n in wanted]
+                if k not in lane:
+                    wanted[k] = sum(joined) / len(joined) if joined else start / 2
+    for column_places in places:
+        middle.update(_settle(column_places, wanted, height))
+
+
 def lay_out(heights: dict[str, int], lines: list[tuple[str, str]], zero: set[str] = frozenset(),
-            down: set[str] = frozenset()) -> Placed:
+            down: set[str] = frozenset(), stay: set[str] = frozenset(), order: list[str] = (),
+            at: dict[str, int] | None = None, lanes: list[list[str]] = ()) -> Placed:
     """heights: every box and how tall it is. lines: (from, to). zero: the boxes that share the main column (none: the ones that
-    lead nowhere). down: the boxes to the right of it."""
+    lead nowhere). down: the boxes to the right of it. stay: boxes that aren't moved to the leftmost column when nothing leads to
+    them. order: boxes that keep this order within their column. at: the column of every box, already decided. lanes: boxes that
+    belong together across the columns, each group on one straight line."""
     keys = sorted(heights)
     lines = sorted({(a, b) for a, b in lines if a in heights and b in heights and a != b})
     out: dict[str, list[str]] = {k: [] for k in keys}
@@ -79,9 +111,9 @@ def lay_out(heights: dict[str, int], lines: list[tuple[str, str]], zero: set[str
     rank.update({k: -1 - r for k, r in right.items()})
     furthest = max(rank.values(), default=0)
     for k in left:
-        if not into[k] and k not in zero:
+        if not into[k] and k not in zero and k not in stay:
             rank[k] = furthest
-    column = {k: furthest - r for k, r in rank.items()}
+    column = {k: furthest - r for k, r in rank.items()} if at is None else {k: at[k] for k in keys}
     columns = max(column.values(), default=0) + 1
 
     # the places a long line passes
@@ -110,8 +142,16 @@ def lay_out(heights: dict[str, int], lines: list[tuple[str, str]], zero: set[str
 
     def name(k) -> tuple:
         return (k, "", -1) if isinstance(k, str) else k
+    wanted_order = {k: i for i, k in enumerate(order)}
+
+    def keep(column_places: list) -> None:
+        """The boxes with an order of their own swap places until they are in it. The others stay where they are."""
+        spots = [i for i, k in enumerate(column_places) if k in wanted_order]
+        for i, k in zip(spots, sorted((column_places[i] for i in spots), key=wanted_order.__getitem__)):
+            column_places[i] = k
     for column_places in places:
         column_places.sort(key=name)
+        keep(column_places)
     for sweep in range(SWEEPS):
         forward = sweep % 2 == 0
         for c in (range(1, columns) if forward else range(columns - 2, -1, -1)):
@@ -119,6 +159,7 @@ def lay_out(heights: dict[str, int], lines: list[tuple[str, str]], zero: set[str
             now = {k: i for i, k in enumerate(places[c])}
             side = before if forward else after
             places[c].sort(key=lambda k: (sum(at[n] for n in side[k]) / len(side[k]) if side[k] else now[k], now[k], name(k)))
+            keep(places[c])
 
     middle: dict = {}
     for column_places in places:
@@ -130,6 +171,8 @@ def lay_out(heights: dict[str, int], lines: list[tuple[str, str]], zero: set[str
                 beside_it = before[k] + after[k]
                 wanted[k] = sum(middle[n] for n in beside_it) / len(beside_it) if beside_it else middle[k]
             middle.update(_settle(places[c], wanted, height))
+    if lanes:
+        _straighten(places, middle, height, lanes, before, after)
     top = min((middle[k] - height[k] / 2 for k in height), default=0.0)
     y = {k: round(middle[k] - height[k] / 2 - top) for k in height}
     return Placed(column, {k: y[k] for k in keys},

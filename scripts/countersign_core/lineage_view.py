@@ -1,7 +1,8 @@
 """What the lineage view shows (lineage step L1, commit 4), as plain data: no HTML, no color and no position.
 
     build(report)          every page of the view, from a lineage run (lineage_rules.run): View
-    committed(report, model)   the one picture that may be committed (docs/lineage/fec_lineage.svg): files on disk only
+    committed(report, model, signed)   the one picture that may be committed (docs/lineage/fec_lineage.svg), top to bottom: Story.
+                           Files on disk only
 
     View.models            the coverage list and the map of each model, the scanned models after the model files
     View.sources           the map from one source to every table that reads it
@@ -23,7 +24,7 @@ from .lineage_graph import (BROKEN, BROKEN_END, BY_DECLARATION, COULDNT, DECLARE
                             UNKNOWN_END, End, Graph)
 from .lineage_rules import LineageReport, Row
 from .lineage_service import SCAN_TABLE
-from .lineage_usage import MODEL_ONLY, NO_PAGE, ON_DISK, Use, Usage
+from .lineage_usage import MODEL_ONLY, NO_PAGE, NO_VISUALS, ON_DISK, Use, Usage
 from .lineage_readers import PBI_TABLE
 
 TABLES = (PBI_TABLE, SCAN_TABLE)
@@ -32,6 +33,9 @@ MODEL = "Power BI model"
 CONSUMERS = ("report", "report page", "dashboard", "app", "catalog metric", "declared consumer")
 SOURCES = ("declared source", "loaded file", "file", "web", "warehouse table", "dbt source", "dbt seed", "personal location")
 FOLDED = ("loaded file", "exported file", "dbt source", "dbt model", "dbt snapshot", "warehouse table")
+DOWNSTREAM = ("measure", "calculated column", MODEL) + CONSUMERS          # never drawn as if data came from them
+MAP_ORDER = (TRACED, DECLARED, PARTLY, BROKEN, NO_SOURCE, COULDNT)
+STEPS, GAP = "steps", "gap"
 SOLID, WAVY, DASHED = "solid", "wavy", "dashed"
 GAPS = {BROKEN_END: "broken", TYPED: "none", UNKNOWN_END: "unknown"}         # how a branch ends -> the look of its gap box
 MAX_PICTURES = 300                                       # of each kind in one file; what is left out is said
@@ -41,13 +45,14 @@ MAX_USERS = 8                                            # of one kind beside on
 @dataclass
 class Box:
     key: str
-    lines: list[str]                                     # its name; several when a chain is folded into one box
+    lines: list[str]                                     # its name; one per step, in order, when a chain is folded into one box
     sub: str
     look: str = "plain"                                  # plain, table, focus, used, risk, broken, none, unknown
     full: str = ""                                       # everything, for the tooltip
     status: str | None = None                            # a table's, one of STATUSES
     native: bool = False
     row: str | None = None                               # the page it opens
+    kind: str = ""                                       # its node's, STEPS or GAP
 
 
 @dataclass
@@ -60,6 +65,12 @@ class Picture:
     heads: tuple[str, str, str] = ("Original source", "In between", "Model table")
     used_by: str = "Used by"
     aside: bool = False                                  # statuses in a column of their own, beside the tables
+    stay: set[str] = field(default_factory=set)          # boxes nothing leads to that still aren't a source
+    order: list[str] = field(default_factory=list)       # the main column, top to bottom
+
+    @property
+    def fed(self) -> set[str]:
+        return {b for _, b in self.lines}
 
 
 @dataclass
@@ -75,6 +86,7 @@ class TableView:
     good: int = 0                                        # branches that end well
     users: dict[str, int] = field(default_factory=dict)  # kind -> how many are known to use this table
     loose: list[str] = field(default_factory=list)       # what uses the model, with no word on which tables
+    empty: dict[str, int] = field(default_factory=dict)  # kind -> reports and pages on the model that have no visuals yet
     why: str = ""
 
 
@@ -108,6 +120,51 @@ class View:
     notes: list[str]
     checked_at: str
     scan: str                                            # which Service scan it was built from, or why there is none
+
+
+@dataclass
+class Measure:
+    name: str
+    metric: str = ""                                     # the catalog metric it is linked to
+    signed: bool = False
+
+
+@dataclass
+class OnModel:
+    name: str
+    tables: set[str]                                     # what its pages use; every table when it has no visuals yet
+    empty: bool
+
+
+@dataclass
+class Story:
+    """One public model from its sources down to what uses it."""
+    title: str
+    summary: str
+    boxes: dict[str, Box]
+    lines: dict[tuple[str, str], str]
+    at: dict[str, int]                                   # box -> its row, 0 at the top
+    rows: list[str]                                      # each row's heading
+    order: list[str]                                     # the tables, left to right
+    measures: list[Measure]
+    calculated: int
+    feeds: set[str]                                      # the tables the measures use
+    reports: list[OnModel]
+
+    def lanes(self) -> list[list[str]]:
+        """The boxes that lead to one table only, for each table."""
+        into: dict[str, list[str]] = {}
+        for a, b in self.lines:
+            into.setdefault(b, []).append(a)
+        behind = {}
+        for t in self.order:
+            behind[t], waiting = {t}, [t]
+            while waiting:
+                for a in into.get(waiting.pop(), ()):
+                    if a not in behind[t]:
+                        behind[t].add(a)
+                        waiting.append(a)
+        return [sorted(k for k in behind[t] if sum(k in other for other in behind.values()) == 1) for t in self.order]
 
 
 # ---------------------------------------------------------------- small words
@@ -144,7 +201,7 @@ def _gap(end: End) -> tuple[str, str]:
 # ---------------------------------------------------------------- pictures
 
 class _Maker:
-    def __init__(self, graph: Graph, rows: dict[str, Row], ids: dict[str, str]):
+    def __init__(self, graph: Graph, rows: dict[str, Row], ids: dict[str, str], usage: dict[str, Usage] | None = None):
         self.g, self.rows, self.ids = graph, rows, ids
         self.up: dict[str, list[str]] = {}
         self.out: dict[str, list[str]] = {}
@@ -157,6 +214,11 @@ class _Maker:
                 self.out.setdefault(e.source, []).append(e.target)
             self.evidence.setdefault(pair, set()).add(e.evidence)
             self.kinds.setdefault(pair, set()).add(e.kind)
+        self.empty: set[str] = set()                     # report pages with no visuals yet
+        for model, used in (usage or {}).items():
+            names = {f"{u.where} / {u.name}" for u in used.built if u.kind == "report page" and u.note == NO_VISUALS}
+            self.empty |= {s for r in self.out.get(model, ()) if graph.nodes[r].kind == "report" for s in self.up.get(r, ())
+                           if graph.nodes[s].kind == "report page" and graph.nodes[s].label in names}
 
     def shown(self, key: str) -> bool:
         """Desktop's own date tables have no row and are never drawn."""
@@ -168,8 +230,10 @@ class _Maker:
         look = look or ("table" if n.kind in TABLES else "broken" if n.kind == "personal location" else "plain")
         sub = "masked: it holds a name, or is on a local drive" if n.kind == "personal location" else \
             n.label.rsplit(" / ", 1)[0] if n.kind in TABLES or n.kind == "report page" else n.kind
+        if key in self.empty:
+            sub += ", no visuals yet"
         return Box(key, [_name(n.kind, n.label)], sub, look, f"{n.label} ({n.kind})", row.lineage if row else None, n.native,
-                   self.ids.get(key))
+                   self.ids.get(key), n.kind)
 
     def add(self, p: Picture, key: str, look: str = "") -> None:
         if key not in p.boxes:
@@ -207,7 +271,7 @@ class _Maker:
     @staticmethod
     def gap(p: Picture, key: str, end: End, gap_key: str) -> None:
         name, sub = _gap(end)
-        p.boxes[gap_key] = Box(gap_key, [name], sub, GAPS[end.state], end.reason)
+        p.boxes[gap_key] = Box(gap_key, [name], sub, GAPS[end.state], end.reason, kind=GAP)
         p.lines[(gap_key, key)] = DASHED
 
     def own_gaps(self, p: Picture, row: Row) -> None:
@@ -220,6 +284,7 @@ class _Maker:
     def model(self, name: str, rows: list[Row]) -> Picture:
         p = Picture(f"{name}: where each table comes from", aside=True)
         p.zero = {r.key for r in rows}
+        p.order = [r.key for r in sorted(rows, key=lambda r: (MAP_ORDER.index(r.lineage), r.table.lower(), r.key))]
         self.upstream(p, sorted(p.zero))
         for r in rows:
             self.own_gaps(p, r)
@@ -233,7 +298,27 @@ class _Maker:
         self.own_gaps(p, row)
         p.boxes[row.key].look = "focus"
         self.users(p, [row.key])
+        self.no_visuals(p, row.key)
         return p
+
+    def empty_on(self, table: str) -> dict[str, list[str]]:
+        """Reports on this table's model with pages that have no visuals yet: they use the model, and no table so far."""
+        found = {r: [s for s in self.up.get(r, ()) if s in self.empty] for m in self.out.get(table, ())
+                 if self.g.nodes[m].kind == MODEL for r in self.out.get(m, ()) if self.g.nodes[r].kind == "report"}
+        return {r: pages for r, pages in found.items() if pages}
+
+    def no_visuals(self, p: Picture, table: str) -> None:
+        for report, pages in self.empty_on(table).items():
+            page = pages[0]
+            box = self.box(page, "used")
+            if len(pages) > 1:
+                page = f"more:empty:{report}"
+                box = Box(page, [plural(len(pages), "page")], box.sub, "used", ", ".join(self.g.nodes[s].label for s in pages),
+                          kind="report page")
+            p.boxes[page] = box
+            self.add(p, report, "used")
+            p.down |= {page, report}
+            p.lines[(table, page)] = p.lines[(page, report)] = SOLID
 
     def users(self, p: Picture, tables: list[str], wanted=lambda key: True, cut: bool = True) -> None:
         """What is known to use these tables: formulas, pages and their reports, metrics, and tables that read them."""
@@ -259,7 +344,8 @@ class _Maker:
             if cut and len(keys) > MAX_USERS:
                 more = f"more:{kind}"
                 rest = keys[MAX_USERS - 1:]
-                p.boxes[more] = Box(more, [f"{len(rest)} more"], kind, "used", ", ".join(self.g.nodes[k].label for k in rest))
+                p.boxes[more] = Box(more, [f"{len(rest)} more"], kind, "used", ", ".join(self.g.nodes[k].label for k in rest),
+                                    kind=kind)
                 instead.update({k: more for k in rest})
         bad = {t for t in tables if self.rows[t].status != rules.PASSED or self.rows[t].personal}
         at_risk = set(bad)
@@ -310,22 +396,35 @@ class _Maker:
         """From something that uses a model back to the sources. A report whose pages name their tables shows only those."""
         kind = self.g.nodes[key].kind
         p = Picture(f"What {self.g.nodes[key].label} is built on", zero={key}, heads=("Original source", "In between", f"This {kind}"))
-        pages = [s for s in self.up.get(key, ()) if self.g.nodes[s].kind == "report page" and self.up.get(s)]
+        pages = [s for s in self.up.get(key, ()) if self.g.nodes[s].kind == "report page"]
+        known = [s for s in pages if self.up.get(s)]
         self.add(p, key, "focus")
-        if pages:
-            for s in pages:
-                self.add(p, s)
-                self.line(p, s, key)
-            self.upstream(p, pages)
+        for s in pages:
+            self.add(p, s)
+            self.line(p, s, key)
+        if known:
+            self.upstream(p, known)
         else:
             self.upstream(p, [key])
+            for m in [s for s in self.up.get(key, ()) if self.g.nodes[s].kind == MODEL] if pages else []:
+                p.lines.pop((m, key), None)              # through its pages
+                p.lines.update({(m, s): SOLID for s in pages})
         for k in sorted(k for k in p.boxes if k in self.rows):
             self.own_gaps(p, self.rows[k])
+        for k in sorted(k for k in p.boxes if p.boxes[k].kind in DOWNSTREAM and k not in p.fed):
+            if k in self.empty:
+                p.stay.add(k)
+                continue
+            why = {MODEL: "its tables couldn't be read", "measure": "its formula names no table, or couldn't be read",
+                   "calculated column": "its formula names no table, or couldn't be read"}.get(
+                       p.boxes[k].kind, "which tables it uses isn't known")
+            p.boxes[f"gap:use:{k}"] = Box(f"gap:use:{k}", ["No table found"], why, "unknown", why, kind=GAP)
+            p.lines[(f"gap:use:{k}", k)] = DASHED
         return p
 
 
 def fold(p: Picture) -> Picture:
-    """Chains that never branch, drawn as one box that still names every step. The table's own page shows each step alone."""
+    """Chains that never branch, drawn as one box that names every step in order. The coverage list shows each step alone."""
     into: dict[str, list[str]] = {}
     out: dict[str, list[str]] = {}
     for a, b in p.lines:
@@ -336,7 +435,7 @@ def fold(p: Picture) -> Picture:
         return (len(out.get(a, ())) == 1 and len(into.get(b, ())) == 1 and p.lines[(a, b)] == SOLID
                 and all(x in p.boxes and p.boxes[x].sub in FOLDED and p.boxes[x].look == "plain" for x in (a, b)))
     starts = [k for k in p.boxes if not (len(into.get(k, ())) == 1 and joins(into[k][0], k))]
-    new = Picture(p.title, {}, {}, p.zero, p.down, p.heads, p.used_by, p.aside)
+    new = Picture(p.title, {}, {}, p.zero, p.down, p.heads, p.used_by, p.aside, p.stay, p.order)
     last: dict[str, str] = {}                            # the end of a chain -> its box
     for k in starts:
         chain = [k]
@@ -346,7 +445,7 @@ def fold(p: Picture) -> Picture:
         subs = [b.sub for b in boxes]
         words = [f"{subs.count(s)} {s}s" if subs.count(s) > 1 else s for s in dict.fromkeys(subs)]
         new.boxes[k] = boxes[0] if len(boxes) == 1 else Box(k, [b.lines[0] for b in boxes], ", ".join(words), "plain",
-                                                            " -> ".join(b.full for b in boxes))
+                                                            " -> ".join(b.full for b in boxes), kind=STEPS)
         last[chain[-1]] = k
     for (a, b), look in p.lines.items():
         if a in last and b in new.boxes:
@@ -400,7 +499,7 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
     view = TableView(table_id, row, traced[row.lineage], reason,
                      "Native SQL" if row.native else "Typed in or generated" if typed else
                      "Formula (DAX)" if readers == {"formula"} else "Power Query",
-                     [[(b.lines[0], b.sub or "Power BI table", b.look) for b in w] for w in ways], picture=p, good=len(ways) - len(bad))
+                     [[(b.lines[0], b.sub or "Power BI table", b.look) for b in w] for w in ways], picture=fold(p), good=len(ways) - len(bad))
     for w in bad:
         at = w[1] if len(w) > 1 else w[0]
         if at.key in looked and at.lines[0] not in [name for name, _ in view.asked]:
@@ -412,6 +511,10 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
             continue
         kind = "table" if kind in TABLES else kind
         view.users[kind] = view.users.get(kind, 0) + 1
+    for report, pages in maker.empty_on(row.key).items():
+        view.empty["report page"] = view.empty.get("report page", 0) + len(pages)
+        if report not in exact:
+            view.empty["report"] = view.empty.get("report", 0) + 1
     labels = {maker.g.nodes[k].label for k in exact}
     for u in usage.built if usage is not None else []:
         if _tables_unknown(u) and u.name not in labels and f"{u.where} / {u.name}" not in labels:
@@ -455,7 +558,7 @@ def build(report: LineageReport, only: str | None = None) -> View:
     looked = report.built.builder.looked if report.built and report.built.builder else {}
     every = [(r, False) for r in report.rows] + [(r, True) for r in report.scan_rows]
     ids = {r.key: f"t{i}" for i, (r, _) in enumerate(every) if r.key}
-    maker = _Maker(graph, {r.key: r for r, _ in every if r.key}, ids)
+    maker = _Maker(graph, {r.key: r for r, _ in every if r.key}, ids, report.usage)
     groups: dict[tuple[bool, str, str], list[tuple[str, Row]]] = {}
     for i, (r, scanned) in enumerate(every):
         if only and not named(r, only):
@@ -498,17 +601,92 @@ def build(report: LineageReport, only: str | None = None) -> View:
     return View(models, sources, consumers, left_out, list(report.notes), report.checked_at, scan)
 
 
-def committed(report: LineageReport, model_key: str) -> Picture | None:
-    """One model from its sources to its measures and report pages, from files on disk only: nothing from a scan, the catalog or
-    settings' list of consumers. Whether the model is public is the caller's to check first."""
+# ---------------------------------------------------------------- the picture that may be committed
+
+SOURCE, LOADED, RAW, STAGING, BETWEEN, MART, EXPORT, TABLE = range(8)
+
+
+def _stages(p: Picture) -> dict[str, int]:
+    """Which step of the way each box is, from its kind and what reads it. Never from its name."""
+    out: dict[str, list[str]] = {}
+    into: dict[str, list[str]] = {}
+    for a, b in p.lines:
+        out.setdefault(a, []).append(b)
+        into.setdefault(b, []).append(a)
+
+    def kind(k: str) -> str:
+        return p.boxes[k].kind
+    stage = {}
+    for k in p.boxes:
+        if kind(k) == "dbt model":
+            read_by_dbt = all(kind(t) in ("dbt model", "dbt snapshot") for t in out.get(k, ("",)) if t) and out.get(k)
+            reads_dbt = any(kind(s) in ("dbt model", "dbt snapshot") for s in into.get(k, ()))
+            stage[k] = MART if not read_by_dbt else BETWEEN if reads_dbt else STAGING
+        else:
+            stage[k] = TABLE if k in p.zero else {"loaded file": LOADED, "dbt source": RAW, "warehouse table": RAW, "dbt snapshot": BETWEEN,
+                                                  "dbt seed": BETWEEN, "exported file": EXPORT, QUERY: EXPORT, MODEL: EXPORT, PBI_TABLE: EXPORT,
+                                                  }.get(kind(k), SOURCE)
+    for k in p.boxes:                                    # a seed joins just above what reads it
+        if kind(k) == "dbt seed" and any(stage[t] <= BETWEEN for t in out.get(k, ())):
+            stage[k] = RAW
+    return stage
+
+
+def _rows(p: Picture) -> tuple[dict[str, int], list[str]]:
+    """(the row of every box, each row's heading). Every line runs down, except one that closes a loop."""
+    place = {k: (s, 0) for k, s in _stages(p).items()}
+    left = {k: 0 for k in p.boxes}
+    for _, b in p.lines:
+        left[b] += 1
+    ready = sorted(k for k, n in left.items() if not n)
+    for here in ready:
+        for a, b in sorted(p.lines):
+            if a == here:
+                if place[b] <= place[a]:
+                    place[b] = (place[a][0], place[a][1] + 1)
+                left[b] -= 1
+                if not left[b]:
+                    ready.append(b)
+    levels = sorted(set(place.values()))
+    names = []
+    for level in levels:
+        boxes = [p.boxes[k] for k in p.boxes if place[k] == level]
+        kinds = {b.kind for b in boxes}
+        names.append({SOURCE: "Original source", LOADED: "Loaded file", RAW: "Raw table", STAGING: "Staging",
+                      BETWEEN: "Seed" if kinds == {"dbt seed"} else "Intermediate and seeds" if "dbt seed" in kinds else "Intermediate",
+                      MART: "Mart", EXPORT: "Parquet export" if all(b.lines[0].lower().endswith(".parquet") for b in boxes) else "Read through",
+                      TABLE: "Power BI table"}[level[0]])
+    return {k: levels.index(v) for k, v in place.items()}, names
+
+
+def committed(report: LineageReport, model_key: str, signed: set[str] = frozenset()) -> Story | None:
+    """One model from its sources to its measures, their catalog metrics and its reports on disk. Nothing comes from a scan, a catalog
+    read or the settings' list of consumers: a metric's ID is the one written in the model file. signed: the measures whose link a
+    person signed. Whether the model is public is the caller's to check first."""
     rows = [r for r in report.rows if r.model_key == model_key]
     if not rows or any(r.key is None for r in rows):
         return None
-    maker = _Maker(report.built.graph, {r.key: r for r in report.rows if r.key}, {})
-    p = maker.model(rows[0].model, rows)
-    p.aside = False
-    maker.users(p, sorted(p.zero), wanted=lambda key: key.startswith((f"pbi:{model_key}:", "pbir:")))
-    for r in rows:
-        p.boxes[r.key].sub = ""
-    p.title = f"{rows[0].model}: from the original source to what uses each table"
-    return fold(p)
+    maker = _Maker(report.built.graph, {r.key: r for r in report.rows if r.key}, {}, report.usage)
+    g, name, model = maker.g, rows[0].model, f"pbi:{model_key}"
+    p = maker.model(name, rows)
+    at, headings = _rows(p)
+    mine = [k for k, n in g.nodes.items() if k.startswith(model + ":")]
+    measures = []
+    for k in (k for k in mine if g.nodes[k].kind == "measure"):
+        linked = [g.nodes[t].label for t in maker.out.get(k, ()) if g.nodes[t].kind == "catalog metric"]
+        measures.append(Measure(g.nodes[k].label, linked[0] if linked else "", bool(linked) and k in signed))
+    measures.sort(key=lambda m: (not m.metric, m.metric, m.name.lower()))
+    used = {k for k in mine if g.nodes[k].kind in ("measure", "calculated column")}
+    reports = []
+    for r in sorted(r for r in maker.out.get(model, ()) if r.startswith("pbir:")):
+        pages = [s for s in maker.up.get(r, ()) if g.nodes[s].kind == "report page"]
+        empty = bool(pages) and set(pages) <= maker.empty
+        reports.append(OnModel(g.nodes[r].label, set(p.zero) if empty else {t for s in pages for t in maker.up.get(s, ()) if t in p.zero}, empty))
+    origins = sorted({b.lines[0] for k, b in p.boxes.items() if k not in p.fed and b.kind not in (GAP, "dbt seed", PBI_TABLE)})
+    metrics = len({m.metric for m in measures if m.metric})
+    traced = sum(r.lineage == TRACED for r in rows)
+    return Story(f"{name}: from {_listed(origins) or 'its sources'} to Power BI" + (" and its catalog metrics" if metrics else ""),
+                 " \u00b7 ".join([f"{traced} of {plural(len(rows), 'table')} traced", plural(len(measures), "measure")]
+                                 + ([plural(metrics, "catalog metric")] if metrics else [])),
+                 p.boxes, p.lines, at, headings, p.order, measures, sum(g.nodes[k].kind == "calculated column" for k in used),
+                 {t for k in used for t in maker.up.get(k, ()) if t in p.zero}, reports)

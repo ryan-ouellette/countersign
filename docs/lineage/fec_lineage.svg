@@ -1,12 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="lin" role="img" aria-label="FEC: from the original source to what uses each table" width="1508" height="510" viewBox="0 0 1508 510"><title>FEC: from the original source to what uses each table</title>
+<svg xmlns="http://www.w3.org/2000/svg" class="lin" role="img" aria-label="FEC: from FEC bulk downloads to Power BI and its catalog metrics. 3 of 3 tables traced · 6 measures · 5 catalog metrics" width="914" height="819" viewBox="0 0 914 819"><title>FEC: from FEC bulk downloads to Power BI and its catalog metrics</title>
 <style>
 .lin{font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;fill:#24343a}
 .lin .bg{fill:#ffffff}
 .lin .h{font-size:11px;font-weight:600;letter-spacing:.06em;fill:#56676c}
 .lin .n{font-size:12.5px;font-weight:600}
 .lin .s{font-size:11.5px;fill:#56676c}
+.lin .big{font-size:18px;font-weight:600}
+.lin .sum{font-size:13px;fill:#56676c}
+.lin .hh{font-size:12px;font-weight:600;letter-spacing:.03em;fill:#56676c}
+.lin .w{font-size:12px;fill:#56676c}
+.lin .m,.lin .l{font-size:12px}
+.lin .l{font-weight:600}
 .lin .q{font-size:11.5px;font-weight:600;fill:#3f6a76}
-.lin .p{font-size:11.5px;font-weight:600}
+.lin .p{font-size:12px;font-weight:600}
 .lin rect{fill:#ffffff;stroke:#cdd8d7;stroke-width:1.2}
 .lin .table rect{stroke:#3f6a76;stroke-width:1.8}
 .lin .focus rect{fill:#dcebee;stroke:#3f6a76;stroke-width:2.4}
@@ -14,7 +20,7 @@
 .lin .broken rect{fill:#f8dedb;stroke:#96302a;stroke-width:1.6;stroke-dasharray:6 4}
 .lin .none rect{fill:#e6eaec;stroke:#4b565f;stroke-width:1.6;stroke-dasharray:6 4}
 .lin .unknown rect{fill:#f7ebdf;stroke:#87501f;stroke-width:1.6;stroke-dasharray:6 4}
-.lin .gap .s{fill:#24343a}
+.lin .gap .s,.lin .gap .w{fill:#24343a}
 .lin .e{fill:none;stroke:#8a9a9e;stroke-width:1.5}
 .lin .e.dashed{stroke:#4b565f;stroke-dasharray:6 4}
 .lin .e.wavy{stroke:#3f6a76}
@@ -28,106 +34,128 @@
 .lin .st-broken rect{fill:#f8dedb;stroke:none}.lin .st-broken text{fill:#96302a}.lin .st-broken .i{stroke:#96302a}
 .lin .st-none rect{fill:#e6eaec;stroke:none}.lin .st-none text{fill:#4b565f}.lin .st-none .i{stroke:#4b565f}
 .lin .st-unknown rect{fill:#f7ebdf;stroke:none}.lin .st-unknown text{fill:#87501f}.lin .st-unknown .i{stroke:#87501f}
-</style><rect class="bg" width="1508" height="510" stroke="none"/>
-<text class="h" x="22" y="18">ORIGINAL SOURCE</text>
-<text class="h" x="324" y="18">IN BETWEEN</text>
-<text class="h" x="928" y="18">MODEL TABLE</text>
-<text class="h" x="1230" y="18">USED BY</text>
-<path class="e solid" d="M882 76C902 76 902 76 922 76"/><path class="a solid" d="M928 76l-8-4v8z"/>
-<path class="e solid" d="M882 283C902 283 902 278 922 278"/><path class="a solid" d="M928 278l-8-4v8z"/>
-<path class="e solid" d="M278 57C301 57 301 57 324 57C452 57 452 57 580 57C600 57 600 76 620 76"/><path class="a solid" d="M626 76l-8-4v8z"/>
-<path class="e solid" d="M278 312C301 312 301 312 324 312C452 312 452 312 580 312C600 312 600 283 620 283"/><path class="a solid" d="M626 283l-8-4v8z"/>
-<path class="e wavy" d="M278.0 179.0L280.8 181.6L283.5 179.9L283.9 175.3L284.2 172.1L288.3 171.9L292.6 170.8L291.2 165.9L290.0 161.5L295.8 159.7L297.3 155.9L293.8 150.5L298.5 147.7L301.8 144.4L298.0 138.9L301.2 135.7L306.2 133.5L303.8 128.6L303.4 124.5L308.7 123.6L312.0 122.5L311.4 118.8L312.6 116.1L315.4 115.8L318.0 116.0"/><path class="a wavy" d="M324 116l-8-4v8z"/>
-<path class="e wavy" d="M278.0 179.0L282.3 181.8L286.0 176.6L289.3 176.5L292.5 180.4L295.3 181.2L297.5 177.9L299.5 174.7L301.8 175.0L304.6 178.0L307.3 179.9L309.7 177.6L312.4 173.5L315.8 174.7L319.8 179.2L324.0 175.0L328.5 174.0L332.8 179.2L337.1 174.9L341.2 173.7L345.3 179.0L349.3 176.1L353.2 172.9L357.0 177.6L360.7 178.3L364.3 173.4L367.8 174.5L371.3 178.9L374.7 177.1L378.0 173.0L381.2 175.0L384.4 179.0L387.5 177.3L390.5 173.2L393.5 174.1L396.4 178.2L399.3 178.7L402.1 174.9L404.9 172.8L407.6 175.6L410.2 178.9L412.9 178.1L415.4 174.4L418.0 172.8L420.5 175.4L423.0 178.7L425.4 178.6L427.8 175.3L430.2 172.9L432.5 174.1L434.9 177.5L437.2 179.2L439.5 177.3L441.8 174.0L444.1 172.9L446.3 175.2L448.6 178.4L450.9 179.0L453.1 176.4L455.4 173.3L457.7 173.2L459.9 176.1L462.2 178.9L464.5 178.5L466.8 175.3L469.1 172.9L471.5 174.0L473.8 177.4L476.2 179.2L478.6 177.1L481.0 173.7L483.5 173.1L486.0 176.3L488.6 179.1L491.1 177.8L493.8 174.0L496.4 173.0L499.1 176.4L501.9 179.2L504.7 177.0L507.6 173.2L510.5 174.0L513.5 178.2L516.5 178.5L519.6 174.2L522.8 173.3L526.0 177.7L529.3 178.7L532.7 174.0L536.2 173.7L539.7 178.5L543.3 177.5L547.0 172.9L550.8 176.0L554.7 179.1L558.7 174.1L562.8 174.4L566.9 179.2L571.2 174.8L575.5 174.1L580.0 179.2L584.3 174.7L588.1 173.6L591.0 178.3L593.7 179.6L596.5 176.7L599.3 174.3L601.5 175.4L603.4 179.2L605.7 181.5L608.8 179.1L612.2 176.3L615.7 179.0L620.0 179.0"/><path class="a wavy" d="M626 179l-8-4v8z"/>
-<path class="e wavy" d="M278.0 179.0L279.9 182.2L281.5 182.5L284.9 180.9L288.5 181.2L288.5 185.3L286.9 190.0L290.2 191.8L295.3 193.5L293.3 198.4L292.2 202.8L298.4 205.0L298.5 209.2L295.5 214.4L301.0 216.9L303.2 220.4L299.7 225.7L302.9 228.6L308.0 230.3L306.7 234.5L305.3 238.8L309.0 240.1L312.9 240.2L314.3 241.8L315.7 243.7L318.0 244.0"/><path class="a wavy" d="M324 244l-8-4v8z"/>
-<path class="e solid" d="M580 116C600 116 600 76 620 76"/><path class="a solid" d="M626 76l-8-4v8z"/>
-<path class="e solid" d="M882 179C902 179 902 179 922 179"/><path class="a solid" d="M928 179l-8-4v8z"/>
-<path class="e solid" d="M580 244C600 244 600 283 620 283"/><path class="a solid" d="M626 283l-8-4v8z"/>
-<path class="e solid" d="M1184 278C1204 278 1204 125 1224 125"/><path class="a solid" d="M1230 125l-8-4v8z"/>
-<path class="e solid" d="M1184 278C1204 278 1204 186 1224 186"/><path class="a solid" d="M1230 186l-8-4v8z"/>
-<path class="e solid" d="M1184 278C1204 278 1204 247 1224 247"/><path class="a solid" d="M1230 247l-8-4v8z"/>
-<path class="e solid" d="M1184 278C1204 278 1204 308 1224 308"/><path class="a solid" d="M1230 308l-8-4v8z"/>
-<path class="e solid" d="M1184 278C1204 278 1204 369 1224 369"/><path class="a solid" d="M1230 369l-8-4v8z"/>
-<path class="e solid" d="M1184 278C1204 278 1204 430 1224 430"/><path class="a solid" d="M1230 430l-8-4v8z"/>
-<g class="plain"><title>main.committee_interest_groups in FEC warehouse (dbt seed)</title><rect x="22" y="34" width="256" height="47" rx="7"/>
-<text class="n" x="34" y="54">committee_interest_groups</text>
-<text class="s" x="34" y="69">dbt seed</text>
+</style>
+<rect class="bg" width="914" height="819" stroke="none"/>
+<text class="big" x="20" y="34">FEC: from FEC bulk downloads to Power BI and its catalog metrics</text>
+<text class="sum" x="20" y="57">3 of 3 tables traced · 6 measures · 5 catalog metrics</text>
+<text class="hh" x="20" y="101">ORIGINAL</text>
+<text class="hh" x="20" y="115">SOURCE</text>
+<text class="hh" x="20" y="168">LOADED FILE</text>
+<text class="hh" x="20" y="228">RAW TABLE</text>
+<text class="hh" x="20" y="288">STAGING</text>
+<text class="hh" x="20" y="347">INTERMEDIATE</text>
+<text class="hh" x="20" y="361">AND SEEDS</text>
+<text class="hh" x="20" y="421">MART</text>
+<text class="hh" x="20" y="474">PARQUET</text>
+<text class="hh" x="20" y="488">EXPORT</text>
+<text class="hh" x="20" y="545">POWER BI</text>
+<text class="hh" x="20" y="559">TABLE</text>
+<text class="hh" x="20" y="639">USED BY</text>
+<path class="e solid" d="M235 433C235 444 235 444 235 455"/><path class="a solid" d="M235 461l-4-8h8z"/>
+<path class="e solid" d="M460 433C460 444 460 444 460 455"/><path class="a solid" d="M460 461l-4-8h8z"/>
+<path class="e solid" d="M746 433C746 444 746 444 746 455"/><path class="a solid" d="M746 461l-4-8h8z"/>
+<path class="e solid" d="M682 373C682 384 746 384 746 395"/><path class="a solid" d="M746 401l-4-8h8z"/>
+<path class="e solid" d="M235 300C235 314 235 314 235 328C235 350 235 351 235 373C235 384 235 384 235 395"/><path class="a solid" d="M235 401l-4-8h8z"/>
+<path class="e solid" d="M460 300C460 314 355 314 355 328C355 350 355 351 355 373C355 384 460 384 460 395"/><path class="a solid" d="M460 401l-4-8h8z"/>
+<path class="e solid" d="M746 300C746 311 682 311 682 322"/><path class="a solid" d="M682 328l-4-8h8z"/>
+<path class="e solid" d="M472 373C472 384 460 384 460 395"/><path class="a solid" d="M460 401l-4-8h8z"/>
+<path class="e solid" d="M837 373C837 384 746 384 746 395"/><path class="a solid" d="M746 401l-4-8h8z"/>
+<path class="e solid" d="M235 240C235 251 235 251 235 262"/><path class="a solid" d="M235 268l-4-8h8z"/>
+<path class="e solid" d="M460 240C460 251 460 251 460 262"/><path class="a solid" d="M460 268l-4-8h8z"/>
+<path class="e solid" d="M746 240C746 251 746 251 746 262"/><path class="a solid" d="M746 268l-4-8h8z"/>
+<path class="e wavy" d="M481.0 120.0L483.5 123.6L479.5 125.9L474.4 125.2L473.2 128.7L472.0 133.8L467.4 132.6L463.0 132.0L462.2 136.6L461.4 139.5L460.0 142.0"/><path class="a wavy" d="M460 148l-4-8h8z"/>
+<path class="e wavy" d="M481.0 120.0L481.5 120.6L481.6 121.7L481.3 123.0L480.6 124.2L479.5 124.9L478.0 124.7L476.1 123.4L474.1 121.5L472.2 120.2L470.5 121.0L468.9 124.0L467.1 127.0L464.7 127.0L461.8 123.9L459.0 121.9L456.5 124.6L453.9 128.5L450.8 127.4L447.3 123.4L444.1 124.8L441.1 129.5L437.5 128.0L433.6 124.0L430.1 127.4L426.5 130.7L422.4 126.1L418.4 126.1L414.7 131.4L410.4 128.2L406.2 126.0L402.2 131.6L397.9 129.4L393.4 126.5L389.3 132.2L384.8 129.9L380.3 127.2L376.1 133.0L371.5 130.0L366.9 128.2L362.6 133.9L358.0 129.9L353.4 129.4L349.2 134.6L344.4 129.8L340.0 130.6L335.8 135.1L331.1 130.0L326.8 131.6L322.6 135.7L318.0 130.6L313.8 132.1L309.8 136.4L305.4 131.7L301.4 132.0L297.6 137.1L293.5 133.7L289.5 131.5L286.0 136.7L282.3 136.8L278.4 132.3L275.1 134.2L272.0 138.6L268.6 136.8L265.1 133.1L262.2 135.0L259.7 139.2L256.9 139.3L253.9 135.9L251.2 134.3L249.1 136.6L247.4 140.1L245.6 141.6L243.5 140.3L241.5 138.5L239.7 137.9L238.4 138.3L237.4 139.3L236.6 140.2L236.0 140.8L235.5 141.3L235.2 141.6L235.0 142.0"/><path class="a wavy" d="M235 148l-4-8h8z"/>
+<path class="e wavy" d="M481.0 120.0L481.7 120.2L482.4 119.9L483.1 119.4L483.9 118.9L484.6 118.8L485.4 119.4L486.1 121.1L487.0 123.5L488.2 125.7L490.0 126.4L492.2 124.7L494.7 122.0L497.0 121.1L499.1 123.7L501.2 127.4L503.8 127.6L507.0 124.0L510.0 122.5L512.7 126.2L515.6 129.2L519.1 126.1L522.6 123.4L525.8 127.4L529.2 130.0L533.1 125.6L536.9 125.1L540.4 130.4L544.4 128.6L548.5 124.9L552.3 129.8L556.4 130.5L560.8 125.6L564.8 129.6L569.0 131.5L573.6 126.3L577.7 130.1L582.0 132.0L586.7 126.8L591.0 131.1L595.4 132.2L600.1 127.2L604.4 132.3L608.9 132.1L613.6 127.9L617.9 133.5L622.5 131.8L627.1 128.7L631.4 134.6L636.0 131.7L640.5 129.6L644.7 135.3L649.3 131.8L653.7 130.4L657.8 136.0L662.2 132.5L666.5 130.8L670.4 136.3L674.6 134.0L678.8 130.9L682.5 136.1L686.4 136.2L690.4 131.6L694.0 134.4L697.4 138.2L701.2 134.6L704.8 132.4L707.9 136.8L710.9 139.0L714.3 135.3L717.5 133.3L720.2 136.7L722.6 140.1L725.4 138.9L728.2 135.5L730.7 134.7L732.7 137.3L734.3 140.5L736.0 141.8L738.0 140.5L739.9 138.9L741.5 138.3L742.8 138.6L743.8 139.4L744.6 140.1L745.2 140.8L745.6 141.3L745.9 141.6L746.0 142.0"/><path class="a wavy" d="M746 148l-4-8h8z"/>
+<path class="e solid" d="M460 180C460 191 460 191 460 202"/><path class="a solid" d="M460 208l-4-8h8z"/>
+<path class="e solid" d="M235 180C235 191 235 191 235 202"/><path class="a solid" d="M235 208l-4-8h8z"/>
+<path class="e solid" d="M235 493C235 504 235 504 235 515"/><path class="a solid" d="M235 521l-4-8h8z"/>
+<path class="e solid" d="M460 493C460 504 460 504 460 515"/><path class="a solid" d="M460 521l-4-8h8z"/>
+<path class="e solid" d="M746 493C746 504 746 504 746 515"/><path class="a solid" d="M746 521l-4-8h8z"/>
+<path class="e solid" d="M746 180C746 191 746 191 746 202"/><path class="a solid" d="M746 208l-4-8h8z"/>
+<path class="e solid" d="M235 575C235 594 223 594 223 613"/><path class="a solid" d="M223 619l-4-8h8z"/>
+<path class="e solid" d="M460 575C460 594 223 594 223 613"/><path class="a solid" d="M223 619l-4-8h8z"/>
+<path class="e solid" d="M746 575C746 594 223 594 223 613"/><path class="a solid" d="M223 619l-4-8h8z"/>
+<path class="e solid" d="M746 575C746 594 538 594 538 613"/><path class="a solid" d="M538 619l-4-8h8z"/>
+<g class="plain"><title>FEC bulk downloads (declared source)</title><rect x="405" y="88" width="152" height="32" rx="7"/>
+<text class="n" x="417" y="107">FEC bulk downloads</text>
 </g>
-<g class="plain"><title>FEC bulk downloads (declared source)</title><rect x="22" y="156" width="256" height="47" rx="7"/>
-<text class="n" x="34" y="176">FEC bulk downloads</text>
-<text class="s" x="34" y="191">declared source</text>
+<g class="plain"><title>cn24.zip (loaded file)</title><rect x="148" y="148" width="174" height="32" rx="7"/>
+<text class="n" x="160" y="167">cn24.zip</text>
 </g>
-<g class="plain"><title>main.filing_reviews in FEC warehouse (dbt seed)</title><rect x="22" y="289" width="256" height="47" rx="7"/>
-<text class="n" x="34" y="309">filing_reviews</text>
-<text class="s" x="34" y="324">dbt seed</text>
+<g class="plain"><title>cm24.zip (loaded file)</title><rect x="362" y="148" width="197" height="32" rx="7"/>
+<text class="n" x="374" y="167">cm24.zip</text>
 </g>
-<g class="plain"><title>cm24.zip (loaded file) -&gt; raw.committees in FEC warehouse (dbt source) -&gt; main.stg_fec__committees in FEC warehouse (dbt model)</title><rect x="324" y="76" width="256" height="81" rx="7"/>
-<text class="n" x="336" y="96">cm24.zip</text>
-<text class="n" x="336" y="113">raw.committees</text>
-<text class="n" x="336" y="130">stg_fec__committees</text>
-<text class="s" x="336" y="145">loaded file, dbt source, dbt model</text>
+<g class="plain"><title>independent_expenditure_2024.csv (loaded file)</title><rect x="614" y="148" width="264" height="32" rx="7"/>
+<text class="n" x="626" y="167">independent_expenditure_2024.csv</text>
 </g>
-<g class="plain"><title>independent_expenditure_2024.csv (loaded file) -&gt; raw.independent_expenditures in FEC warehouse (dbt source) -&gt; main.stg_fec__independent_expenditures in FEC warehouse (dbt model) -&gt; main.int_ie__current_filings in FEC warehouse (dbt model)</title><rect x="324" y="195" width="256" height="98" rx="7"/>
-<text class="n" x="336" y="215">independent_expenditure_2024.csv</text>
-<text class="n" x="336" y="232">raw.independent_expenditures</text>
-<text class="n" x="336" y="249">stg_fec__independent_expenditures</text>
-<text class="n" x="336" y="266">int_ie__current_filings</text>
-<text class="s" x="336" y="281">loaded file, dbt source, 2 dbt models</text>
+<g class="plain"><title>raw.candidates in FEC warehouse (dbt source)</title><rect x="148" y="208" width="174" height="32" rx="7"/>
+<text class="n" x="160" y="227">raw.candidates</text>
 </g>
-<g class="plain"><title>main.dim_committees in FEC warehouse (dbt model) -&gt; dim_committees.parquet (exported file)</title><rect x="626" y="44" width="256" height="64" rx="7"/>
-<text class="n" x="638" y="64">dim_committees</text>
-<text class="n" x="638" y="81">dim_committees.parquet</text>
-<text class="s" x="638" y="96">dbt model, exported file</text>
+<g class="plain"><title>raw.committees in FEC warehouse (dbt source)</title><rect x="362" y="208" width="197" height="32" rx="7"/>
+<text class="n" x="374" y="227">raw.committees</text>
 </g>
-<g class="plain"><title>cn24.zip (loaded file) -&gt; raw.candidates in FEC warehouse (dbt source) -&gt; main.stg_fec__candidates in FEC warehouse (dbt model) -&gt; main.dim_candidates in FEC warehouse (dbt model) -&gt; dim_candidates.parquet (exported file)</title><rect x="626" y="122" width="256" height="115" rx="7"/>
-<text class="n" x="638" y="142">cn24.zip</text>
-<text class="n" x="638" y="159">raw.candidates</text>
-<text class="n" x="638" y="176">stg_fec__candidates</text>
-<text class="n" x="638" y="193">dim_candidates</text>
-<text class="n" x="638" y="210">dim_candidates.parquet</text>
-<text class="s" x="638" y="225">loaded file, dbt source, 2 dbt models...</text>
+<g class="plain"><title>raw.independent_expenditures in FEC warehouse (dbt source)</title><rect x="614" y="208" width="264" height="32" rx="7"/>
+<text class="n" x="626" y="227">raw.independent_expenditures</text>
 </g>
-<g class="plain"><title>main.fct_independent_expenditures in FEC warehouse (dbt model) -&gt; fct_independent_expenditures.parquet (exported file)</title><rect x="626" y="251" width="256" height="64" rx="7"/>
-<text class="n" x="638" y="271">fct_independent_expenditures</text>
-<text class="n" x="638" y="288">fct_independent_expenditures.parquet</text>
-<text class="s" x="638" y="303">dbt model, exported file</text>
+<g class="plain"><title>main.stg_fec__candidates in FEC warehouse (dbt model)</title><rect x="148" y="268" width="174" height="32" rx="7"/>
+<text class="n" x="160" y="287">stg_fec__candidates</text>
 </g>
-<g class="table"><title>FEC / Committees (Power BI table)</title><rect x="928" y="53" width="256" height="47" rx="7"/>
-<text class="n" x="940" y="73">Committees</text>
-<g class="st-traced"><rect x="938" y="75" width="124" height="20" rx="10"/><path class="i" transform="translate(944 79)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="960" y="89">Traced</text></g>
+<g class="plain"><title>main.stg_fec__committees in FEC warehouse (dbt model)</title><rect x="362" y="268" width="197" height="32" rx="7"/>
+<text class="n" x="374" y="287">stg_fec__committees</text>
 </g>
-<g class="table"><title>FEC / Candidates (Power BI table)</title><rect x="928" y="156" width="256" height="47" rx="7"/>
-<text class="n" x="940" y="176">Candidates</text>
-<g class="st-traced"><rect x="938" y="178" width="124" height="20" rx="10"/><path class="i" transform="translate(944 182)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="960" y="192">Traced</text></g>
+<g class="plain"><title>main.stg_fec__independent_expenditures in FEC warehouse (dbt model)</title><rect x="614" y="268" width="264" height="32" rx="7"/>
+<text class="n" x="626" y="287">stg_fec__independent_expenditures</text>
 </g>
-<g class="table"><title>FEC / Independent Expenditures (Power BI table)</title><rect x="928" y="255" width="256" height="47" rx="7"/>
-<text class="n" x="940" y="275">Independent Expenditures</text>
-<g class="st-traced"><rect x="938" y="277" width="124" height="20" rx="10"/><path class="i" transform="translate(944 281)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="960" y="291">Traced</text></g>
+<g class="plain"><title>main.committee_interest_groups in FEC warehouse (dbt seed)</title><rect x="374" y="328" width="197" height="45" rx="7"/>
+<text class="n" x="386" y="347">committee_interest_groups</text>
+<text class="w" x="386" y="362">dbt seed</text>
 </g>
-<g class="used"><title>Candidates Targeted (measure)</title><rect x="1230" y="102" width="256" height="47" rx="7"/>
-<text class="n" x="1242" y="122">Candidates Targeted</text>
-<text class="s" x="1242" y="137">measure</text>
+<g class="plain"><title>main.int_ie__current_filings in FEC warehouse (dbt model)</title><rect x="599" y="328" width="167" height="45" rx="7"/>
+<text class="n" x="611" y="347">int_ie__current_filings</text>
+<text class="w" x="611" y="362">dbt model</text>
 </g>
-<g class="used"><title>Independent Expenditures Opposing (measure)</title><rect x="1230" y="163" width="256" height="47" rx="7"/>
-<text class="n" x="1242" y="183">Independent Expenditures Opposing</text>
-<text class="s" x="1242" y="198">measure</text>
+<g class="plain"><title>main.filing_reviews in FEC warehouse (dbt seed)</title><rect x="780" y="328" width="114" height="45" rx="7"/>
+<text class="n" x="792" y="347">filing_reviews</text>
+<text class="w" x="792" y="362">dbt seed</text>
 </g>
-<g class="used"><title>Independent Expenditures Supporting (measure)</title><rect x="1230" y="224" width="256" height="47" rx="7"/>
-<text class="n" x="1242" y="244">Independent Expenditures Supporting</text>
-<text class="s" x="1242" y="259">measure</text>
+<g class="plain"><title>main.dim_candidates in FEC warehouse (dbt model)</title><rect x="148" y="401" width="174" height="32" rx="7"/>
+<text class="n" x="160" y="420">dim_candidates</text>
 </g>
-<g class="used"><title>Share of Spending Opposing (measure)</title><rect x="1230" y="285" width="256" height="47" rx="7"/>
-<text class="n" x="1242" y="305">Share of Spending Opposing</text>
-<text class="s" x="1242" y="320">measure</text>
+<g class="plain"><title>main.dim_committees in FEC warehouse (dbt model)</title><rect x="362" y="401" width="197" height="32" rx="7"/>
+<text class="n" x="374" y="420">dim_committees</text>
 </g>
-<g class="used"><title>Total Independent Expenditures (measure)</title><rect x="1230" y="346" width="256" height="47" rx="7"/>
-<text class="n" x="1242" y="366">Total Independent Expenditures</text>
-<text class="s" x="1242" y="381">measure</text>
+<g class="plain"><title>main.fct_independent_expenditures in FEC warehouse (dbt model)</title><rect x="614" y="401" width="264" height="32" rx="7"/>
+<text class="n" x="626" y="420">fct_independent_expenditures</text>
 </g>
-<g class="used"><title>_Rows (measure)</title><rect x="1230" y="407" width="256" height="47" rx="7"/>
-<text class="n" x="1242" y="427">_Rows</text>
-<text class="s" x="1242" y="442">measure</text>
+<g class="plain"><title>dim_candidates.parquet (exported file)</title><rect x="148" y="461" width="174" height="32" rx="7"/>
+<text class="n" x="160" y="480">dim_candidates.parquet</text>
 </g>
-<g><path class="e solid" d="M22 492C41 492 41 492 60 492"/><path class="a solid" d="M66 492l-8-4v8z"/><text class="s" x="74" y="496">recorded, or read from the query</text></g>
-<g><path class="e wavy" d="M289.0 492.0L293.4 494.7L297.1 489.8L300.3 489.6L303.1 493.6L305.6 495.2L308.0 492.8L310.4 489.5L312.9 489.3L315.7 493.1L318.9 494.5L322.6 491.3L327.0 492.0"/><path class="a wavy" d="M333 492l-8-4v8z"/><text class="s" x="341" y="496">declared in settings</text></g>
-<g><path class="e dashed" d="M484 492C503 492 503 492 522 492"/><path class="a dashed" d="M528 492l-8-4v8z"/><text class="s" x="536" y="496">a gap</text></g></svg>
+<g class="plain"><title>dim_committees.parquet (exported file)</title><rect x="362" y="461" width="197" height="32" rx="7"/>
+<text class="n" x="374" y="480">dim_committees.parquet</text>
+</g>
+<g class="plain"><title>fct_independent_expenditures.parquet (exported file)</title><rect x="614" y="461" width="264" height="32" rx="7"/>
+<text class="n" x="626" y="480">fct_independent_expenditures.parquet</text>
+</g>
+<g class="table"><title>FEC / Candidates (Power BI table)</title><rect x="148" y="521" width="174" height="54" rx="7"/>
+<text class="n" x="160" y="540">Candidates</text>
+<g class="st-traced"><rect x="158" y="544" width="124" height="20" rx="10"/><path class="i" transform="translate(164 548)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="180" y="558">Traced</text></g>
+</g>
+<g class="table"><title>FEC / Committees (Power BI table)</title><rect x="362" y="521" width="197" height="54" rx="7"/>
+<text class="n" x="374" y="540">Committees</text>
+<g class="st-traced"><rect x="372" y="544" width="124" height="20" rx="10"/><path class="i" transform="translate(378 548)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="394" y="558">Traced</text></g>
+</g>
+<g class="table"><title>FEC / Independent Expenditures (Power BI table)</title><rect x="614" y="521" width="264" height="54" rx="7"/>
+<text class="n" x="626" y="540">Independent Expenditures</text>
+<g class="st-traced"><rect x="624" y="544" width="124" height="20" rx="10"/><path class="i" transform="translate(630 548)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="646" y="558">Traced</text></g>
+</g>
+<g class="used"><title>FEC</title><rect x="148" y="619" width="150" height="62" rx="7"/><text class="n" x="160" y="639">FEC</text><text class="w" x="160" y="656">report on this model,</text><text class="w" x="160" y="671">no visuals yet</text></g>
+<g class="used"><title>6 measures</title><rect x="413" y="619" width="250" height="148" rx="7"/><text class="n" x="425" y="639">6 measures</text><text class="m" x="425" y="660">Total Independent Expenditures</text><text class="m" x="425" y="679">Independent Expenditures Opposing</text><text class="m" x="425" y="698">Candidates Targeted</text><text class="m" x="425" y="717">Share of Spending Opposing</text><text class="m" x="425" y="736">Independent Expenditures Supporting</text><text class="w" x="425" y="755">_Rows</text></g>
+<path class="e solid" d="M663 656C683 656 683 656 703 656"/><path class="a solid" d="M709 656l-8-4v8z"/>
+<path class="e solid" d="M663 675C683 675 683 675 703 675"/><path class="a solid" d="M709 675l-8-4v8z"/>
+<path class="e solid" d="M663 694C683 694 683 694 703 694"/><path class="a solid" d="M709 694l-8-4v8z"/>
+<path class="e solid" d="M663 713C683 713 683 713 703 713"/><path class="a solid" d="M709 713l-8-4v8z"/>
+<path class="e solid" d="M663 732C683 732 683 732 703 732"/><path class="a solid" d="M709 732l-8-4v8z"/>
+<g class="used"><title>5 catalog metrics</title><rect x="709" y="619" width="185" height="129" rx="7"/><text class="n" x="721" y="639">5 catalog metrics</text><text class="m" x="721" y="660">MET-0001</text><g class="st-traced"><path class="i" transform="translate(799 650)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="l" x="815" y="660">signed link</text></g><text class="m" x="721" y="679">MET-0002</text><g class="st-traced"><path class="i" transform="translate(799 669)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="l" x="815" y="679">signed link</text></g><text class="m" x="721" y="698">MET-0003</text><g class="st-traced"><path class="i" transform="translate(799 688)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="l" x="815" y="698">signed link</text></g><text class="m" x="721" y="717">MET-0004</text><g class="st-traced"><path class="i" transform="translate(799 707)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="l" x="815" y="717">signed link</text></g><text class="m" x="721" y="736">MET-0006</text><g class="st-traced"><path class="i" transform="translate(799 726)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="l" x="815" y="736">signed link</text></g></g>
+<g><path class="e solid" d="M20 799C39 799 39 799 58 799"/><path class="a solid" d="M64 799l-8-4v8z"/><text class="w" x="72" y="803">recorded, or read from the query</text></g>
+<g><path class="e wavy" d="M301.0 799.0L305.4 801.7L309.1 796.8L312.3 796.6L315.1 800.6L317.6 802.2L320.0 799.8L322.4 796.5L324.9 796.3L327.7 800.1L330.9 801.5L334.6 798.3L339.0 799.0"/><path class="a wavy" d="M345 799l-8-4v8z"/><text class="w" x="353" y="803">declared in settings</text></g>
+<g><path class="e dashed" d="M495 799C514 799 514 799 533 799"/><path class="a dashed" d="M539 799l-8-4v8z"/><text class="w" x="547" y="803">a gap</text></g></svg>

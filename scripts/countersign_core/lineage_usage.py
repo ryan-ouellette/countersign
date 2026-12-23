@@ -33,6 +33,7 @@ from .report_files import COLUMN, Page, Report, read_report
 AT_RISK, POSSIBLY, NO_RISK = "At risk", "Possibly at risk", "No known risk"
 RISKS = (AT_RISK, POSSIBLY, NO_RISK)
 ON_DISK, NO_PAGE, MODEL_ONLY = "a file on disk", "no page was read", "the scan doesn't say which table reads it"
+NO_VISUALS, LINK_SIGNED = "it has no visuals", "the link is signed"
 
 
 @dataclass
@@ -191,7 +192,7 @@ def _report_pages(builder, down: _Down, report: Report, model: Model, tables: Ta
         if why and risk != AT_RISK:
             risk, note = tables.risk(None)[0], f"couldn't check: {why}"
         if not page.visuals:
-            note = "; ".join(n for n in (note, "it has no visuals") if n)
+            note = "; ".join(n for n in (note, NO_VISUALS) if n)
         risks.append(risk)
         usage.built.append(Use("report page", label, risk, name, note))
         page_id = builder._hash(page.name) if builder.patterns.found_in(page.name) else page.name
@@ -223,7 +224,7 @@ def _metrics(builder, down: _Down, model: Model, usage: Usage, links: metric_lin
             state = "whether the link is signed: not checked"
         else:
             fact = signed.get(m.key)
-            state = "the link is signed" if fact is not None and fact.metric and fact.result == rules.PASSED else \
+            state = LINK_SIGNED if fact is not None and fact.metric and fact.result == rules.PASSED else \
                 "the link isn't signed, so it counts for nothing yet"
         usage.built.append(Use("catalog metric", name, risk_of.get(builder.safe(m.name), POSSIBLY),
                                note=f"through {builder.safe(m.name)}; {state}"))

@@ -40,7 +40,15 @@ This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL`
 
 - **Lines:** solid is recorded or read from a query, wavy is declared in settings, dashed is a gap. Every status has an icon and its
   name, and every gap a dashed border, so nothing depends on color.
-- **Steps in one box:** on a map, a chain that never branches is one box that names every step. The table's page shows each step alone.
+- **Order:** the tables of a map go by status (Traced, Declared source, Partly traced, Broken chain, No source, Couldn't check), then by name.
+- **Steps in one box:** a chain that never branches is one box with an arrow between its steps. The trace beside the coverage list shows
+  each step alone.
+- **What uses data is never drawn as a source.** On the map by consumer, the consumer is at the right and what it depends on is to its left.
+- **A report with no visuals yet** uses the model and no table so far. It is shown on every table's page as "no visuals yet", and counted
+  apart from what uses that table.
+- **Zoom and move:** every map has **-**, **+**, **Fit** and **100%** (25% to 300%). Ctrl with the mouse wheel, or a trackpad pinch, zooms where
+  you point, and dragging the background moves the map. With the map selected, `+`, `-` and `0` (fit) and the arrow keys work too. The
+  plain wheel still scrolls the page, and each map keeps its own zoom.
 - **"What built it?"** says No only where Countersign looked. A view is always "Not checked", because nothing reads a warehouse yet.
 - **It loads nothing.** The page's content policy refuses every network request, and names are always shown as text.
 - **It can name your organization's tables.** Git ignores it, but it is one file and easy to email. It says so at the top.
@@ -52,9 +60,12 @@ This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL`
 python scripts/scan_lineage.py --svg FEC
 ```
 
-It writes `docs/lineage/fec_lineage.svg`, from files on disk only: nothing from a scan or the catalog. A model without the level public in
+It writes `docs/lineage/fec_lineage.svg`, from files on disk only: nothing from a scan or a catalog read. It runs top to bottom, one row per
+step and one lane per table, down to the measures, their catalog metrics and the report. A metric's ID is the one in the model file, and
+"signed link" means the sign-off ledger has a signature for exactly that link. Whether the metric is still in the catalog isn't asked, so
+the picture is the same on every computer. A model without the level public in
 `model_source.folders` is refused, and so is one that reads such a model. The pipeline and CI compare the committed picture with a
-fresh one, so draw it again after changing the model, its report or its sources.
+fresh one, so draw it again after changing the model, its report, its sources or a signed link.
 
 The review app's Status screen shows the counts and where the newest view is.
 

@@ -7549,7 +7549,7 @@ HOSTILE = ("</title><script>steal()</script>", "\"><img src=x onerror=steal()>",
 
 
 def _hostile_view(name: str):
-    """(the project, its page, one picture) for a model, a scan and settings whose every name is markup or code."""
+    """(the project, its page, the two kinds of picture) for a model, a scan and settings whose every name is markup or code."""
     _fake_powerbi()
     from tests import fake_lineage as fl
     from countersign_core import lineage_draw, lineage_view
@@ -7560,7 +7560,10 @@ def _hostile_view(name: str):
     project, report, _ = _downstream(name, [space], consumers=consumers, owners=[{"match": "svc:*", "owner": HOSTILE[1]}],
                                      warehouses=[{**fl.WAREHOUSE, "label": HOSTILE[0]}])
     view = lineage_view.build(report)
-    return project, lineage_draw.page(view), lineage_draw.picture(view.models[-1].picture, alone=True)
+    boxes = {str(i): lineage_view.Box(str(i), [h], h, "plain", h, kind=h) for i, h in enumerate(HOSTILE)}
+    story = lineage_view.Story(HOSTILE[0], HOSTILE[1], boxes, {("0", "1"): "solid"}, {k: min(int(k), 1) for k in boxes}, [HOSTILE[2], HOSTILE[3]],
+                               ["1"], [lineage_view.Measure(h, h) for h in HOSTILE], 0, {"1"}, [lineage_view.OnModel(HOSTILE[4], {"1"}, False)])
+    return project, lineage_draw.page(view), [lineage_draw.picture(view.models[-1].picture), lineage_draw.story(story)]
 
 
 @check("lineage", "the lineage page makes no request: no outside address, and a content policy that refuses everything else")
@@ -7603,7 +7606,7 @@ def _():
     import xml.etree.ElementTree as ET
     from html.parser import HTMLParser
     from countersign_core import lineage_draw
-    _, page, svg = _hostile_view("lineage_view_escaped")
+    _, page, pictures = _hostile_view("lineage_view_escaped")
     seen: list[str] = []
     said: list[str] = []
 
@@ -7620,10 +7623,10 @@ def _():
     for name in HOSTILE[:4]:
         assert name in everything, f"{name!r} isn't shown as text, so this proves nothing"
     assert not any(h in lineage_draw.SCRIPT for h in HOSTILE)
-    tree = ET.fromstring(svg)                               # broken markup would stop here
-    tags = {e.tag.rpartition("}")[2] for e in tree.iter()}
+    every = [e for svg in pictures for e in ET.fromstring(svg).iter()]        # broken markup would stop here
+    tags = {e.tag.rpartition("}")[2] for e in every}
     assert tags <= {"svg", "g", "rect", "path", "text", "title", "style"}, f"the picture has {tags}"
-    keys = {k for e in tree.iter() for k in e.attrib}
+    keys = {k for e in every for k in e.attrib}
     assert not {k for k in keys if k.startswith("on") or "href" in k}, keys
     odd = lineage_draw.esc("a\u202eb\x00c\x1b")
     assert odd == "a b c ", f"direction and control characters stay: {odd!r}"

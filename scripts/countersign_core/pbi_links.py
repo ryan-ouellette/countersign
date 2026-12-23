@@ -394,6 +394,28 @@ def facts(project: Project, now: dt.datetime | None = None, models: pbi_items.Mo
     return Facts(None, tuple(map(_fact, links)), held, pbi_items.signed_choices(project))
 
 
+def signed_in_files(project: Project) -> set[str]:
+    """The measures whose link in the model file is the one a person signed: the ledger, its signed definitions and the model files
+    only, so it says the same on every computer. Whether the metric is still in the catalog is facts()'s to say."""
+    store = ledger_store(project)
+    models = pbi_items.load(project)
+    if ledger.verify_chain(store) + ledger.verify_entries(store) or models.problem:
+        return set()
+    by_tag, entries, found = _by_tag(models), latest_entries(project), set()
+    for (model, tag), keys in by_tag.items():
+        item = metric_link.link_id(model, tag)
+        entry, annotation = entries.get(item), models.items[keys[0]][1].item.metric_link
+        if len(keys) != 1 or entry is None or entry.get("action") != "sign" or annotation is None:
+            continue
+        try:
+            signed = snapshots.read_snapshot(project, entry["fingerprint"])
+        except snapshots.SnapshotError:
+            continue
+        if signed and metric_link.same_target(annotation, signed) and annotation["signed"] == metric_link.short(entry["fingerprint"]):
+            found.add(keys[0])
+    return found
+
+
 # ---------------------------------------------------------------- the metric ending (section 7)
 
 @dataclass

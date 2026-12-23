@@ -19,6 +19,11 @@ table's status inside its box; the coverage screen opens on a list of every mode
 what it left out; and the content policy names the page's one script and style by hash. The FEC visuals weren't there yet: once they are,
 `--svg FEC` has to be run again. Colors picked to fit the palette: brick for a broken chain, slate for no source, dark clay for partly
 traced, and darker shades of sage and teal for text, because sage on white is only 3.9 to 1.
+**After the owner's review** (2026-12-23), a second commit: 2028 test methods, still 201 safety checks. The committed picture runs top to bottom
+instead of left to right (914 px wide, no text under 12 px), with every step its own box and the measures, catalog metrics, signed links and
+report below. In the view: maps go by status, a consumer stands at the right, a report with no visuals yet is shown, long names wrap, the
+owner's wording is short, and every map zooms and pans. A table's page now folds chains too, so that it fits the screen; the trace beside
+the coverage list has each step alone. **Later idea:** an "Export list" button on the coverage screen.
 
 L1 answers two questions for every Power BI item. Upstream: where does this table's data come from? Downstream: what uses it? Code
 works out both from files, the dbt manifest and saved captures, and shows them in one HTML page you can demo.
