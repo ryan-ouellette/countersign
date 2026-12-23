@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-23T00:47:41",
+  "checked_at": "2026-12-23T11:30:25",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 184,
+  "passed": 188,
   "failed": 0,
   "not_checked": 0,
-  "total": 184,
+  "total": 188,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "72 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "73 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -284,14 +284,14 @@
       "check": "the sign-off ledger is append-only across git history",
       "status": "passed",
       "passed": true,
-      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 114 ledger entries checked; working file HEAD plus 2 new line(s), not committed yet"
+      "detail": "run_pipeline.ps1 and the workflow run check-append; every committed version is an append; 114 ledger entries checked; working file matches HEAD"
     },
     {
       "group": "settings",
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "193 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "196 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "466 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "470 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -459,18 +459,18 @@
       "check": "the fixture tenant holds only made-up addresses and hosts",
       "status": "passed",
       "passed": true,
-      "detail": "16 fixture files: every address and host is on a reserved example domain"
+      "detail": "17 fixture files: every address and host is on a reserved example domain"
     },
     {
       "group": "connectors",
       "check": "the real client sends only calls in ALLOWED_CALLS, to its three hosts, refused before the transport",
       "status": "passed",
       "passed": true,
-      "detail": "14 requests outside the list refused before the transport; a full scan and a tenant capture used only appUsers, apps, capacities, connections, gateways, getInfo, modified, pipelines, scanResult, scanStatus, tenantSettings, token on api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com"
+      "detail": "14 requests outside the list refused before the transport; a full scan, a tenant capture and an activity capture used only activityEvents, appUsers, apps, capacities, connections, gateways, getInfo, modified, pipelines, scanResult, scanStatus, tenantSettings, token on api.fabric.microsoft.com, api.powerbi.com, login.microsoftonline.com"
     },
     {
       "group": "connectors",
-      "check": "the real client has no write call: ten GETs plus two POSTs, one sending function, no redirects",
+      "check": "the real client has no write call: eleven GETs plus two POSTs, one sending function, no redirects",
       "status": "passed",
       "passed": true,
       "detail": "token and getInfo are the only POSTs; the 3 Fabric calls are GETs; no PUT, PATCH or DELETE; one sending function; redirects refused"
@@ -1293,6 +1293,34 @@
       "status": "passed",
       "passed": true,
       "detail": "the write fails, two reads fail it and leave it uncertified; it passes only after a read saw another status, and says so"
+    },
+    {
+      "group": "lineage",
+      "check": "the activity call is sent only as approved: a GET for one whole UTC day inside Microsoft's 28 days, or exactly its own next page's token",
+      "status": "passed",
+      "passed": true,
+      "detail": "12 other forms refused before sending; 28 days took 30 calls, 2 of them next pages, all as approved"
+    },
+    {
+      "group": "lineage",
+      "check": "no person reaches a saved activity capture, the output or an error, whatever field Microsoft puts them in",
+      "status": "passed",
+      "passed": true,
+      "detail": "2316 made-up people planted in 237 fields, a key, the answer itself and a token: none in 2 saved captures or 8 outputs; only 9 fields are ever read"
+    },
+    {
+      "group": "lineage",
+      "check": "the activity capture refuses CI and offline mode before .env is read, and the pipeline never reaches a tenant",
+      "status": "passed",
+      "passed": true,
+      "detail": "CI, TF_BUILD and offline mode each refused a live capture with .env unread; the pipeline and CI steps use --if-configured"
+    },
+    {
+      "group": "lineage",
+      "check": "a partial or missing day of activity never counts as complete or as zero use",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 ways a day can fail: each partial or missing with its reason, no numbers on a missing day; a complete day is never replaced by a partial one"
     }
   ]
 }

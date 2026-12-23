@@ -1,5 +1,5 @@
 {
- "_about": "The only words scan_service.py --compare-fixture and a live run's responses_seen may print or save as a field or header name (Connectors C2). Any other key or header, whatever it looks like, becomes '(unlisted key)' or '(unlisted header)', so nothing from a tenant can be printed. scan_fields: the property names in the Definitions of Microsoft's GetScanResult, GetScanStatus and GetModifiedWorkspaces pages (read 2026-12-07), plus every key in the Contoso fixture and its recorded responses. header_names: common HTTP headers and the ones Microsoft's docs and the recorded responses use. Add a word only when it is a Microsoft field or header name. tenant_fields (Connectors C4b): the property names in the Definitions of Microsoft's List Tenant Settings, List Connections, List Gateways (Fabric), Get Capacities As Admin, Get Pipelines As Admin, Get Apps As Admin and Get App Users As Admin pages (read 2026-12-11), plus Fabric's error fields; they are the only words a tenant capture's --compare-fixture and responses_seen may print.",
+ "_about": "The only words scan_service.py --compare-fixture and a live run's responses_seen may print or save as a field or header name (Connectors C2). Any other key or header, whatever it looks like, becomes '(unlisted key)' or '(unlisted header)', so nothing from a tenant can be printed. scan_fields: the property names in the Definitions of Microsoft's GetScanResult, GetScanStatus and GetModifiedWorkspaces pages (read 2026-12-07), plus every key in the Contoso fixture and its recorded responses. header_names: common HTTP headers and the ones Microsoft's docs and the recorded responses use. Add a word only when it is a Microsoft field or header name. tenant_fields (Connectors C4b): the property names in the Definitions of Microsoft's List Tenant Settings, List Connections, List Gateways (Fabric), Get Capacities As Admin, Get Pipelines As Admin, Get Apps As Admin and Get App Users As Admin pages (read 2026-12-11), plus Fabric's error fields; they are the only words a tenant capture's --compare-fixture and responses_seen may print. activity_fields (L1): the field names on Microsoft's activity log pages, and a few expected ones named in _sources.",
  "_sources": {
   "scan_fields": [
    "Power BI REST API, Admin: WorkspaceInfo - Get Scan Result (Definitions)",
@@ -75,6 +75,21 @@
     "capacities admins' items (the trial capacity's list is empty)",
     "pipelines description (absent when a pipeline has none)",
     "connections continuationToken and continuationUri (one page)"
+   ]
+  },
+  "activity_fields": [
+   "Power BI REST API, Admin: Get Activity Events (its samples and definitions, read 2026-12-23)",
+   "Power BI guidance: the Power BI activity log (sharing and export fields, read 2026-12-23)"
+  ],
+  "activity_expected_not_documented": {
+   "_about": "Activity capture (L1): on neither page read. Added so the owner's shape check can say whether a real tenant sends them; the made-up log carries them.",
+   "words": [
+    "lastResultSet",
+    "AppId",
+    "DashboardId",
+    "DashboardName",
+    "RecipientEmail",
+    "ResharePermission"
    ]
   }
  },
@@ -287,6 +302,58 @@
   "resourceType",
   "@odata.context",
   "userType"
+ ],
+ "activity_fields": [
+  "activityEventEntities",
+  "continuationUri",
+  "continuationToken",
+  "Id",
+  "RecordType",
+  "CreationTime",
+  "Operation",
+  "OrganizationId",
+  "UserType",
+  "UserKey",
+  "Workload",
+  "UserId",
+  "ClientIP",
+  "UserAgent",
+  "Activity",
+  "IsSuccess",
+  "RequestId",
+  "ActivityId",
+  "ModelsSnapshots",
+  "ItemName",
+  "WorkSpaceName",
+  "DatasetName",
+  "ReportName",
+  "CapacityId",
+  "CapacityName",
+  "WorkspaceId",
+  "AppName",
+  "ObjectId",
+  "DatasetId",
+  "ReportId",
+  "ArtifactId",
+  "ArtifactName",
+  "ReportType",
+  "AppReportId",
+  "DistributionMethod",
+  "ConsumptionMethod",
+  "ArtifactKind",
+  "ExportEventStartDateTimeParameter",
+  "ExportEventEndDateTimeParameter",
+  "SharingInformation",
+  "SharingAction",
+  "ShareLinkId",
+  "SharingScope",
+  "Datasets",
+  "lastResultSet",
+  "AppId",
+  "DashboardId",
+  "DashboardName",
+  "RecipientEmail",
+  "ResharePermission"
  ],
  "header_names": [
   "Access-Control-Expose-Headers",

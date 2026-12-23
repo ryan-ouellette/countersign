@@ -2282,6 +2282,16 @@ def _real_capture(fake, **kwargs) -> dict:
         return tc.run_capture(client, options.pop("requested", {p: True for p in tc.PARTS}), **options)
 
 
+def _real_activity(fake, days: int = 3, max_calls: int = 100) -> dict:
+    """An activity capture (L1) through the real client over the fake transport, with the network blocked."""
+    from countersign_core import activity_capture as ac
+    from countersign_core import service_scan as scan
+    fp = _fake_powerbi()
+    with fp.network_blocked():
+        return ac.run_capture(fp.connect(fake, clock=scan.SimulatedClock()), days, max_calls=max_calls,
+                              patterns=scan.identity_patterns())
+
+
 def _real_scan(fake, **kwargs) -> dict:
     """A scan through the real client over the fake transport, with the network blocked."""
     from countersign_core import service_scan as scan
@@ -2336,18 +2346,19 @@ def _():
     assert not fake.requests, "a refused call reached the transport"
     _real_scan(fake)
     _real_capture(fake)
+    _real_activity(fake)
     hosts = {urllib_host(r.url) for r in fake.requests}
     assert hosts <= set(api.ALLOWED_HOSTS), f"a request went to {hosts - set(api.ALLOWED_HOSTS)}"
     assert set(fake.names()) <= set(api.ALLOWED_CALLS), "a request outside ALLOWED_CALLS was sent"
-    return (f"{len(refused)} requests outside the list refused before the transport; a full scan and a tenant "
-            f"capture used only {', '.join(sorted(set(fake.names())))} on {', '.join(sorted(hosts))}")
+    return (f"{len(refused)} requests outside the list refused before the transport; a full scan, a tenant "
+            f"capture and an activity capture used only {', '.join(sorted(set(fake.names())))} on {', '.join(sorted(hosts))}")
 
 
-@check("connectors", "the real client has no write call: ten GETs plus two POSTs, one sending function, no redirects")
+@check("connectors", "the real client has no write call: eleven GETs plus two POSTs, one sending function, no redirects")
 def _():
     import powerbi_admin_api as api
     methods = sorted((c.method, n) for n, c in api.ALLOWED_CALLS.items())
-    assert [m for m, _ in methods] == ["GET"] * 10 + ["POST"] * 2, f"methods are {methods}"
+    assert [m for m, _ in methods] == ["GET"] * 11 + ["POST"] * 2, f"methods are {methods}"
     fabric = {n for n, c in api.ALLOWED_CALLS.items() if c.host == "api.fabric.microsoft.com"}
     assert fabric and all(api.ALLOWED_CALLS[n].method == "GET" for n in fabric), "a Fabric call isn't a GET"
     assert {n for m, n in methods if m == "POST"} == {"token", "getInfo"}, "a POST other than sign-in and getInfo"
@@ -6969,6 +6980,183 @@ def _():
     assert not {r.method for r in fake.requests} - {"GET", "POST"}, "something else than the create was sent"
     assert all(b"Status" not in (r.body.encode() if isinstance(r.body, str) else r.body or b"") for r in fake.requests), "a status was sent"
     return "the write fails, two reads fail it and leave it uncertified; it passes only after a read saw another status, and says so"
+
+
+# ---------------------------------------------------------------- lineage: the activity capture (L1, commit 1)
+
+@check("lineage", "the activity call is sent only as approved: a GET for one whole UTC day inside Microsoft's 28 days, or exactly its own "
+                  "next page's token")
+def _():
+    import datetime as dt
+    import re
+    import powerbi_admin_api as api
+    fp = _fake_powerbi()
+    base = "https://api.powerbi.com/v1.0/myorg/admin/activityevents"
+    now = dt.datetime.now(dt.timezone.utc)
+    today = now.date()
+    day = api.activity_day_query(today)
+    token = "%2BRID%3Amade-up%3D"
+    refused = {
+        "no query": ("GET", base, None), "a POST": ("POST", f"{base}?{day}", None), "a body": ("GET", f"{base}?{day}", b"{}"),
+        "a filter by person": ("GET", f"{base}?{day}&$filter=UserId eq 'x'", None),
+        "28 days back": ("GET", f"{base}?{api.activity_day_query(today - dt.timedelta(days=28))}", None),
+        "tomorrow": ("GET", f"{base}?{api.activity_day_query(today + dt.timedelta(days=1))}", None),
+        "two days": ("GET", f"{base}?{api.activity_day_query(today - dt.timedelta(days=1)).split('&')[0]}&{day.split('&')[1]}", None),
+        "a token decoded": ("GET", f"{base}?continuationToken='+RID:made-up='", None),
+        "a token encoded again": ("GET", f"{base}?continuationToken='{token.replace('%', '%25')}'", None),
+        "a token and more": ("GET", f"{base}?continuationToken='{token}'&{day}", None),
+        "another host": ("GET", f"https://api.powerbi.example/v1.0/myorg/admin/activityevents?{day}", None),
+    }
+    for label, (method, url, body) in refused.items():
+        try:
+            api.check_request(api.ACTIVITY_CALL, method, url, body, now=now, continuation=token)
+            raise AssertionError(f"{label} was allowed")
+        except api.NotAllowedCall:
+            pass
+    try:
+        api.check_request(api.ACTIVITY_CALL, "GET", f"{base}?continuationToken='{token}'", None, now=now)
+        raise AssertionError("a token no page returned was allowed")
+    except api.NotAllowedCall:
+        pass
+    fake = fp.FakeTransport()
+    saved = _real_activity(fake, days=28)
+    assert saved["complete"], "test setup: the capture wasn't complete"
+    given = {p["continuationToken"] for pages in fake.activity.values() for p in pages if p["continuationToken"]}
+    sent = [r for r in fake.requests if fake.identify(r) == api.ACTIVITY_CALL]
+    for request in sent:
+        query = request.url.partition("?")[2]
+        whole_day = re.fullmatch(r"startDateTime='(\d{4}-\d\d-\d\d)T00:00:00\.000Z'&endDateTime='(\d{4}-\d\d-\d\d)T23:59:59\.999Z'", query)
+        assert (whole_day and whole_day[1] == whole_day[2]) or query in {f"continuationToken='{t}'" for t in given}, \
+            "a request wasn't in the approved form"
+        assert request.method == "GET" and request.body is None and request.url.startswith(base + "?")
+    assert len(given) == 2 and len(sent) == 30, f"{len(sent)} calls for 28 days and {len(given)} next pages"
+    return f"{len(refused) + 1} other forms refused before sending; 28 days took {len(sent)} calls, {len(given)} of them next pages, all as approved"
+
+
+@check("lineage", "no person reaches a saved activity capture, the output or an error, whatever field Microsoft puts them in")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    from countersign_core import activity_capture as ac
+    from countersign_core import scan_shape
+    from countersign_core import service_scan as scan
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_service
+    fp = _fake_powerbi()
+    report = "00000000-0000-4000-8000-000000000301"
+    words = sorted(scan_shape.load_vocabulary(PROJECT_ROOT).fields)
+    fields = [w for w in words if w not in ac.READ_FIELDS] + ["SomethingMicrosoftAddsLater", "planted.key" + "@" + "contoso.example"]
+    planted: list[str] = []
+
+    def person() -> str:
+        planted.append(f"planted{len(planted):04d}zq")
+        return planted[-1] + "@" + "contoso.example"
+
+    def nested() -> dict:
+        return {field: person() for field in fields} | {"Nested": [{"UserId": person(), "Deep": {"Name": person()}}]}
+    events = [{**nested(), "Activity": "ViewReport", "ReportId": report}]
+    events += [{**nested(), "Activity": "ViewReport", "ReportId": report, field: person()} for field in ac.READ_FIELDS]
+    events += [{"Activity": person()}, person(), [person()]]
+    normal = {0: [{"activityEventEntities": events, "continuationToken": None, person(): person()}]}
+    broken = {0: [{"activityEventEntities": person(), "continuationToken": None}],
+              1: [{"activityEventEntities": [], "continuationToken": f"{person()}'"}]}
+    project = _scan_project("activity_people")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
+    shown: dict[str, str] = {}
+    with fp.network_blocked(), mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "COUNTERSIGN_OFFLINE": "1"}):
+        for label, activity in (("normal", normal), ("broken", broken)):
+            for args in (["--live"], ["--activity-names"], ["--compare-fixture"], ["--list"]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    scan_service.main(["--activity", *args], env=fp.FAKE_ENV, clock=scan.SimulatedClock(),
+                                      transport=fp.FakeTransport(activity=activity))
+                shown[f"{label} {args[0]}"] = out.getvalue()
+    runs = ac.runs(project)
+    assert len(runs) == 2, f"test setup: {len(runs)} captures saved, not 2"
+    first = ac.load(project, runs[1])["days"][-1]
+    assert first["events"] == len(events) and first["counts"], "test setup: the planted events weren't counted"
+    for path in (project.root / "scans").rglob("*"):
+        if path.is_file():
+            shown[path.name] = path.read_text(encoding="utf-8")
+    leaks = [where for where, text in shown.items() if "contoso.example" in text or any(p in text for p in planted)]
+    assert not leaks, f"a planted person showed in: {', '.join(leaks)}"
+    assert not {f for f in ac.READ_FIELDS if any(w in f.lower() for w in ("user", "ip", "agent", "name", "email", "recipient"))}, \
+        "a field that can name a person is read"
+    return (f"{len(planted)} made-up people planted in {len(fields) + len(ac.READ_FIELDS)} fields, a key, the answer itself and a token: none in "
+            f"{len(runs)} saved captures or {len(shown) - len(runs)} outputs; only {len(ac.READ_FIELDS)} fields are ever read")
+
+
+@check("lineage", "the activity capture refuses CI and offline mode before .env is read, and the pipeline never reaches a tenant")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    import powerbi_admin_api as api
+    from countersign_core import activity_capture as ac
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_service
+    fp = _fake_powerbi()
+    project = _scan_project("activity_offline")
+    settings_edit.set_value(project.settings, "adapters.service_scanner", "powerbi_admin_api")
+    for variable in ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE"):
+        env = {k: v for k, v in os.environ.items() if k not in ("CI", "TF_BUILD", "COUNTERSIGN_OFFLINE")}
+        env.update({ROOT_VARIABLE: str(project.root), variable: "true" if variable != "COUNTERSIGN_OFFLINE" else "1"})
+        out = io.StringIO()
+        with fp.network_blocked(), mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(api, "read_env_file", side_effect=AssertionError(".env was read")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            assert scan_service.main(["--activity", "--live"]) == 1, f"a live capture ran with {variable} set"
+            assert ".env was not read" in out.getvalue(), "the refusal doesn't say .env wasn't read"
+            assert scan_service.main(["--activity", "--live", "--if-configured"]) == 0
+            assert scan_service.main(["--activity", "--dry-run"]) == 0
+    assert "run only by hand" in out.getvalue() and not ac.runs(project), "the pipeline form didn't stop"
+    pipeline = (PROJECT_ROOT / "run_pipeline.ps1").read_text(encoding="utf-8")
+    workflow = (PROJECT_ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
+    for name, text in (("run_pipeline.ps1", pipeline), ("checks.yml", workflow)):
+        lines = [line for line in text.splitlines() if "scan_service.py --activity" in line]
+        assert lines and all("--if-configured" in line and "--live" not in line for line in lines), \
+            f"{name} must run the activity capture with --if-configured and never --live"
+    return "CI, TF_BUILD and offline mode each refused a live capture with .env unread; the pipeline and CI steps use --if-configured"
+
+
+@check("lineage", "a partial or missing day of activity never counts as complete or as zero use")
+def _():
+    import datetime as dt
+    from countersign_core import activity_capture as ac
+    fp = _fake_powerbi()
+    call = "activityEvents"
+    cases = {
+        "a day that failed": (fp.FakeTransport(script={call: ["error_503"] * 4}), 100, {ac.MISSING}),
+        "a day that failed on page 2": (fp.FakeTransport(script={call: ["ok"] + ["error_503"] * 4}), 100, {ac.PARTIAL}),
+        "the limit of calls": (fp.FakeTransport(), 3, {ac.PARTIAL, ac.MISSING}),
+        "access refused half way": (fp.FakeTransport(script={call: ["ok", "ok", "error_403"]}), 100, {ac.MISSING}),
+        "an answer with no list": (fp.FakeTransport(activity={0: [{"value": []}]}), 100, {ac.MISSING}),
+    }
+    project = _scan_project("activity_days")
+    now = dt.datetime.now(dt.timezone.utc)
+    for label, (fake, limit, expected) in cases.items():
+        saved = _real_activity(fake, max_calls=limit)
+        states = {d["state"] for d in saved["days"]}
+        assert expected <= states, f"{label}: states {sorted(states)}"
+        assert saved["complete"] is False, f"{label}: the capture counted as complete"
+        for d in saved["days"]:
+            assert d["complete"] == (d["state"] == ac.PRESENT) and (d["state"] == ac.PRESENT or d.get("reason")), label
+            assert d["state"] != ac.MISSING or not {"events", "counts", "activities", "pages"} & set(d), \
+                f"{label}: a missing day holds numbers"
+        text = "\n".join(ac.summary_lines(saved))
+        assert "INCOMPLETE" in text and "never shown as zero use" in text, f"{label}: the summary reads as complete"
+        ac.save(project, saved)
+        days = ac.best_days(project, saved["adapter"], saved["tenant_key"], 90, now)
+        assert all(record["state"] != ac.MISSING for _, record in days.values()), f"{label}: a missing day was handed on"
+    whole = _real_activity(fp.FakeTransport())
+    ac.save(project, whole)
+    ac.save(project, _real_activity(fp.FakeTransport(), max_calls=3))
+    days = ac.best_days(project, whole["adapter"], whole["tenant_key"], 90, now + dt.timedelta(minutes=1))
+    assert len(days) == 3 and all(record["complete"] for _, record in days.values()), "a partial day replaced a complete one"
+    return f"{len(cases)} ways a day can fail: each partial or missing with its reason, no numbers on a missing day; a complete day is never replaced by a partial one"
 
 
 def main() -> None:

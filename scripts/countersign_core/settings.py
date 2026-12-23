@@ -1282,6 +1282,11 @@ SHAPE: dict = {
         "keep_runs": Leaf(_keep_runs, "built; captures kept in scans/tenant/ per adapter and tenant"),
         "max_age_hours": Leaf(_whole_number(1, 720), "built; the tenant rules show not checked on an older capture"),
     },
+    "activity_capture": {
+        "days": Leaf(_whole_number(1, 28), "built; UTC days one activity capture reads, today included (L1)"),
+        "max_calls": Leaf(_whole_number(1, 180), "built; activity calls per capture; a day cut short is partial"),
+        "keep_days": Leaf(_whole_number(1, 400), "built; days of daily counts kept in scans/activity/"),
+    },
     "service_rules": {
         "sensitivity_labels": Leaf(_label_map, "built; Power BI label ID -> level, for the Service rules (C3)"),
         "owning_teams": Leaf(_owning_teams, "built; which groups own which workspaces (service.rls.bypass, "

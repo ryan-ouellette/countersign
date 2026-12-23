@@ -20,7 +20,9 @@ doesn't ignore. A file is written whole (temporary file, then rename), so a cras
 From Connectors C4b, tenant captures (countersign_core/tenant_capture.py) are kept in scans/tenant/ the same way:
 runs, load, latest_for and prune take `where=TENANT_DIR`; prune(per_group=True) keeps `keep` runs per adapter and
 tenant, so fixture pipeline runs can never push out a real tenant's captures. From C8a, catalog reads
-(countersign_core/catalog_store.py) are kept in scans/catalog/ the same way, grouped by adapter and catalog_key.
+(countersign_core/catalog_store.py) are kept in scans/catalog/ the same way, grouped by adapter and catalog_key. From L1,
+activity captures (countersign_core/activity_capture.py) are kept in scans/activity/, pruned by day instead of by run;
+they and the tenant captures are written by save_capture().
 
 Counts shown anywhere come from a saved file's "counts", which service_scan.count() computed. Nothing here
 reaches the network or the AI side.
@@ -43,6 +45,7 @@ from .project import Project
 
 SCANS_DIR = Path("scans") / "service"
 TENANT_DIR = Path("scans") / "tenant"     # tenant captures (C4b)
+ACTIVITY_DIR = Path("scans") / "activity"  # activity captures (L1)
 RUN_ID = re.compile(r"(?P<at>\d{8}T\d{6}Z)-(?P<adapter>[a-z][a-z0-9_]{0,31})-(?P<tag>[0-9a-f]{6})")
 # A bearer token (a JWT) as Microsoft sign-in issues: three base64url parts, the first starting eyJ.
 TOKEN_SHAPED = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*")
@@ -125,6 +128,30 @@ def save(project: Project, scan: dict, secrets: Iterable[str] = ()) -> Path:
     return target
 
 
+def save_capture(project: Project, record: dict, where: Path, secrets: Iterable[str] = ()) -> Path:
+    """Write one tenant capture (C4b) or activity capture (L1) whole (temporary file, then rename). Refused unless git
+    ignores the file, and when a secret or anything shaped like a bearer token is in the text. Adds run_id to `record`."""
+    started = dt.datetime.strptime(record["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    run_id = new_run_id(record["adapter"], after_saved(project, started, where))
+    folder = scans_dir(project, where)
+    target = folder / f"{run_id}.json"
+    if not is_git_ignored(project, target):
+        raise ScanStoreError(f"{project.rel(target)} is not git-ignored, so the capture was not saved: it "
+                             "is a tenant's metadata and must never be committed. Add scans/ to .gitignore")
+    out = {"capture_format": record.get("capture_format", 1), "run_id": run_id,
+           **{k: v for k, v in record.items() if k not in ("capture_format", "run_id")}}
+    text = json.dumps(out, indent=1, ensure_ascii=False) + "\n"
+    problems = secret_problems(text, secrets)
+    if problems:
+        raise ScanStoreError("the capture was not saved because " + " and ".join(problems))
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = folder / f".{run_id}.json.part"
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, target)
+    record["run_id"] = run_id
+    return target
+
+
 THIS_RUN = "(this run)"          # service_scan.THIS_RUN: the run's own ID before it has one
 
 
@@ -187,7 +214,7 @@ def load(project: Project, run_id: str, where: Path = SCANS_DIR) -> dict:
         raise ScanStoreError(f"{run_id!r} is not a run ID (for example 20261204T143005Z-fixture-3f9a1c)")
     path = scans_dir(project, where) / f"{run_id}.json"
     if not path.is_file():
-        what = "capture" if where == TENANT_DIR else "scan"
+        what = "capture" if where in (TENANT_DIR, ACTIVITY_DIR) else "scan"
         raise ScanStoreError(f"no saved {what} {run_id} in {project.rel(scans_dir(project, where))}")
     try:
         return json.loads(path.read_text(encoding="utf-8"))

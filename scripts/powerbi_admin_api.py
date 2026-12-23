@@ -1,20 +1,24 @@
-"""The Microsoft read-only client (Connectors steps C1b and C4b, R-073, R-070, R-083): the Power BI admin scanner
-APIs, and from C4b the tenant capture's calls (tenant settings, connections and gateways on Fabric; capacities,
-deployment pipelines, apps and app users on Power BI).
+"""The Microsoft read-only client (Connectors steps C1b and C4b, R-073, R-070, R-083; lineage step L1): the Power BI
+admin scanner APIs, from C4b the tenant capture's calls (tenant settings, connections and gateways on Fabric;
+capacities, deployment pipelines, apps and app users on Power BI), and from L1 the activity events call.
 
 The second and last module besides load_fec.py that may reach the network, and only these three hosts:
-login.microsoftonline.com (sign-in), api.powerbi.com (the four scanner calls and four tenant calls) and
+login.microsoftonline.com (sign-in), api.powerbi.com (the four scanner calls, four tenant calls and the activity events) and
 api.fabric.microsoft.com (three tenant calls, GET only). Nothing calls Microsoft Graph. Every request goes through
 one function, _send(), which checks it against ALLOWED_CALLS before anything is sent; there is no write call. From
 Connectors C2 the modified call may carry modifiedSince, only in Microsoft's format and only 30 minutes to 30 days
 before Microsoft's time, taken from the sign-in answer's Date header (never this machine's clock). From C4b the
-Fabric list calls may carry continuationToken, only exactly the one the previous page of the same call returned.
+Fabric list calls may carry continuationToken, only exactly the one the previous page of the same call returned. From
+L1 the activity events call may carry one whole UTC day inside Microsoft's 28-day window, or its own next page's token,
+in exactly the approved text (activity_query_problem); its answers name people, so they are handed over page by page
+to be counted in memory and are never kept here.
 
     connect(project, ...)   the client, or a stop before any call: offline mode and CI refuse before .env is read;
                             then the allow-list self-check; then the three .env keys (a missing or empty one stops,
                             naming the key and never its value)
     AdminApiScanner         a service_scan.Scanner: modified_workspaces, request_scan, scan_status, scan_result; and
-                            for the tenant capture (C4b): begin, fetch_tenant_part, fetch_app_users
+                            for the tenant capture (C4b): begin, fetch_tenant_part, fetch_app_users; and for the
+                            activity capture (L1): read_activity_day
     dry_run_lines(...)      every call a real scan would make, without making any (tenant_dry_run_lines: a capture)
     responses_seen()        the shape of each answer (status, header names, body field paths and types; never a
                             value), saved with the scan so the recorded responses can be checked (Connectors C2)
@@ -27,7 +31,7 @@ renewed 5 minutes before they expire. The secret goes only in the token request'
 
 Limits (Microsoft, checked 2026-12-04 and 2026-12-11; a per-run budget 10% under each): modified 30 per hour,
 getInfo 500 per hour and 16 scans at once, scanStatus 10,000 per hour, scanResult 500 per hour (results kept 24
-hours); capacities, pipelines, apps and app users 200 per hour each; tenant settings 25 per minute, connections and
+hours); capacities, pipelines, apps, app users and activity events 200 per hour each; tenant settings 25 per minute, connections and
 gateways 50 per minute each, and 500 per minute for all Fabric calls together. 429: wait for Retry-After (capped),
 otherwise a capped back-off; 5xx or a timeout: a few retries, then that batch or part fails; 401: one fresh sign-in,
 then stop; 403: stop (a tenant capture marks that part missing instead). People's identities in the results are
@@ -35,7 +39,7 @@ restricted (service_scan.classify, tenant_capture.pieces) and nothing from a sca
 Standard library only.
 
 Setup: docs/setup/powerbi-trial-tenant.md. Runs only by hand: python scripts/scan_service.py --live, and
-python scripts/scan_service.py --tenant --live.
+python scripts/scan_service.py --tenant --live (or --activity --live).
 """
 
 from __future__ import annotations
@@ -91,6 +95,7 @@ class Call:
                                                # "exactly:TEXT" or "continuation"
     required: tuple[str, ...] = ()  # query keys that must be present
     scope: str | None = "powerbi"   # whose token the call carries: powerbi, fabric, or None (sign-in itself)
+    activity: bool = False          # L1: the query is checked as raw text by activity_query_problem, nothing else
 
     def path_pattern(self) -> re.Pattern:
         return re.compile(re.escape(self.path).replace(re.escape("{id}"), GUID) + r"\Z")
@@ -116,9 +121,17 @@ ALLOWED_CALLS: dict[str, Call] = {
                       params=(("$expand", "exactly:users,stages"),) + _PAGES, required=("$expand", "$top")),
     "apps": Call("GET", POWERBI_HOST, PBI_ADMIN + "/apps", params=_PAGES, required=("$top",)),
     "appUsers": Call("GET", POWERBI_HOST, PBI_ADMIN + "/apps/{id}/users"),
+    # the activity capture (L1): GET, no body, no $filter; one UTC day, or that day's next page
+    "activityEvents": Call("GET", POWERBI_HOST, PBI_ADMIN + "/activityevents", activity=True),
 }
 TENANT_CALLS = ("tenantSettings", "connections", "gateways", "capacities", "pipelines", "apps", "appUsers")
 FABRIC_CALLS = ("tenantSettings", "connections", "gateways")
+ACTIVITY_CALL = "activityEvents"
+# The activity events call (L1), as approved on 2026-12-23: both times in one UTC day, within the last 28 days, in single
+# quotes. Microsoft's continuationToken arrives already percent-encoded, so it is sent back unchanged, in quotes.
+ACTIVITY_WINDOW = dt.timedelta(days=28)
+ACTIVITY_DAY = re.compile(r"startDateTime='(\d{4}-\d{2}-\d{2})T00:00:00\.000Z'&endDateTime='(\d{4}-\d{2}-\d{2})T23:59:59\.999Z'\Z")
+ACTIVITY_TOKEN = re.compile(r"[A-Za-z0-9\-._~%+/=:$!*(),;@]{1,8192}\Z")   # never a quote, "&", "#" or a space
 
 # modifiedSince (Connectors C2): Microsoft's sample format, and its window: "30 minutes (to allow workspace changes to
 # take effect) to 30 days prior to the current time" (GetModifiedWorkspaces).
@@ -134,7 +147,8 @@ FABRIC_PLATFORM = "fabricPlatform"
 TENANT_CAPS = {"tenantSettings": (25, 60), "connections": (50, 60), "gateways": (50, 60),
                "capacities": (200, 3600), "pipelines": (200, 3600), "apps": (200, 3600), "appUsers": (200, 3600),
                FABRIC_PLATFORM: (500, 60)}
-BUDGET = {**{name: cap * 9 // 10 for name, cap in HOURLY_CAPS.items()}, "token": 60,      # ours: 10% under
+ACTIVITY_CAPS = {ACTIVITY_CALL: 200}                      # Microsoft's, per hour (L1, checked 2026-12-23)
+BUDGET = {**{name: cap * 9 // 10 for name, cap in (HOURLY_CAPS | ACTIVITY_CAPS).items()}, "token": 60,  # ours: 10% under
           **{name: cap * 9 // 10 for name, (cap, _) in TENANT_CAPS.items()}}
 BUDGET_WINDOW = {name: window for name, (_, window) in TENANT_CAPS.items()}               # others: an hour
 RETRY_AFTER_CAP = 600                 # seconds: never wait longer than this for one 429
@@ -271,6 +285,44 @@ def since_problem(value: str, now: dt.datetime | None) -> str | None:
     return None
 
 
+def activity_day_query(day: dt.date) -> str:
+    """The first page's query for one UTC day, exactly as approved (L1)."""
+    return f"startDateTime='{day.isoformat()}T00:00:00.000Z'&endDateTime='{day.isoformat()}T23:59:59.999Z'"
+
+
+def activity_day_problem(day: dt.date, now: dt.datetime | None) -> str | None:
+    """Why a day can't be asked for, or None. The whole day must be inside Microsoft's 28 days, by Microsoft's time."""
+    if now is None:
+        return "can't be checked: Microsoft's time isn't known yet"
+    start = dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc)
+    if start > now:
+        return "is after today by Microsoft's time"
+    if start < now - ACTIVITY_WINDOW:
+        return "starts more than 28 days before Microsoft's time"
+    return None
+
+
+def activity_query_problem(query: str, now: dt.datetime | None, continuation: str | None) -> str | None:
+    """Why the activity events call's query may not be sent, or None: it must be one whole day inside the window, or
+    the previous page's token unchanged and in quotes, with nothing before or after it. Compared as raw text, never
+    decoded, so nothing can hide in an encoding. Never repeats the query."""
+    if query.startswith("continuationToken="):
+        if continuation is None:
+            return "carries a continuationToken, and the previous page returned none"
+        if not ACTIVITY_TOKEN.match(continuation) or query != f"continuationToken='{continuation}'":
+            return "must be exactly the continuationToken the previous page returned, in single quotes"
+        return None
+    match = ACTIVITY_DAY.match(query)
+    if match is None or match.group(1) != match.group(2):
+        return "must be one whole UTC day in the approved format"
+    try:
+        day = dt.date.fromisoformat(match.group(1))
+    except ValueError:
+        return "must be one whole UTC day in the approved format"
+    problem = activity_day_problem(day, now)
+    return f"asks for a day that {problem}" if problem else None
+
+
 def _query_value(value: bool | int | str) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -301,13 +353,16 @@ def param_problem(kind: str, value: str, continuation: str | None) -> str | None
     return "has no allowed form"
 
 
-def build_url(name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | None = None) -> str:
+def build_url(name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | str | None = None) -> str:
+    """`query` is a mapping, encoded here; the activity events call's (L1) is its exact text, sent as it is."""
     call = ALLOWED_CALLS.get(name)
     if call is None:
         raise NotAllowedCall(f"{name!r} is not in ALLOWED_CALLS. Nothing was sent.")
     path = call.path.replace("{id}", ident or "")
     url = "https://" + call.host + path            # always an allowed host; check_request() confirms it again
-    return url + (f"?{_query_text(query)}" if query else "")
+    if isinstance(query, str) != call.activity:
+        raise NotAllowedCall(f"{name}: the query isn't in the form this call takes. Nothing was sent.")
+    return url + (f"?{query if isinstance(query, str) else _query_text(query)}" if query else "")
 
 
 def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.datetime | None = None,
@@ -332,7 +387,11 @@ def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.
         raise NotAllowedCall(f"{where} is not in ALLOWED_CALLS. Nothing was sent.")
     if parts.fragment:
         raise NotAllowedCall(f"{where}: no fragment allowed. Nothing was sent.")
-    pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    if call.activity:
+        problem = activity_query_problem(url.partition("?")[2], now, continuation)
+        if problem:
+            raise NotAllowedCall(f"{where}: the query {problem}. Nothing was sent.")
+    pairs = [] if call.activity else urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
     params = dict(call.params)
     for key, value in pairs:
         if key in call.since:
@@ -369,11 +428,12 @@ def check_request(name: str, method: str, url: str, body: bytes | None, now: dt.
             raise NotAllowedCall(f"{where}: the body must be 1 to {BATCH_SIZE} workspace IDs. Nothing was sent.")
 
 
-REVIEWED_METHODS = ["GET"] * 10 + ["POST"] * 2      # C4b: 3 scanner GETs and 7 tenant GETs; sign-in and getInfo POST
+REVIEWED_METHODS = ["GET"] * 11 + ["POST"] * 2      # 3 scanner GETs, 7 tenant GETs (C4b), the activity events (L1);
+                                                    # sign-in and getInfo POST
 
 
 def self_check() -> None:
-    """The allow-list itself: ten GETs and exactly two POSTs (sign-in and getInfo), the three hosts, every call's
+    """The allow-list itself: eleven GETs and exactly two POSTs (sign-in and getInfo), the three hosts, every call's
     token going to its own host, https only. Run before .env is read."""
     methods = sorted(c.method for c in ALLOWED_CALLS.values())
     if methods != REVIEWED_METHODS or {c.host for c in ALLOWED_CALLS.values()} != set(ALLOWED_HOSTS) \
@@ -392,6 +452,9 @@ def self_check() -> None:
     paged = {name for name, c in ALLOWED_CALLS.items() if CONTINUATION in dict(c.params).values()}
     if paged != set(FABRIC_CALLS):
         raise ScanStopped("only the three Fabric list calls may take a continuationToken; the allow-list says otherwise")
+    if ALLOWED_CALLS.get(ACTIVITY_CALL) != Call("GET", POWERBI_HOST, PBI_ADMIN + "/activityevents", activity=True) \
+            or [name for name, c in ALLOWED_CALLS.items() if c.activity] != [ACTIVITY_CALL]:
+        raise ScanStopped("the activity events call isn't the one the owner approved; the allow-list says otherwise")
 
 
 # ---------------------------------------------------------------- secrets and messages
@@ -647,7 +710,7 @@ class AdminApiScanner:
         return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---- the one sending function
-    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | None = None,
+    def _send(self, name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | str | None = None,
               body: bytes | None = None, content_type: str | None = None) -> Response:
         call = ALLOWED_CALLS.get(name)
         if call is None:
@@ -726,7 +789,7 @@ class AdminApiScanner:
                 self.server_started_at = server.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # ---- one call, with retries
-    def _call(self, name: str, ident: str | None = None, query: Mapping[str, bool | str] | None = None,
+    def _call(self, name: str, ident: str | None = None, query: Mapping[str, bool | int | str] | str | None = None,
               body: bytes | None = None) -> object:
         throttled = server = 0
         renewed = False
@@ -888,6 +951,40 @@ class AdminApiScanner:
             raise ScanError("an app ID isn't a GUID", "refused")
         return _values(self._call("appUsers", app_id), "appUsers")
 
+    # ---- the activity capture (L1)
+    def read_activity_day(self, day: dt.date, max_pages: int, on_page: Callable[[list], None]) -> str | None:
+        """One UTC day of the activity log, page by page: each page's events go to on_page, which counts them, and are
+        then dropped. Returns why the day was cut short, or None. Raises ScanError or a Refused as other calls do; the
+        pages read before that were already counted, so the capture marks the day partial. Ends only when Microsoft
+        returns no token: an empty page can still have one."""
+        name = ACTIVITY_CALL
+        self._bearer("powerbi")                                  # Microsoft's time comes with the sign-in
+        problem = activity_day_problem(day, self.server_now())
+        if problem:
+            raise ScanError(f"not asked for: the day {problem}", "refused")
+        seen: set[str] = set()
+        self._continuation.pop(name, None)
+        try:
+            for page in range(max_pages):
+                token = self._continuation.get(name)
+                data = self._call(name, query=f"continuationToken='{token}'" if token else activity_day_query(day))
+                events = data.get("activityEventEntities") if isinstance(data, dict) else None
+                if not isinstance(events, list):
+                    raise ScanError(f"{name} answered something that isn't a list of events", "refused")
+                on_page(events)
+                following = data.get("continuationToken")
+                if following is None or following == "":
+                    return None
+                if not (isinstance(following, str) and ACTIVITY_TOKEN.match(following)):
+                    raise ScanError(f"{name} answered a continuationToken Countersign doesn't accept", "refused")
+                if following in seen:
+                    raise ScanError(f"{name} answered the same continuationToken twice", "refused")
+                seen.add(following)
+                self._continuation[name] = following            # memory only: never saved or printed
+            return CALL_LIMIT_REASON
+        finally:
+            self._continuation.pop(name, None)
+
     def call_record(self) -> dict:
         """Calls this run made, by kind, with their times (UTC, to the second): saved in the scan, so the next run's
         budget counts them."""
@@ -900,6 +997,7 @@ class AdminApiScanner:
         return self._responses.record()
 
 
+CALL_LIMIT_REASON = "stopped at the limit of calls (activity_capture.max_calls)"
 TENANT_PART_CALLS = {"tenant_settings": "tenantSettings", "connections": "connections", "gateways": "gateways",
                      "capacities": "capacities", "pipelines": "pipelines", "apps": "apps"}
 
@@ -1074,9 +1172,33 @@ def tenant_dry_run_lines(project, parts: Mapping[str, bool], *, max_pages: int, 
     return lines
 
 
+def activity_dry_run_lines(project, days: list[dt.date], *, max_calls: int) -> list[str]:
+    """Every call a real activity capture (L1) would make, in order, making none. The days are by this computer's
+    clock; a real run works them out from Microsoft's time at sign-in."""
+    c = ALLOWED_CALLS
+    first = ["  GET  " + build_url(ACTIVITY_CALL, query=activity_day_query(day)) for day in days]
+    path = first[0].partition("?")[0]
+    if len(first) > 4:
+        first = first[:2] + [f"       ... one call for each day in between ({len(first) - 3} more)"] + first[-1:]
+    return ["Dry run, activity capture, adapter powerbi_admin_api (real tenant, read only): nothing will be called.",
+            key_status(project), "Would call, in order:",
+            f"  POST {c['token'].host}/<tenant>/oauth2/v2.0/token   sign in for Power BI (scope "
+            "analysis.windows.net/powerbi/api); its Date header gives Microsoft's time"] + first + [
+            f"{path}?continuationToken='<exactly the token the previous page returned>'",
+            f"       only when a page returns a token; at most {max_calls} calls in all (activity_capture.max_calls), "
+            "retries aside",
+            f"{len(days)} UTC day{'' if len(days) == 1 else 's'}, today included, by this computer's clock; a real run "
+            "uses Microsoft's time.",
+            f"Budget: {ACTIVITY_CALL} {BUDGET[ACTIVITY_CALL]} an hour (Microsoft's limit of "
+            f"{ACTIVITY_CAPS[ACTIVITY_CALL]} less 10%).",
+            "Kept: counts by day, item and activity name. Never kept: people, addresses, browsers, names of items.",
+            "No other call can be made (ALLOWED_CALLS in scripts/powerbi_admin_api.py). Run again with --live to "
+            "capture."]
+
+
 def prior_calls_from(saved_scans: Iterable[dict], now: dt.datetime, clock_now: float) -> dict[str, list[float]]:
-    """Clock times (before clock_now) of calls that real scans and tenant captures (C4b) saved in the last hour made,
-    for the budget."""
+    """Clock times (before clock_now) of calls that real scans, tenant captures (C4b) and activity captures (L1) saved in
+    the last hour made, for the budget."""
     prior: dict[str, list[float]] = {}
     for saved in saved_scans:
         if saved.get("adapter") != AdminApiScanner.name:

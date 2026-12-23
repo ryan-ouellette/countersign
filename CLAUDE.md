@@ -94,7 +94,8 @@ only signed metadata counts. This repo is the reference implementation on public
   classified restricted. Scans are saved only in the git-ignored `scans/service/`, never in the ledger. The real
   Microsoft client (`scripts/powerbi_admin_api.py`, step C1b) makes only the calls in its `ALLOWED_CALLS` (sign-in,
   the four scanner calls and, from C4b, seven read-only tenant calls: tenant settings, connections, gateways,
-  capacities, pipelines, apps, app users; no write call), refuses offline and in CI before reading `.env`, reads its three
+  capacities, pipelines, apps, app users; and, from L1, the read-only activity events call, whose person fields are dropped
+  before anything is saved; no write call), refuses offline and in CI before reading `.env`, reads its three
   `POWERBI_` keys from `.env` only, never prints a secret or token, and runs only when the owner runs
   `scan_service.py --live` by hand; the pipeline never reaches a tenant. Never make a real Power BI or Microsoft
   call while building or testing: use the fixture and the fake transport (`tests/fake_powerbi.py`). A value with a
@@ -102,6 +103,8 @@ only signed metadata counts. This repo is the reference implementation on public
   restricted as a whole, worked out when a scan is read; the built-in patterns can't be switched off. The tenant
   capture (`scan_service.py --tenant --live`) saves to the git-ignored `scans/tenant/`; it never saves credential
   details, and security group names and IDs, capacity admins, pipeline and app users and app publishers are restricted.
+  The activity capture (`scan_service.py --activity --live`, L1) saves daily counts by item and activity name to the
+  git-ignored `scans/activity/`; no event is ever saved, and no person field is ever read.
 - **Power BI model files are read only, from an allow-list.** `scripts/scan_model.py` reads PBIP semantic model folders
   on disk (`adapters.model_source`: `none` or `pbip_folder`; `model_source.folders`) and calls no service. It opens only
   `definition.pbism`, `.platform`, `definition/**/*.tmdl` and the `Copilot/` files named in
@@ -195,6 +198,7 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/scan_shape.py` + `fixtures/powerbi_service/field_names.json` | The structure check (C2, Part A): a saved scan's shape against the fixture (`scan_service.py --compare-fixture`) and the shape of each answer a live run records (`responses_seen`). Field paths, types and counts only; a key or header name not in `field_names.json` shows as unlisted, so nothing from a tenant is printed |
 | `scripts/powerbi_admin_api.py` | The real Power BI scanner client (C1b): the host and call allow-lists, client credentials sign-in (token in memory only), the call budget (10% under Microsoft's hourly caps), retries (429, 5xx, timeouts), stops (401 twice, 403, refused sign-in), the dry run, and from C2 a record of each answer's shape (never a value). From C4b: the three hosts (the Fabric one GET only), two scopes (a Power BI token and a Fabric token, each sent only to its own host), the seven tenant calls, paging (a continuation token only as the previous page gave it; `$top` and `$skip`) and per-minute budgets for the Fabric calls. Tested only through `tests/fake_powerbi.py` with the network blocked |
 | `scripts/countersign_core/tenant_capture.py` + `fixtures/powerbi_service/contoso/tenant/` | The tenant capture (C4b, `scan_service.py --tenant`): tenant settings, connections and gateways shared with the scanner, capacities, pipelines, apps and app users; each part present, partial or missing with why (a failed call is never an empty list); credential details and public keys never saved; classification (security groups, admins, users, publishers and non-Boolean/Integer setting values restricted, plus the identity patterns); counts; the content fingerprint; `--setting-names` (Microsoft's catalogue, never state or a value); saved in the git-ignored `scans/tenant/`, pruned per adapter and tenant (`tenant_capture.keep_runs`). No rules yet |
+| `scripts/countersign_core/activity_capture.py` + `fixtures/powerbi_service/contoso/activity/` | The activity capture (L1, `scan_service.py --activity`): how often each item was used, counts only. `READ_FIELDS` is the whole list of event fields ever looked at; days present, partial or missing with why, and settled 24 hours after they end; `best_days` (each day once, from its best capture), `prune` by day (`activity_capture.keep_days`), `USE_KINDS` (what each activity name means as use), `--activity-names`. Saved in the git-ignored `scans/activity/`, never in the ledger, never sent to AI |
 | `fixtures/powerbi_service/contoso/` | The made-up fixture tenant (`contoso.example`), in the shape of Microsoft's scanner responses; `api/responses.json` holds the recorded responses the real client's tests use |
 | `docs/setup/powerbi-trial-tenant.md` | The tenant setup checklist for the real scan: app registration, security group, 30-day secret, tenant settings, `.env` keys, first dry run and `--live` run |
 | `scripts/countersign_core/catalog_rules.py` + `docs/catalog_checks.md` | The catalog checks (C8a, commit 3), `scan_catalog.py --checks`: R-061, R-060 checks 1 to 4 (3: types and units only, `formula_fit.py`, C8c), R-052, R-059, R-053, R-063 notes, on the newest saved read and the configured models, worked out each time; links read from `Countersign_MetricLink` annotations (`pbip_model.metric_link_of`, in no fingerprint); the fixture's `expected_checks.json` compared in the pipeline. Findings never name a person, a description or a formula, and never reach AI or the ledger |
@@ -226,7 +230,18 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: Connectors phase, step C8 (the catalog) done
+## Current work: L1, lineage in both directions
+
+`docs/plans/lineage.md` (approved 2026-12-23 with the owner's answers; five commits). **Commit 1 is built:** the activity capture
+(`scan_service.py --activity`, `countersign_core/activity_capture.py`): the one new Microsoft call, exactly as approved (one whole UTC day
+per request inside Microsoft's 28 days, or exactly the next page's token, compared as raw text by `activity_query_problem`), counted in memory
+into daily counts by item and activity name, with no person field ever read; a missing or partial day never counts as complete or zero;
+overlapping captures count each day once (`best_days`); settings `activity_capture` (`days` 3, today included, so one is always
+settled; `max_calls`; `keep_days`); the made-up log in `fixtures/powerbi_service/contoso/activity/`; four safety checks in the new group
+`lineage`; and section 9h of the trial tenant doc. The owner runs the captures by 2027-01-02 and keeps `scans/` until commit 5.
+Next: commit 2 (the graph and the upstream side), starting with the drafting-level fix.
+
+## Earlier: Connectors phase, step C8 (the catalog) done
 
 Side step (2026-12-05): getting the repo ready to go public. A README and a LICENSE (all rights reserved) were
 added, and the docs and tests say "the owner" instead of a name. The history rewrite and the switch to public

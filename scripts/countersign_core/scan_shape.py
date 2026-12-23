@@ -39,7 +39,8 @@ NOT_JSON = "not JSON"
 WORD = re.compile(r"(?:@odata\.)?[A-Za-z][A-Za-z0-9_.\-]{0,63}")   # an OData annotation (@odata.context) too (C4b)
 SCAN_CALLS = ("token", "modified", "getInfo", "scanStatus", "scanResult")
 TENANT_CALLS = ("token", "tenantSettings", "connections", "gateways", "capacities", "pipelines", "apps", "appUsers")
-CALLS = SCAN_CALLS + TENANT_CALLS[1:]
+ACTIVITY_CALLS = ("token", "activityEvents")          # the activity capture (L1)
+CALLS = SCAN_CALLS + TENANT_CALLS[1:] + ACTIVITY_CALLS[1:]
 ANY_CALL, ANY_FABRIC_CALL = "any call", "any Fabric call"
 
 
@@ -285,7 +286,7 @@ def responses_lines(saved: dict, root: Path | None, vocabulary: Vocabulary,
                      "workspace IDs, a scan ID, a scan status, a scan result); a run with any other answer stops or "
                      "fails its batch.")
         return lines
-    shared = [ANY_CALL] + ([ANY_FABRIC_CALL] if calls != SCAN_CALLS else [])
+    shared = [ANY_CALL] + ([ANY_FABRIC_CALL] if calls == TENANT_CALLS else [])
     for call in list(calls) + shared:
         real, fix = seen.get(call) or {}, fixture.get(call) or {}
         if not real and not fix:

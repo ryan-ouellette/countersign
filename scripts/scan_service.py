@@ -58,6 +58,19 @@ The tenant capture (Connectors C4b), on its own, never inside a scan; saved in s
                                                              make a real capture's tenant settings the baseline (R-070):
                                                              scans/tenant/baseline.json, git-ignored; the newest real
                                                              capture with its tenant settings present by default
+The activity capture (lineage step L1), on its own; counts only, saved in scans/activity/ (git-ignored):
+    python scripts/scan_service.py --activity --dry-run          the calls a real capture would make; none made
+    python scripts/scan_service.py --activity --live [--days 28] read the real tenant's activity log and keep daily counts
+                                                             by item and activity (needed on every real run); people
+                                                             are never read or saved. --days: 1 to 28, today included
+    python scripts/scan_service.py --activity                with the fixture adapter: read the made-up log
+    python scripts/scan_service.py --activity --list         saved captures, newest first (--show RUN_ID: one of them)
+    python scripts/scan_service.py --activity --activity-names [RUN_ID]
+                                                             Microsoft's activity names in a capture, with counts
+    python scripts/scan_service.py --activity --compare-fixture [RUN_ID]
+                                                             the answers' shape against the recorded one: field names
+                                                             and types only, never a value
+    python scripts/scan_service.py --activity --if-configured    for the pipeline: never reaches a real tenant
 A capture's RUN_ID may be given whole or as its last six characters (for example a6a1a0).
     python scripts/scan_service.py --tenant --if-configured  for the pipeline: never reaches a real tenant
 
@@ -75,6 +88,7 @@ from pathlib import Path
 from typing import Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from countersign_core import activity_capture  # noqa: E402
 from countersign_core import scan_changed  # noqa: E402
 from countersign_core import scan_store  # noqa: E402
 from countersign_core import service_scan as scan  # noqa: E402
@@ -208,10 +222,10 @@ def _texts(node) -> list[str]:
 
 
 def _recent_saved(project: Project) -> list[dict]:
-    """Saved real-tenant scans and tenant captures (C4b), newest first, for the call budget (only their call times
-    are read)."""
+    """Saved real-tenant scans, tenant captures (C4b) and activity captures (L1), newest first, for the call budget (only
+    their call times are read)."""
     found = []
-    for where in (scan_store.SCANS_DIR, scan_store.TENANT_DIR):
+    for where in (scan_store.SCANS_DIR, scan_store.TENANT_DIR, scan_store.ACTIVITY_DIR):
         for run_id in scan_store.runs(project, where)[:20]:
             if f"-{REAL}-" in run_id:
                 try:
@@ -330,9 +344,21 @@ def main(argv: list[str] | None = None, *, transport=None, env: Mapping[str, str
     parser.add_argument("--setting-names", nargs="?", const="", metavar="RUN_ID",
                         help="with --tenant: Microsoft's setting catalogue in a capture (names, titles, groups, property "
                              "names and types); never state, scope, groups or values")
+    parser.add_argument("--activity", action="store_true",
+                        help="the activity capture (L1) instead of a scan: how often each item was used, counts only; "
+                             "saved in scans/activity/")
+    parser.add_argument("--days", type=int, metavar="N",
+                        help="with --activity: UTC days to read, today included, 1 to 28 (activity_capture.days otherwise)")
+    parser.add_argument("--activity-names", nargs="?", const="", metavar="RUN_ID",
+                        help="with --activity: Microsoft's activity names in a capture, with counts")
     args = parser.parse_args(argv)
     project = Project()
 
+    if args.activity:
+        return activity_command(project, args, transport=transport, env=env, clock=clock)
+    if args.days is not None or args.activity_names is not None:
+        print("--days and --activity-names go with --activity.", file=sys.stderr)
+        return 1
     if args.tenant:
         return tenant_command(project, args, transport=transport, env=env, clock=clock)
     if args.setting_names is not None or args.set_baseline is not None:
@@ -729,6 +755,159 @@ def _capture_and_save(project, source, requested, limits, block, unclassified_as
     removed = tenant_capture.prune(project, int(block["keep_runs"]), protect=tenant_rules.protected_runs(project))
     print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI."
           + (f" Removed {len(removed)} older capture{'' if len(removed) == 1 else 's'} (keep_runs {block['keep_runs']})."
+             if removed else ""))
+    return 0 if saved.get("complete") is True else 1
+
+
+# ---------------------------------------------------------------- the activity capture (lineage step L1)
+
+NOT_WITH_ACTIVITY = TENANT_ONLY_WITH_SCAN + ("tenant", "setting_names", "set_baseline")
+
+
+def _resolve_activity(project: Project, run_id: str | None) -> str:
+    """A saved activity capture, whole or by its last six characters; without one, the newest real tenant's."""
+    found = activity_capture.runs(project)
+    if not run_id:
+        newest = next((r for r in found if f"-{REAL}-" in r), None)
+        if newest is None:
+            raise scan_store.ScanStoreError("No saved real-tenant activity capture yet: run python scripts/scan_service.py "
+                                            "--activity --live first (docs/setup/powerbi-trial-tenant.md, 9h), or name a "
+                                            "RUN_ID.")
+        return newest
+    ending = [r for r in found if r.endswith("-" + run_id)]
+    if len(ending) > 1:
+        raise scan_store.ScanStoreError(f"{len(ending)} saved activity captures end in {run_id}; give the whole run ID")
+    return ending[0] if ending else run_id
+
+
+def _activity_shape_lines(project: Project, run_id: str) -> list[str]:
+    """--activity --compare-fixture: the answers this capture saw against the recorded one. No event is saved, so only
+    the shapes recorded while it ran can be compared."""
+    from countersign_core import scan_shape
+    saved = activity_capture.load(project, run_id)
+    lines = [f"Structure check: activity capture {run_id} ({saved.get('adapter')}) against "
+             f"{activity_capture.FIXTURE_ACTIVITY_FILE.as_posix()}",
+             "Field names and types only. No value, name or ID is printed; a key that isn't in "
+             f"{scan_shape.VOCABULARY_FILE.as_posix()} shows as {scan_shape.UNLISTED}.", ""]
+    lines += scan_shape.responses_lines(saved, project.root, scan_shape.load_vocabulary(project.root),
+                                        calls=scan_shape.ACTIVITY_CALLS)
+    return lines + ["", "No value was printed."]
+
+
+def activity_command(project: Project, args, *, transport=None, env: Mapping[str, str] | None = None,
+                     clock: scan.Clock | None = None) -> int:
+    """--activity: capture, dry run, list, show, the activity names or the shape check. A real tenant is reached only
+    with the real adapter, --live, offline mode off and the .env keys, run by hand; the pipeline never reaches one."""
+    used = [f"--{name.replace('_', '-')}" for name in NOT_WITH_ACTIVITY if getattr(args, name, None) not in (None, False)]
+    if used:
+        print(f"{', '.join(used)} can't be used with --activity.", file=sys.stderr)
+        return 1
+    if args.days is not None and not 1 <= args.days <= activity_capture.MAX_DAYS:
+        print(f"--days must be 1 to {activity_capture.MAX_DAYS}: Microsoft keeps {activity_capture.MAX_DAYS} days, today "
+              "included. Nothing was read.", file=sys.stderr)
+        return 1
+    from countersign_core.scan_shape import VocabularyError
+    try:
+        lines = None
+        if args.activity_names is not None:
+            run_id = _resolve_activity(project, args.activity_names)
+            lines = activity_capture.activity_names_lines(activity_capture.load(project, run_id))
+        elif args.compare_fixture is not None:
+            lines = _activity_shape_lines(project, _resolve_activity(project, args.compare_fixture))
+        elif args.show:
+            lines = activity_capture.summary_lines(activity_capture.load(project, _resolve_activity(project, args.show)))
+        elif args.list:
+            lines = []
+            for run_id in activity_capture.runs(project):
+                saved = activity_capture.load(project, run_id)
+                days = saved.get("days") or []
+                read = sum(1 for d in days if d.get("state") != activity_capture.MISSING)
+                lines.append(f"{run_id}  {'complete' if saved.get('complete') is True else 'INCOMPLETE'}  "
+                             f"{read} of {len(days)} days read")
+            lines = lines or ["No saved activity captures yet."]
+        if lines is not None:
+            for line in lines:
+                print(line)
+            return 0
+    except (scan_store.ScanStoreError, VocabularyError) as e:
+        print(e, file=sys.stderr)
+        return 1
+
+    try:
+        adapter = load_setting(project, "adapters.service_scanner")
+        block = load_setting(project, "activity_capture")
+        patterns = scan.identity_patterns_for(project)
+    except SettingsError as e:
+        print(f"Activity capture stopped before anything was read.\n{e}", file=sys.stderr)
+        return 1
+    if adapter == "none":
+        print("No activity capture is configured (adapters.service_scanner is none in "
+              f"{project.rel(project.settings)}).")
+        return 0 if args.if_configured else 1
+    days, max_calls = args.days or int(block["days"]), int(block["max_calls"])
+    label = ADAPTER_LABEL.get(adapter, adapter)
+    if adapter == REAL and args.if_configured:
+        print(f"Adapter {label}: real activity captures run only by hand: python scripts/scan_service.py --activity "
+              "--live. The pipeline never reaches a tenant.")
+        return 0
+    if adapter == REAL and (args.dry_run or not args.live):
+        import powerbi_admin_api as api            # imported only for the real adapter; no call in a dry run
+        for line in api.activity_dry_run_lines(project, activity_capture.days_to_read(scan.utc_now(), days),
+                                               max_calls=max_calls):
+            print(line)
+        if not args.dry_run:
+            print("Nothing was captured: a real tenant is captured only with --live.")
+        return 0
+    if args.dry_run:
+        print(f"Dry run, activity capture, adapter {label}: nothing will be read or saved.")
+        print(f"It would read {days} UTC day{'' if days == 1 else 's'}, today included, with at most {max_calls} calls "
+              "(the fixture answers these itself; no network).")
+        print(f"It would save daily counts to {project.rel(scan_store.scans_dir(project, scan_store.ACTIVITY_DIR))}/ "
+              "(git-ignored). People are never read or saved. Nothing is sent to AI.")
+        return 0
+
+    print(f"Activity capture, adapter {label}")
+    try:
+        if adapter != REAL:
+            source = activity_capture.FixtureActivity(project.root / activity_capture.FIXTURE_ACTIVITY_FILE)
+            return _read_activity_and_save(project, source, days, max_calls, block, patterns)
+        import powerbi_admin_api as api
+        real_clock = clock or scan.Clock()
+        prior = api.prior_calls_from(_recent_saved(project), dt.datetime.now(dt.timezone.utc), real_clock.now())
+        try:
+            source = api.connect(project, transport=transport, env=env, clock=real_clock, notify=print,
+                                 prior_calls=prior, max_budget_wait=600)
+        except scan.ScanStopped as e:
+            print(f"Activity capture stopped: {api.scrub(str(e))}", file=sys.stderr)
+            return 1
+        with scan_store.run_lock(project):               # one real scan or capture at a time
+            return _read_activity_and_save(project, source, days, max_calls, block, patterns, api.scrub, source.secrets)
+    except scan_store.ScanStoreError as e:
+        print(f"Activity capture stopped before anything was read: {e}", file=sys.stderr)
+        return 1
+
+
+def _read_activity_and_save(project, source, days, max_calls, block, patterns, scrub=lambda text, _secrets=(): text,
+                            secrets_of=lambda: []) -> int:
+    try:
+        record = activity_capture.run_capture(source, days, max_calls=max_calls, patterns=patterns,
+                                              notify=lambda m: print(scrub(m, secrets_of())))
+    except scan.ScanStopped as e:
+        print(f"Activity capture stopped: {scrub(str(e), secrets_of())}\nNothing was saved.", file=sys.stderr)
+        return 1
+    secrets = secrets_of()
+    try:
+        path = activity_capture.save(project, record, secrets=secrets)
+    except scan_store.ScanStoreError as e:
+        print(f"Activity capture finished but was not saved: {e}", file=sys.stderr)
+        return 1
+    saved = activity_capture.load(project, record["run_id"])       # every count printed comes from the saved file
+    for line in activity_capture.summary_lines(saved):
+        print(scrub(line, secrets))
+    keep_days = int(block["keep_days"])
+    removed = activity_capture.prune(project, keep_days)
+    print(f"Saved {project.rel(path)} (git-ignored). Nothing was sent to AI or the ledger."
+          + (f" Removed {len(removed)} capture{'' if len(removed) == 1 else 's'} no longer needed (keep_days {keep_days})."
              if removed else ""))
     return 0 if saved.get("complete") is True else 1
 

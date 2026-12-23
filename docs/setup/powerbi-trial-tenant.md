@@ -445,13 +445,61 @@ d) **An app and a pipeline.** Publish an app from **Sales Demo** to yourself onl
 **Switch back:** set the adapter back to `fixture` (save without formatting). `git status` should show
 `organization.yml` unchanged.
 
+## 9h. The activity capture (lineage step L1)
+
+The activity capture reads Microsoft's activity log and keeps **counts only**: how often each report, dashboard, model and
+app was used, by day and by kind of activity. It is saved in `scans/activity/` (git-ignored). Every event in the log names a
+person, so each page is counted in memory and dropped: user names, addresses, browsers and names of items are never read
+from it, so they can't be saved. The call and the plan are in `docs/plans/lineage.md`, sections 2 and 9.
+
+**Microsoft keeps 28 days,** so this is the one capture that can't be repeated after the trial ends.
+
+1. Use the tenant on purpose first (`docs/plans/lineage.md`, section 9, steps 1 to 4), and wait about two hours. Most events
+   appear within 30 minutes to an hour.
+2. Set `adapters.service_scanner: powerbi_admin_api` locally (as in 9) and look at the calls. None is made:
+
+   ```powershell
+   python scripts\scan_service.py --activity --dry-run --days 28
+   ```
+
+   Check that the address matches section 2.1 of the plan. `.env` should show all three keys set.
+3. Capture. Expect about 28 calls, or a few more:
+
+   ```powershell
+   python scripts\scan_service.py --activity --live --days 28
+   ```
+
+   Expect "Days read: 28 of 28 (26 settled, 2 not settled)". A day is settled 24 hours after it ends (UTC).
+4. See what came back. Both print names of activities or fields, and counts, never a value:
+
+   ```powershell
+   python scripts\scan_service.py --activity --activity-names
+   ```
+
+   ```powershell
+   python scripts\scan_service.py --activity --compare-fixture
+   ```
+
+5. Capture again a day or more later: late events are picked up and the last days settle. Overlaps never count twice.
+6. Set the adapter back to `fixture`. `git status` should show `organization.yml` unchanged.
+
+| If it says | It means |
+|---|---|
+| 403 on activityEvents | the read-only admin API setting is off for the scanner's group, or the app has Power BI permissions that need admin consent (sections 4, 5 and 7) |
+| A day is missing or partial | that day couldn't be read whole, and the reason is shown. It is never shown as zero use. Run again |
+| 400 on every day | Microsoft refused the form of the call. Stop and report the error code: nothing was saved wrongly |
+| The hourly budget is used up | at most 180 calls an hour, counted across runs. Wait and run again |
+
 ## 10. When the trial ends
 
+**Keep the whole `scans\` folder until lineage step L1 is finished** (commit 5 of `docs/plans/lineage.md`): its later commits
+run on the saved scans, tenant captures and activity captures, which can't be taken again.
+
 Delete the client secret and the app registration in Entra ID, remove the three values from `.env`, set the adapter
-back to `fixture` or `none`, and delete the saved scans in `scans/service/`. If you ran the RLS test (9e b), remove its
+back to `fixture` or `none`. Once L1 is finished, delete the saved scans in `scans/service/`. If you ran the RLS test (9e b), remove its
 roles and the test group, and any owning-team lines in your local `organization.yml`. If you ran 9f b, delete the "Finance - Reports" workspace and the "Certifiers Test" group, and turn Certification off.
 If you ran 9g, delete the "PROD - Public Data" connection; the saved captures in `scans/tenant/` keep working for the
-later rules (delete them when you no longer need them).
+later rules (once L1 is finished, delete them when you no longer need them).
 
 ## Later: stronger than a secret
 
@@ -467,6 +515,11 @@ approved change. The enterprise edition keeps credentials in Key Vault (N-005).
 - [GetScanResult](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/workspace-info-get-scan-result)
 - [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)
 - [Power BI REST API overview](https://learn.microsoft.com/en-us/rest/api/power-bi/) (throttling: 429 with Retry-After)
+
+For the activity capture (9h):
+
+- [Get Activity Events](https://learn.microsoft.com/en-us/rest/api/power-bi/admin/get-activity-events)
+- [Operation list](https://learn.microsoft.com/en-us/fabric/admin/operation-list) (the activity names)
 
 For the tenant capture (9g):
 

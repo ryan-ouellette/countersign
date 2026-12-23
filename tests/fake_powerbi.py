@@ -67,14 +67,19 @@ class FakeTransport:
     each following the continuationToken the previous one gave; pipelines and apps by $top and $skip; app users by
     app ID. The Fabric sign-in answers token_fabric; script it with the key "token:fabric". endless: Fabric calls that
     always answer one more page (for the page limit). tenant_override: call name -> a list of answers to use instead
-    of the fixture file's."""
+    of the fixture file's.
+
+    The activity events call (L1) is answered from fixtures/powerbi_service/contoso/activity/ by day, and a next page only
+    for the exact token text a page gave, compared undecoded. activity: day (days before server_time) -> pages to use
+    instead."""
 
     def __init__(self, script: dict[str, list[str]] | None = None,
                  statuses: tuple[str, ...] = ("scanStatus_notstarted", "scanStatus_succeeded"),
                  generated: int | None = None, planted: str = FAKE_SECRET,
                  status_for_batch: dict[int, tuple[str, ...]] | None = None, token_lifetime: int | None = None,
                  server_time: dt.datetime | None = None, date_header: bool = True,
-                 endless: tuple[str, ...] = (), tenant_override: dict[str, list[dict]] | None = None):
+                 endless: tuple[str, ...] = (), tenant_override: dict[str, list[dict]] | None = None,
+                 activity: dict[int, list[dict]] | None = None):
         self.script = {k: list(v) for k, v in (script or {}).items()}
         self.statuses, self.status_for_batch = statuses, status_for_batch or {}
         self.generated, self.planted, self.token_lifetime = generated, planted, token_lifetime
@@ -84,6 +89,10 @@ class FakeTransport:
         self.tenant = {name: json.loads((TENANT / file).read_text(encoding="utf-8"))["answers"]
                        for name, file in TENANT_FILES.items()}
         self.tenant.update(tenant_override or {})
+        log = json.loads((FIXTURE / "activity" / "activityevents.json").read_text(encoding="utf-8"))
+        self.activity = {int(back): [log["answers"][n] for n in numbers] for back, numbers in log["days"].items()}
+        if activity is not None:
+            self.activity = activity
         self.app_users = json.loads((TENANT / "app_users.json").read_text(encoding="utf-8"))["by_app"]
         self.fixture = scan.FixtureScanner(FIXTURE, now=lambda: self.server_time)
         self.requests: list[api.Request] = []
@@ -168,6 +177,26 @@ class FakeTransport:
             body = answers[0]
         return api.Response(200, self.headers_of(entry), json.dumps(body).encode("utf-8"))
 
+    def activity_answer(self, raw_query: str) -> api.Response:
+        entry = RESPONSES["activityEvents_200"]
+        body = None
+        if raw_query.startswith("continuationToken='") and raw_query.endswith("'"):
+            token = raw_query[len("continuationToken='"):-1]
+            for pages in self.activity.values():
+                for n, page in enumerate(pages[:-1]):
+                    if page.get("continuationToken") == token:
+                        body = pages[n + 1]
+        else:
+            days = [back for back in range(28) if raw_query == api.activity_day_query(
+                self.server_time.date() - dt.timedelta(days=back))]
+            if days:
+                body = (self.activity.get(days[0]) or [{"activityEventEntities": [], "continuationUri": None,
+                                                        "continuationToken": None, "lastResultSet": True}])[0]
+        if body is None:
+            return api.Response(400, {"Content-Type": "application/json"},
+                                b'{"error": {"code": "BadRequest", "message": "Bad activity query."}}')
+        return api.Response(200, self.headers_of(entry), json.dumps(body).encode("utf-8"))
+
     def send(self, request: api.Request) -> api.Response:
         self.requests.append(request)
         name = self.identify(request)
@@ -186,6 +215,8 @@ class FakeTransport:
         if name == "token":
             return self.recorded("token_fabric" if fabric_sign_in else "token")
         query = dict(urllib.parse.parse_qsl(parts.query))
+        if name == api.ACTIVITY_CALL:
+            return self.activity_answer(request.url.partition("?")[2])
         if name in api.TENANT_CALLS:
             return self.tenant_answer(name, query, parts.path)
         if name == "modified":

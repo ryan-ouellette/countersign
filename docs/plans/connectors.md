@@ -100,4 +100,5 @@ step, C1c, built while the trial tenant is still up so it can be tested against 
 C1c (`docs/plans/service_scan_identities.md`): every text value is also checked against identity patterns; a
 match restricts the whole value. Masking (a copy with the name replaced) waits for C6.
 
-Source connectors (Snowflake, Fabric) and lineage across systems follow C8 (R-051 second phase, R-064).
+Source connectors (Snowflake, Fabric) and lineage across systems follow C8 (R-051 second phase, R-064). Lineage comes first:
+**L1** is `docs/plans/lineage.md` (approved 2026-12-23, five commits). Commit 1, the activity capture, is built.

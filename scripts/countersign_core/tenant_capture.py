@@ -30,7 +30,6 @@ import copy
 import datetime as dt
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -395,27 +394,8 @@ def content_fingerprint(record: Mapping) -> str:
 # ---------------------------------------------------------------- the store (scans/tenant/, git-ignored)
 
 def save(project: Project, record: dict, secrets: Iterable[str] = ()) -> Path:
-    """Write one capture whole (temporary file, then rename). Refused unless git ignores the file, and when a secret
-    or anything shaped like a bearer token is in the text. Adds run_id to `record`."""
-    started = dt.datetime.strptime(record["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-    run_id = scan_store.new_run_id(record["adapter"], scan_store.after_saved(project, started, TENANT_DIR))
-    folder = scan_store.scans_dir(project, TENANT_DIR)
-    target = folder / f"{run_id}.json"
-    if not scan_store.is_git_ignored(project, target):
-        raise scan_store.ScanStoreError(f"{project.rel(target)} is not git-ignored, so the capture was not saved: it "
-                                        "is a tenant's metadata and must never be committed. Add scans/ to .gitignore")
-    out = {"capture_format": record.get("capture_format", CAPTURE_FORMAT), "run_id": run_id,
-           **{k: v for k, v in record.items() if k not in ("capture_format", "run_id")}}
-    text = json.dumps(out, indent=1, ensure_ascii=False) + "\n"
-    problems = scan_store.secret_problems(text, secrets)
-    if problems:
-        raise scan_store.ScanStoreError("the capture was not saved because " + " and ".join(problems))
-    folder.mkdir(parents=True, exist_ok=True)
-    temporary = folder / f".{run_id}.json.part"
-    temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, target)
-    record["run_id"] = run_id
-    return target
+    """Write one capture whole into scans/tenant/ (scan_store.save_capture). Adds run_id to `record`."""
+    return scan_store.save_capture(project, record, TENANT_DIR, secrets)
 
 
 def runs(project: Project) -> list[str]:
