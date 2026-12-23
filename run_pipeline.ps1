@@ -57,6 +57,7 @@ Invoke-Step "Power BI model checks (findings on the made-up model are expected; 
 Invoke-Step "Governance catalog read (read only, no network; the adapter in organization.yml)" { & $venvPython scripts\scan_catalog.py --read --if-configured }
 Invoke-Step "Catalog checks (findings on the made-up catalog are expected; a different result fails)" { & $venvPython scripts\scan_catalog.py --checks --if-configured --expect-fixture }
 Invoke-Step "Lineage (each Power BI table back to its source; files only; a different result for the demo models fails)" { & $venvPython scripts\scan_lineage.py --checks --if-configured --expect-fixture }
+Invoke-Step "Lineage picture (docs/lineage/fec_lineage.svg matches a fresh one; writes nothing)" { & $venvPython scripts\scan_lineage.py --svg FEC --check }
 Invoke-Step "AI drafting for Power BI items (dry run: counts only, nothing is sent)" { & $venvPython scripts\draft_model.py draft --dry-run --if-configured }
 Invoke-Step "Governance check (rubric as code)" { & $venvPython scripts\check_governance.py }
 $verifyArgs = @("scripts\sign.py", "verify")

@@ -13,6 +13,12 @@ planned, and everything deferred from commit 2 is in. What differs from the plan
 the owner's), so its page shows "it has no visuals"; the demo's Contoso Sales tables now show "An owner is set in the catalog", because the
 made-up catalog has owners for its metrics; counts of use sit outside the saved graph's content, because they move every day; and
 `--scan-counts` prints a few more counts.
+**Commit 4 is built** (the view): 2017 test methods and 201 safety checks. What differs from the plan: `--svg` takes the model's name, so the
+code names no model; on a map, a chain that never branches is one box that names every step; the maps by source and by consumer show a
+table's status inside its box; the coverage screen opens on a list of every model; one file holds at most 300 pictures of each kind and says
+what it left out; and the content policy names the page's one script and style by hash. The FEC visuals weren't there yet: once they are,
+`--svg FEC` has to be run again. Colors picked to fit the palette: brick for a broken chain, slate for no source, dark clay for partly
+traced, and darker shades of sage and teal for text, because sage on white is only 3.9 to 1.
 
 L1 answers two questions for every Power BI item. Upstream: where does this table's data come from? Downstream: what uses it? Code
 works out both from files, the dbt manifest and saved captures, and shows them in one HTML page you can demo.
@@ -744,7 +750,7 @@ You update the document; these are proposals. The new numbers follow R-095, the 
 | **1. Activity capture** | the call, `--activity`, the store, the fixture, 4 safety checks, setup section 9h | built by Dec 29 |
 | **2. Graph, upstream** | the all-sources reader, statuses, settings, records, owners, `--build` and `--checks`, Contoso Supply and Contoso Coffee, the drafting-level fix | January |
 | **3. Service side and downstream** (built) | scanned models, report files, reports, apps, use, at risk, `--scan-counts`, your FEC visuals, and everything deferred from commit 2 (the list below) | January |
-| **4. The view** | HTML, the FEC SVG in the README, the Status section | January |
+| **4. The view** (built) | HTML, the FEC SVG in the README, the Status section | January |
 | **5. Your real run** | counts only, activity names settled, the fixture corrected to the real shapes | after your captures |
 
 **Deferred from commit 2 to commit 3, all built there** (the owner's note, 2026-12-23: nothing deferred gets lost):

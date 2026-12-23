@@ -226,6 +226,23 @@ def _model_checks(status) -> None:
                "measures, never a description, expression or path, and are never sent to AI or written to the ledger.")
 
 
+def _lineage(status) -> None:
+    section = status.lineage
+    st.subheader("Lineage")
+    if section.problem:
+        st.warning(f"Not checked: {section.problem}")
+    else:
+        for line in section.models:
+            st.write(line)
+        (st.success if section.overall == "passed" else st.error if section.overall == "failed" else st.warning)(
+            section.rollup_line)
+        st.write(section.scan_line)
+    st.write(f"Newest view: {section.view}. Open it in a browser" if section.view else
+             "No view yet: python scripts/scan_lineage.py --view")
+    st.caption("Worked out from files on disk each time this screen is read. A view shows what was true when it was made. "
+               "Nothing is sent to AI or written to the ledger.")
+
+
 def _safety(status) -> None:
     section = status.safety
     st.subheader("AI safety")
@@ -265,6 +282,7 @@ def render() -> None:
     _tenant_capture(status)
     _service_rules(status)
     _model_checks(status)
+    _lineage(status)
     _catalog(status)
     _safety(status)
     st.caption(f"Read at {generated_at()}. This screen only displays information; nothing here changes a file.")

@@ -7164,7 +7164,8 @@ def _():
 
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
                    "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
-                   "countersign_core/report_files.py", "scan_lineage.py")
+                   "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
+                   "countersign_core/lineage_draw.py", "scan_lineage.py")
 
 
 def _lineage(name: str, tables: dict[str, str], **options):
@@ -7302,7 +7303,8 @@ def _():
                 if name in ("open", "read_text", "read_bytes", "fdopen", "urlopen"):
                     opens.append((rel, name))
     assert opens == [("countersign_core/lineage_readers.py", "read_bytes"), ("countersign_core/lineage_store.py", "read_text"),
-                     ("countersign_core/lineage_store.py", "read_text")], f"file reads: {opens}"
+                     ("countersign_core/lineage_store.py", "read_text"), ("countersign_core/lineage_store.py", "read_text")], \
+        f"file reads: {opens}"
     from countersign_core import lineage_readers as readers
     project = _scan_project("lineage_files")
     outside = TMP / "lineage_outside.json"
@@ -7538,6 +7540,137 @@ def _():
     with contextlib.redirect_stdout(out):
         assert scan_lineage.scan_counts(project, None) == 1, "no scan isn't a failure"
     return f"{len(queries)} queries, 2 models, reports, a dashboard, an app and an activity, each with a planted name: only numbers and fixed words printed"
+
+
+# ---- lineage, the view (L1, commit 4)
+
+HOSTILE = ("</title><script>steal()</script>", "\"><img src=x onerror=steal()>", "'-steal()-'", "</style><svg onload=steal()>",
+           "]]><a href=//evil.example>x</a>", "javascript:steal()", "&lt;b&gt;&#60;")
+
+
+def _hostile_view(name: str):
+    """(the project, its page, one picture) for a model, a scan and settings whose every name is markup or code."""
+    _fake_powerbi()
+    from tests import fake_lineage as fl
+    from countersign_core import lineage_draw, lineage_view
+    consumers = [{"id": "c", "name": HOSTILE[0], "kind": HOSTILE[1], "uses": "metadata", "owner": HOSTILE[2],
+                  "models": ["pbi:*", "svc:*"]}]
+    model = fl.scan_model(10, HOSTILE[0], {HOSTILE[1]: fl.db(HOSTILE[2]), HOSTILE[3]: fl.db("Good")}, {HOSTILE[4]: "SUM(x[k])"})
+    space = {"id": fl.guid(1), "name": HOSTILE[5], "datasets": [model], "reports": [fl.scan_report(20, HOSTILE[6] + HOSTILE[0], 10)]}
+    project, report, _ = _downstream(name, [space], consumers=consumers, owners=[{"match": "svc:*", "owner": HOSTILE[1]}],
+                                     warehouses=[{**fl.WAREHOUSE, "label": HOSTILE[0]}])
+    view = lineage_view.build(report)
+    return project, lineage_draw.page(view), lineage_draw.picture(view.models[-1].picture, alone=True)
+
+
+@check("lineage", "the lineage page makes no request: no outside address, and a content policy that refuses everything else")
+def _():
+    from html.parser import HTMLParser
+    from countersign_core import lineage_draw
+    _, page, _ = _hostile_view("lineage_view_requests")
+    asks: list[str] = []
+
+    class Look(HTMLParser):
+        policy = None
+
+        def handle_starttag(self, tag, attrs):
+            got = dict(attrs)
+            if got.get("http-equiv", "").lower() == "content-security-policy":
+                Look.policy = got["content"]
+            asks.extend(f"{tag} {k}" for k, v in attrs if k in ("src", "href", "xlink:href", "action", "data", "srcset", "poster",
+                                                                "formaction", "background", "ping") or k.startswith("on") or k == "style")
+            if tag in ("link", "img", "iframe", "object", "embed", "base", "a", "image", "use", "audio", "video", "foreignobject"):
+                asks.append(tag)
+            if got.get("http-equiv", "").lower() == "refresh":
+                asks.append("refresh")
+    Look().feed(page)
+    assert not asks, f"the page has {sorted(set(asks))}"
+    parts = dict(p.strip().split(" ", 1) for p in Look.policy.split(";"))
+    assert parts["default-src"] == "'none'" and parts["base-uri"] == "'none'" and parts["form-action"] == "'none'", parts
+    assert set(parts) == {"default-src", "style-src", "script-src", "base-uri", "form-action"}, f"policy: {parts}"
+    for name, text in (("script-src", lineage_draw.SCRIPT), ("style-src", lineage_draw.PAGE_CSS)):
+        assert parts[name] == f"'{lineage_draw._hash(text)}'", f"{name} isn't exactly the page's own"
+    assert page.index("Content-Security-Policy") < page.index("<style>"), "the policy comes after what it governs"
+    own = lineage_draw.SCRIPT + lineage_draw.PAGE_CSS
+    for word in ("fetch", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "@import", "http:", "https:", "//", "url(", "eval", "innerHTML",
+                 "insertAdjacentHTML", "document.write", "location", "localStorage"):
+        assert word not in own, f"the page's own script or style has {word}"
+    return "no element or attribute that loads anything; policy default-src 'none', with the one style and script named by hash"
+
+
+@check("lineage", "names in the lineage page and picture are escaped, so a table's name can't run as code")
+def _():
+    import xml.etree.ElementTree as ET
+    from html.parser import HTMLParser
+    from countersign_core import lineage_draw
+    _, page, svg = _hostile_view("lineage_view_escaped")
+    seen: list[str] = []
+    said: list[str] = []
+
+    class Look(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            seen.append(tag)
+
+        def handle_data(self, data):
+            said.append(data)
+    Look().feed(page)
+    assert seen.count("script") == 1 and "img" not in seen and "a" not in seen, "a name became an element"
+    assert page.count("<script>") == 1 and page.count("</style>") == 1
+    everything = "".join(said)
+    for name in HOSTILE[:4]:
+        assert name in everything, f"{name!r} isn't shown as text, so this proves nothing"
+    assert not any(h in lineage_draw.SCRIPT for h in HOSTILE)
+    tree = ET.fromstring(svg)                               # broken markup would stop here
+    tags = {e.tag.rpartition("}")[2] for e in tree.iter()}
+    assert tags <= {"svg", "g", "rect", "path", "text", "title", "style"}, f"the picture has {tags}"
+    keys = {k for e in tree.iter() for k in e.attrib}
+    assert not {k for k in keys if k.startswith("on") or "href" in k}, keys
+    odd = lineage_draw.esc("a\u202eb\x00c\x1b")
+    assert odd == "a b c ", f"direction and control characters stay: {odd!r}"
+    return f"{len(HOSTILE)} hostile names as tables, models, reports, owners and labels: shown as text, never as markup"
+
+
+@check("lineage", "a committed lineage picture holds only a public model, with no path, person or database name")
+def _():
+    import contextlib
+    import io
+    from countersign_core import model_levels
+    from countersign_core.identity import GitSigners
+    from countersign_core.pbip_model import models_from_settings, read_model
+    from countersign_core.settings import load_setting
+    from countersign_core.service_scan import identity_patterns_for
+    import scan_lineage
+    project = _Project(PROJECT_ROOT)
+    plan, patterns = models_from_settings(project), identity_patterns_for(project)
+    read = {c: read_model(c, f, plan.max_bytes, patterns) for c, f in plan.folders}
+    public = {read[c].key for c, level in model_levels.levels(project, plan, read).items() if level.effective == "public"}
+    folder = PROJECT_ROOT / "docs" / "lineage"
+    pictures = sorted(folder.glob("*")) if folder.is_dir() else []
+    assert pictures, "there is no committed picture to check"
+    block = load_setting(project, "lineage")
+    hidden = {str(s[k]) for w in block["warehouses"] for s in w["sources"] for k in ("server", "database") if s.get(k)}
+    manifest = project.manifest
+    if manifest.is_file():
+        nodes = json.loads(manifest.read_text(encoding="utf-8"))
+        hidden |= {str(n["database"]) for part in ("nodes", "sources") for n in nodes[part].values() if n.get("database")}
+    hidden |= {word for p in GitSigners(project).people().values() for word in (p.name, p.email) if word}
+    for path in pictures:
+        assert path.name.endswith("_lineage.svg"), f"{path.name} isn't a lineage picture"
+        assert path.name.removesuffix("_lineage.svg") in public, f"{path.name}: that model isn't public"
+        text = path.read_text(encoding="utf-8")
+        words = " ".join(re.findall(r">([^<>]+)</t(?:ext|itle)>", text)) + " " + " ".join(re.findall(r'aria-label="([^"]*)"', text))
+        assert len(words) > 200, "no words were found in it, so this proves nothing"
+        assert not re.search(r"\\|[A-Za-z]:/|\w+/\w+/|://|@", words), f"{path.name} has a path or an address"
+        assert not patterns.found_in(words), f"{path.name} has a person in it"
+        own = path.name.removesuffix("_lineage.svg")        # the public model may share its name with a database: the name stays
+        found = [h for h in hidden - {own} if re.search(rf"(?<![\w-]){re.escape(h)}(?![\w-])", words, re.IGNORECASE)]
+        assert not found, f"{path.name} names a person, a server or a database"
+    private, _, _ = _lineage("lineage_svg_private", {"T": "Contoso.Feed(1)"})
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        code = scan_lineage.svg(private, "Test", False)
+    assert code == 1 and "isn't a public model" in said.getvalue() and not (private.root / "docs").exists(), "a private model was drawn"
+    return f"{len(pictures)} picture: {', '.join(p.name for p in pictures)}; a model with no level is refused and nothing is written"
 
 
 def main() -> None:

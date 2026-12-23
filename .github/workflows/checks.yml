@@ -87,6 +87,9 @@ jobs:
       - name: Lineage (each Power BI table back to its source; a different result for the demo models fails)
         run: python scripts/scan_lineage.py --checks --if-configured --expect-fixture
 
+      - name: Lineage picture (the committed one matches a fresh one; writes nothing)
+        run: python scripts/scan_lineage.py --svg FEC --check
+
       - name: AI drafting for Power BI items (dry run; nothing is sent, no model is called)
         run: python scripts/draft_model.py draft --dry-run --if-configured
 

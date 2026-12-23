@@ -15,6 +15,11 @@ Usage (from the project root):
     python scripts/scan_lineage.py --scan-counts [RUN_ID]   one saved Service scan's lineage in numbers only: never a name, an ID
                                                    or a path. Without RUN_ID, the newest scan of adapters.service_scanner; a
                                                    named scan is judged as of its own time (scan_service.py --list)
+    python scripts/scan_lineage.py --view [--where NAME]    draw it all as one page, scans/lineage/view.html (git-ignored). The
+                                                   page loads nothing from the network. Open it in a browser
+    python scripts/scan_lineage.py --svg NAME      draw one public model as docs/lineage/<name>_lineage.svg, which may be
+                                                   committed. Any other model is refused
+        --check                                    write nothing; exit 3 when the committed picture is out of date
     python scripts/scan_lineage.py --list          saved graphs, newest first
     python scripts/scan_lineage.py --if-configured for the pipeline: with no model configured, say so and exit 0
 
@@ -22,7 +27,7 @@ Statuses: traced, declared source, partly traced, broken chain, no source, could
 "not checked", which never counts as passed.
 
 Exit code 1 when the settings are invalid, nothing is configured (without --if-configured) or the graph can't be saved; 3 when
---expect-fixture finds a difference; 4 when a Power BI data file is tracked or staged. Findings aren't errors (0).
+--expect-fixture or --svg --check finds a difference; 4 when a Power BI data file is tracked or staged. Findings aren't errors (0).
 """
 
 from __future__ import annotations
@@ -32,8 +37,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from countersign_core import lineage_rules, lineage_store, rules, scan_store  # noqa: E402
+from countersign_core import lineage_draw, lineage_rules, lineage_store, lineage_view, model_levels, rules, scan_store  # noqa: E402
+from countersign_core.pbip_model import models_from_settings  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
+from countersign_core.quiet_write import write_text_if_changed  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 from scan_model import data_file_guard  # noqa: E402
 
@@ -101,6 +108,81 @@ def scan_counts(project: Project, run_id: str | None) -> int:
     lines = lineage_rules.count_lines(report)
     print("\n".join(lines))
     return 1 if report.scanned.problem else 0
+
+
+def public_models(project: Project, report) -> set[str]:
+    """The keys of the models whose names may leave this computer: public in model_source.folders, with nothing wrong with that
+    level. A model with no level, one from lineage.extra_folders and a scanned one never are."""
+    plan = models_from_settings(project)
+    read = {configured: model for (configured, _), (_, model) in zip(plan.folders, report.built.models)}
+    return {read[configured].key for configured, level in model_levels.levels(project, plan, read).items()
+            if level.effective == "public" and level.problem is None}
+
+
+def view(project: Project, where: str | None) -> int:
+    try:
+        report = lineage_rules.run(project, links=_links(project))
+    except SettingsError as e:
+        print(f"Settings problem, nothing drawn:\n{e}")
+        return 1
+    if report.problem:
+        print(f"Not checked: {report.problem}")
+        return 1
+    drawn = lineage_view.build(report, where)
+    if not drawn.models:
+        print(f"No configured model folder or scanned model is named {where}")
+        return 1
+    public = not report.scan_rows and {r.model_key for r in report.rows} <= public_models(project, report)
+    try:
+        saved = lineage_store.save_view(project, lineage_draw.page(drawn, public))
+    except lineage_store.LineageStoreError as e:
+        print(f"Not saved: {e}")
+        return 1
+    print(HEADER)
+    print(f"View saved: {project.rel(saved)}. {len(drawn.models)} models, {sum(len(m.tables) for m in drawn.models)} tables, "
+          f"{len(drawn.sources)} sources, {len(drawn.consumers)} consumers. Open it in a browser")
+    for line in drawn.left_out:
+        print(f"  Not in it: {line}")
+    if not public:
+        print("  It can name your organization's tables. Git ignores it; think before you send it to anyone")
+    return 0
+
+
+def svg(project: Project, name: str, check: bool) -> int:
+    """The one picture that may be committed."""
+    try:
+        report = lineage_rules.run(project)
+    except SettingsError as e:
+        print(f"Settings problem, nothing drawn:\n{e}")
+        return 1
+    if report.problem:
+        print(f"Not checked: {report.problem}")
+        return 1
+    rows = [r for r in report.rows if lineage_view.named(r, name)]
+    keys = {r.model_key for r in rows}
+    if len(keys) != 1:
+        print(f"No configured model folder is named {name}" if not keys else f"More than one model folder is named {name}")
+        return 1
+    key, public = keys.pop(), public_models(project, report)
+    drawn = lineage_view.committed(report, key)
+    if key not in public or drawn is None:
+        print(f"Refused: {rows[0].model} " + ("isn't a public model (model_source.folders), and this picture is committed" if key not in public
+                                              else "couldn't be read"))
+        return 1
+    others = {r.model for r in report.rows if r.key in drawn.boxes and r.model_key not in public}
+    if others:
+        print(f"Refused: it reads {', '.join(sorted(others))}, which isn't a public model, and this picture is committed")
+        return 1
+    path = project.root / "docs" / "lineage" / f"{key}_lineage.svg"
+    text = lineage_draw.picture(drawn, alone=True) + "\n"
+    if check:
+        if lineage_store.same_text(path, text):
+            print(f"{project.rel(path)} is up to date.")
+            return 0
+        print(f"{project.rel(path)} is out of date, or isn't there. Draw it again: python scripts/scan_lineage.py --svg {name}")
+        return 3
+    print(f"{project.rel(path)}: " + ("written" if write_text_if_changed(path, text) else "unchanged"))
+    return 0
 
 
 def run(project: Project, checks: bool, where: str | None, if_configured: bool, expect_fixture: bool) -> int:
@@ -193,16 +275,24 @@ def main() -> None:
     parser.add_argument("--expect-fixture", action="store_true", help="with --checks: compare with expected_lineage.json")
     parser.add_argument("--where", metavar="NAME", help="only the model whose folder is NAME")
     parser.add_argument("--scan-counts", nargs="?", const="", metavar="RUN_ID", help="one saved scan in numbers only")
+    parser.add_argument("--view", action="store_true", help="draw it all as one page, scans/lineage/view.html")
+    parser.add_argument("--svg", metavar="NAME", help="draw one public model as docs/lineage/<name>_lineage.svg")
+    parser.add_argument("--check", action="store_true", help="with --svg: write nothing; exit 3 when the committed picture is out of date")
     parser.add_argument("--list", action="store_true", help="saved graphs, newest first")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: nothing configured exits 0")
     args = parser.parse_args()
-    if sum((args.build, args.checks, args.list, args.scan_counts is not None)) > 1:
-        parser.error("--build, --checks, --scan-counts and --list are separate runs")
+    if sum((args.build, args.checks, args.list, args.view, args.scan_counts is not None, args.svg is not None)) > 1:
+        parser.error("--build, --checks, --scan-counts, --view, --svg and --list are separate runs")
+    if args.check and args.svg is None:
+        parser.error("--check goes with --svg")
     if args.expect_fixture and (not args.checks or args.where):
         parser.error("--expect-fixture goes with --checks, for every model")
     project = Project()
     if args.scan_counts is not None:
         sys.exit(scan_counts(project, args.scan_counts or None))
+    if args.view or args.svg is not None:
+        guard = data_file_guard(project)
+        sys.exit(guard if guard is not None else view(project, args.where) if args.view else svg(project, args.svg, args.check))
     if args.list:
         found = lineage_store.runs(project)
         print("\n".join(found) if found else "No saved lineage graphs yet: python scripts/scan_lineage.py --build")

@@ -3,7 +3,9 @@
 Countersign follows every Power BI table back to its source and says whether the trail holds (`model.table.lineage`, R-051).
 It works from files on disk only: the model's files, your dbt manifest, and records of what was loaded and exported. It opens no
 data, uses no network, sends nothing to AI and writes nothing to the ledger. It does the same for the models in the newest saved
-Power BI Service scan, and lists what uses each model. A picture of all this comes in the next step of `docs/plans/lineage.md`.
+Power BI Service scan, lists what uses each model, and draws it all as one page.
+
+![The FEC demo model, from the original source to what uses each table](lineage/fec_lineage.svg)
 
 ## Running it
 
@@ -21,6 +23,40 @@ python scripts/scan_lineage.py --checks --where "Contoso Supply"
 `--where` takes a model folder's name or a scanned model's name. It also prints what uses the model.
 
 The graph is saved in the git-ignored `scans/lineage/`, only when it says something new. `--list` shows the saved ones.
+
+## The view
+
+```powershell
+python scripts/scan_lineage.py --view
+```
+
+This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL` for one model only.
+
+| Screen | What it shows |
+|---|---|
+| Coverage | each model's counts, then every table with its status, what it was traced to, the kind of query and the owner. Filter by status, owner or a word. Picking a table shows its trace, what built the table it stops at, and what the owner can do |
+| Map | **By model:** where each table comes from. **By source:** every table that reads one source, for when a source changes. **By consumer:** from a report, app or tool back to its sources |
+| Table | every path back, what uses the table, why it matters and the owner's to-do list |
+
+- **Lines:** solid is recorded or read from a query, wavy is declared in settings, dashed is a gap. Every status has an icon and its
+  name, and every gap a dashed border, so nothing depends on color.
+- **Steps in one box:** on a map, a chain that never branches is one box that names every step. The table's page shows each step alone.
+- **"What built it?"** says No only where Countersign looked. A view is always "Not checked", because nothing reads a warehouse yet.
+- **It loads nothing.** The page's content policy refuses every network request, and names are always shown as text.
+- **It can name your organization's tables.** Git ignores it, but it is one file and easy to email. It says so at the top.
+- **Very large tenants:** one file holds at most 300 pictures of each kind. The page and the command say what was left out.
+
+**The one picture that may be committed** is of a public model:
+
+```powershell
+python scripts/scan_lineage.py --svg FEC
+```
+
+It writes `docs/lineage/fec_lineage.svg`, from files on disk only: nothing from a scan or the catalog. A model without the level public in
+`model_source.folders` is refused, and so is one that reads such a model. The pipeline and CI compare the committed picture with a
+fresh one, so draw it again after changing the model, its report or its sources.
+
+The review app's Status screen shows the counts and where the newest view is.
 
 ## The six statuses
 
@@ -143,4 +179,4 @@ settings), move a file out of a personal location, or connect a warehouse. Accep
 ## What is never shown
 
 People, file paths, server names, formulas, and anything in a web address after its host. The saved graph can still name your
-tables, so it stays out of git.
+tables, so it stays out of git, and so does the view.

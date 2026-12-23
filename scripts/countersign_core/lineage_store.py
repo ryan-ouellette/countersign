@@ -3,6 +3,8 @@
     save(project, report, keep)     the file written, or None when the newest saved graph says the same
     runs(project)                   saved graphs, newest first
     load(project, run)              one of them
+    save_view(project, html)        scans/lineage/view.html, the page --view writes: always the newest, and git-ignored too
+    view_made(project)              when that page was made, or None
     expected(project)               the made-up models' expected results, committed with their records
     expected_rows(project)          the model files' rows from them
 
@@ -12,6 +14,7 @@ in the inputs part, outside the content fingerprint, so building twice from the 
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -76,6 +79,35 @@ def save(project: Project, report: LineageReport, keep: int) -> Path | None:
     for old in _saved(project)[:-keep]:
         old.unlink()
     return path
+
+
+def same_text(path: Path, text: str) -> bool:
+    """Whether a committed file says exactly this, whatever line endings git gave it."""
+    try:
+        return path.read_text(encoding="utf-8") == text
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def view_file(project: Project) -> Path:
+    return folder(project) / "view.html"
+
+
+def save_view(project: Project, html: str) -> Path:
+    path = view_file(project)
+    if not is_git_ignored(project, path):
+        raise LineageStoreError(f"{project.rel(path)} is not git-ignored, so the view was not saved: it can name your "
+                                "organization's tables. Add scans/ to .gitignore")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(".view.html.part")
+    temporary.write_bytes(html.encode("utf-8"))
+    os.replace(temporary, path)
+    return path
+
+
+def view_made(project: Project) -> dt.datetime | None:
+    path = view_file(project)
+    return dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc) if path.is_file() else None
 
 
 def expected(project: Project) -> dict:

@@ -25,6 +25,9 @@ Sections, each of which carries a `problem` instead of failing when its source i
     model_checks  the checks on Power BI model files (C5): each configured model, one line of counts per check, then
                 failed and not checked findings. Worked out from the model files each time the screen is read (nothing
                 saved from here); findings name tables, columns and measures, never a description, expression or path
+    lineage     where each Power BI table comes from (L1): the counts for the model files and, apart, for the scanned models,
+                the R-051 line, and the path of the newest view (scan_lineage.py --view). Worked out from files on disk each
+                time the screen is read; nothing is saved from here, and tables are counted, not named
     catalog     the governance catalog (C8a): adapter, the newest saved read of it (when, complete or not, too old
                 or not), counts, people counted (never named), and what changed since the read before it; then the
                 catalog checks (catalog_rules), worked out on read: one line per check and group, failed and not
@@ -74,7 +77,7 @@ def _without_title(markdown: str) -> str:
         lines = lines[1:]
     return "\n".join(lines).lstrip("\n")
 
-from . import ledger
+from . import ledger, lineage_rules, lineage_store
 from . import rules
 from . import scan_changed
 from . import scan_store
@@ -268,6 +271,16 @@ class ServiceRulesSection:
 
 
 @dataclass
+class LineageSection:
+    problem: str | None = None            # why nothing was traced
+    models: list[str] = field(default_factory=list)          # one line of counts per model on disk
+    overall: str = rules.NOT_CHECKED
+    rollup_line: str = ""
+    scan_line: str = ""                   # the scanned models, counted apart
+    view: str | None = None               # the newest view's path and when it was made
+
+
+@dataclass
 class ModelChecksSection:
     problem: str | None = None            # why no model was checked (adapter none, settings, no folders)
     adapter: str = ""
@@ -307,6 +320,7 @@ class Status:
     metric_links: list[str] = field(default_factory=list)     # which catalog metric each measure is: counts per model (C8c)
     catalog_entries: list[str] = field(default_factory=list)  # what is signed for the catalog, and whether it holds it (C8d)
     last_catalog_write: str = ""
+    lineage: LineageSection = field(default_factory=LineageSection)
 
     @property
     def business_owner_signing(self) -> bool:
@@ -518,6 +532,30 @@ def _model_checks(project: Project) -> ModelChecksSection:
     return section
 
 
+def _lineage(project: Project) -> LineageSection:
+    section = LineageSection()
+    try:
+        report = lineage_rules.run(project)
+    except SettingsError as e:
+        section.problem = "the settings can't be read: " + (e.problems[0] if e.problems else str(e))
+        return section
+    made = lineage_store.view_made(project)
+    section.view = f"{project.rel(lineage_store.view_file(project))}, made {friendly_time(made)}" if made else None
+    if report.problem:
+        section.problem = report.problem
+        return section
+    section.models = [lineage_rules.model_line(name, automatic, report.rows) for name, automatic in report.models]
+    section.rollup_line = report.rollup_line()
+    counts = report.counts(report.rows)
+    section.overall = next((s for s in (rules.FAILED, rules.NOT_CHECKED) if counts[s]), rules.PASSED if report.rows else rules.NOT_CHECKED)
+    if report.scanned.problem:
+        section.scan_line = f"Service models: not checked: {report.scanned.problem}"
+    else:
+        made_up = " (made up)" if report.scanned.stand_in else ""
+        section.scan_line = f"Service scan of {friendly_time(report.scanned.as_of)}{made_up}: {report.rollup_line(scan=True)}"
+    return section
+
+
 def _pbi_signing(project: Project) -> tuple[list[str], list[str]]:
     try:
         found = pbi_items.report(project)
@@ -619,7 +657,8 @@ def build_status(project: Project | None = None, identity: Identity | None = Non
                   allowed, signers, _safety(project), dbt.access.describe(), source_name,
                   project.rel(project.settings), signing_problems, _service_scan(project), _service_rules(project),
                   _tenant_capture(project), _model_checks(project), *_pbi_signing(project), model_write_log.last_write(project),
-                  _catalog(project), _link_signing(project), _entry_signing(project), catalog_write_log.last_write(project))
+                  _catalog(project), _link_signing(project), _entry_signing(project), catalog_write_log.last_write(project),
+                  _lineage(project))
 
 
 def generated_at() -> str:

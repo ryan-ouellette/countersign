@@ -102,6 +102,8 @@ class Warehouse:
     load_problem: str | None = None
     export_problem: str | None = None
     has_records: bool = False                                            # a manifest or a load record is configured
+    has_dbt: bool = False
+    has_loads: bool = False
     notes: list[str] = field(default_factory=list)
     inputs: dict[str, str] = field(default_factory=dict)                 # times only: never part of the graph
 
@@ -192,7 +194,8 @@ def _read_exports(project: Project, wh: Warehouse, rel: str) -> None:
 
 def read_warehouse(project: Project, entry: dict) -> Warehouse:
     wh = Warehouse(entry["name"], entry["label"], [lineage_pattern(s) for s in entry["sources"]])
-    wh.has_records = bool(entry["dbt_manifest"] or entry["load_records"])
+    wh.has_dbt, wh.has_loads = bool(entry["dbt_manifest"]), bool(entry["load_records"])
+    wh.has_records = wh.has_dbt or wh.has_loads
     if entry["dbt_manifest"]:
         _read_dbt(project, wh, entry["dbt_manifest"])
     for record in entry["load_records"]:
@@ -238,6 +241,7 @@ class _Builder:
         self.hidden_keys = {key: f"pbi:(name not shown {i})" for i, key in enumerate(hidden, 1)}
         hidden = sorted({uid for wh in self.warehouses for uid in wh.nodes if patterns.found_in(uid)})
         self.hidden_ids = {uid: f"(name not shown {i})" for i, uid in enumerate(hidden, 1)}
+        self.looked: dict[str, list[tuple[str, str, str]]] = {}          # a warehouse table -> what_built's answers
 
     def table_key(self, t: Table) -> str:
         """The table's own key; a number in its place when a person is inside its name."""
@@ -301,6 +305,7 @@ class _Builder:
     def _loaded(self, wh: Warehouse, key: str, schema: str, name: str, shown: str, ref: SourceRef | None, why: str) -> None:
         """What fills a table no dbt model builds: a load record, a declared source, or nothing."""
         record = wh.loads.get(_low((schema, name)))
+        self.looked[key] = self._what_built(wh, record is not None, self.graph.nodes[key].kind == DBT_KINDS["source"])
         if record is not None:
             self.graph.link(self._loaded_file(wh, record[1], schema, name), key, "loads", BY_RECORD, "load records")
             return
@@ -314,6 +319,20 @@ class _Builder:
                                                  + "; ".join(p for p in (wh.dbt_problem, wh.load_problem) if p)))
         else:
             self.graph.end(key, End(BROKEN_END, f"reached {shown}; {why}", "table"))
+
+    @staticmethod
+    def _what_built(wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False) -> list[tuple[str, str, str]]:
+        """(question, Yes, No or Not checked, why) about one warehouse table no dbt model builds. No is said only where
+        Countersign looked. Nothing reads a warehouse itself yet, so its views and its query history are never a No."""
+        def asked(question: str, there: bool, problem: str | None, what: str, found: bool, yes: str, no: str):
+            if found:
+                return question, "Yes", yes
+            return (question, "No", no) if there and not problem else (question, "Not checked", problem or f"no {what} in settings")
+        dbt = asked("Built by a dbt model?", bool(wh and wh.has_dbt), wh.dbt_problem if wh else None, "dbt manifest", False, "",
+                    "dbt only reads it, as a source" if dbt_source else "no match in the dbt manifest")
+        load = asked("Loaded by a recorded load?", bool(wh and wh.has_loads), wh.load_problem if wh else None, "load records", loaded,
+                     "a load record names it", "no load record names it")
+        return [dbt, ("A view?", "Not checked", "no reader for the warehouse itself yet"), load]
 
     def _loaded_file(self, wh: Warehouse, file: str, schema: str, name: str) -> str:
         if self.patterns.found_in(file):
@@ -419,6 +438,7 @@ class _Builder:
         key = f"wh:?{self._hash(ref.key)}:{o.schema.lower()}.{name.lower()}"
         self.graph.add(Node(key, "warehouse table", shown, fingerprint=fingerprint([ref.key, o.schema.lower(), name.lower()]),
                             source=label))
+        self.looked[key] = self._what_built(None)
         entry = self.declared_for(ref, schema=o.schema, table=name)
         if entry is not None:
             self.declare(entry, key)

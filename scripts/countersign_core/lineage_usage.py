@@ -32,6 +32,7 @@ from .report_files import COLUMN, Page, Report, read_report
 
 AT_RISK, POSSIBLY, NO_RISK = "At risk", "Possibly at risk", "No known risk"
 RISKS = (AT_RISK, POSSIBLY, NO_RISK)
+ON_DISK, NO_PAGE, MODEL_ONLY = "a file on disk", "no page was read", "the scan doesn't say which table reads it"
 
 
 @dataclass
@@ -202,7 +203,7 @@ def _report_pages(builder, down: _Down, report: Report, model: Model, tables: Ta
         risks.append(tables.risk(None)[0])
         usage.not_listed.append(f"Fields of the report {name}: {report.problem}")
     worst = next((r for r in RISKS if r in risks), NO_RISK)
-    usage.built.append(Use("report", name, worst, "a file on disk", "" if report.pages else "no page was read"))
+    usage.built.append(Use("report", name, worst, ON_DISK, "" if report.pages else NO_PAGE))
 
 
 # ---------------------------------------------------------------- what is linked to catalog metrics
@@ -268,7 +269,7 @@ def _scan_uses(down: _Down, scanned: Scanned, m: ScanModel, tables: Tables, usag
             add("app", a.name, "", f"svc:app:{a.id}")
     for other in scanned.models:
         if other.key in m.feeds and not any(u.kind == "model" and u.name == other.label for u in usage.built):
-            add("model", other.label, "", other.key, "the scan doesn't say which table reads it")
+            add("model", other.label, "", other.key, MODEL_ONLY)
 
 
 def _scan_seen(scanned: Scanned, m: ScanModel, usage: Usage) -> None:
