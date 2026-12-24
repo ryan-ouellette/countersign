@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-24T00:04:09",
+  "checked_at": "2026-12-24T12:22:48",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 201,
   "failed": 0,
@@ -599,7 +599,7 @@
       "check": "a merged snapshot's counts and content fingerprint equal a full scan's of the same tenant",
       "status": "passed",
       "passed": true,
-      "detail": "counts and fingerprint 89f04229460e match a full scan, twice in a row"
+      "detail": "counts and fingerprint d5380792f34a match a full scan, twice in a row"
     },
     {
       "group": "connectors",
@@ -1306,7 +1306,7 @@
       "check": "no person reaches a saved activity capture, the output or an error, whatever field Microsoft puts them in",
       "status": "passed",
       "passed": true,
-      "detail": "2316 made-up people planted in 237 fields, a key, the answer itself and a token: none in 2 saved captures or 8 outputs; only 9 fields are ever read"
+      "detail": "2356 made-up people planted in 241 fields, a key, the answer itself and a token: none in 2 saved captures or 8 outputs; only 9 fields are ever read"
     },
     {
       "group": "lineage",
@@ -1369,7 +1369,7 @@
       "check": "reports are joined to their model across workspaces, app copies count once, and unseen reports are always named as such",
       "status": "passed",
       "passed": true,
-      "detail": "3 reports on one model in 2 workspaces, a copy counted under its original; 5 kinds of report or app the lists can't hold are each said"
+      "detail": "3 reports on one model in 2 workspaces, a copy counted under its original, by link or, said so, by name; 5 kinds of report or app the lists can't hold are each said"
     },
     {
       "group": "lineage",

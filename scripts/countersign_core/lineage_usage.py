@@ -260,7 +260,8 @@ def _scan_uses(down: _Down, scanned: Scanned, m: ScanModel, tables: Tables, usag
             continue
         notes = ["another workspace"] if r.workspace != m.workspace else []
         if r.copies:
-            notes.append(f"{len(r.copies)} app cop{'y' if len(r.copies) == 1 else 'ies'}")
+            notes.append(f"{len(r.copies)} app cop{'y' if len(r.copies) == 1 else 'ies'}"
+                         + (f" ({r.by_name} matched by name)" if r.by_name else ""))
         add("report", r.name, r.workspace, f"svc:report:{r.id}", ", ".join(notes))
     for d in scanned.dashboards:
         if m.id in d.models:

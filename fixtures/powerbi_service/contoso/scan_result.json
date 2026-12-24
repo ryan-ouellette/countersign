@@ -27,17 +27,20 @@
           "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"},
                     {"displayName": "Sales Readers", "identifier": "00000000-0000-4000-8000-000000000951", "graphId": "00000000-0000-4000-8000-000000000951", "principalType": "Group", "datasetUserAccessRight": "Read"}],
           "targetStorageMode": "Abf",
+          "contentProviderType": "PbixInImportMode",
           "createdDate": "2026-10-01T09:00:00Z",
           "tables": [
             {
               "name": "Revenue",
+              "description": "Invoiced revenue, one row per invoice line.",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "Amount", "dataType": "Double", "isHidden": false, "summarizeBy": "Sum", "formatString": "#,0.00"},
-                {"name": "CustomerID", "dataType": "Int64", "isHidden": false, "summarizeBy": "Sum"},
-                {"name": "DateKey", "dataType": "Int64", "isHidden": true, "summarizeBy": "None"},
-                {"name": "Region", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Amount Band", "dataType": "String", "isHidden": false, "summarizeBy": "None",
+                {"name": "Amount", "description": "Invoiced amount in US dollars.", "dataType": "Double", "columnType": "Data", "isHidden": false, "summarizeBy": "Sum", "formatString": "#,0.00"},
+                {"name": "CustomerID", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "Sum"},
+                {"name": "DateKey", "dataType": "Int64", "columnType": "Data", "isHidden": true, "summarizeBy": "None"},
+                {"name": "Region", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Amount Band", "dataType": "String", "columnType": "Calculated", "isHidden": false, "summarizeBy": "None",
                  "expression": "IF(Revenue[Amount] >= 1000, \"Large\", \"Small\")"}
               ],
               "measures": [
@@ -49,10 +52,11 @@
             {
               "name": "Customer",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "CustomerID", "dataType": "Int64", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Customer Name", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Segment", "dataType": "String", "isHidden": false, "summarizeBy": "None"}
+                {"name": "CustomerID", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Customer Name", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Segment", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"}
               ],
               "measures": [
                 {"name": "Customer Count", "expression": "DISTINCTCOUNT(Customer[CustomerID])", "isHidden": false}
@@ -62,10 +66,11 @@
             {
               "name": "Date",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "Date", "dataType": "DateTime", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Year", "dataType": "Int64", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Month", "dataType": "String", "isHidden": false, "summarizeBy": "None"}
+                {"name": "Date", "dataType": "DateTime", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Year", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Month", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"}
               ],
               "measures": [],
               "source": [{"expression": "let Source = List.Dates(#date(2026, 1, 1), 365, #duration(1, 0, 0, 0)) in Source"}]
@@ -95,16 +100,18 @@
           "isEffectiveIdentityRolesRequired": true,
           "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
+          "contentProviderType": "PbixInImportMode",
           "tables": [
             {
               "name": "Orders",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "OrderID", "dataType": "Int64", "isHidden": false, "summarizeBy": "None"},
-                {"name": "ProductID", "dataType": "Int64", "isHidden": true, "summarizeBy": "None"},
-                {"name": "Quantity", "dataType": "Int64", "isHidden": false, "summarizeBy": "Sum"},
-                {"name": "Sales Amount", "dataType": "Decimal", "isHidden": false, "summarizeBy": "Sum"},
-                {"name": "Sales Rep Email", "dataType": "String", "isHidden": true, "summarizeBy": "None"}
+                {"name": "OrderID", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "ProductID", "dataType": "Int64", "columnType": "Data", "isHidden": true, "summarizeBy": "None"},
+                {"name": "Quantity", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "Sum"},
+                {"name": "Sales Amount", "dataType": "Decimal", "columnType": "Data", "isHidden": false, "summarizeBy": "Sum"},
+                {"name": "Sales Rep Email", "dataType": "String", "columnType": "Data", "isHidden": true, "summarizeBy": "None"}
               ],
               "measures": [
                 {"name": "Total Sales", "expression": "SUM(Orders[Sales Amount])", "isHidden": false},
@@ -115,10 +122,11 @@
             {
               "name": "Product",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "ProductID", "dataType": "Int64", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Product Name", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Category", "dataType": "String", "isHidden": false, "summarizeBy": "None"}
+                {"name": "ProductID", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Product Name", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Category", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"}
               ],
               "measures": [],
               "source": [{"expression": "let Source = Sql.Database(\"sql02.contoso.example\", \"SalesDW\"), Product = Source{[Schema=\"sales\", Item=\"Product\"]}[Data] in Product"}]
@@ -146,7 +154,7 @@
          "datasetId": "00000000-0000-4000-8000-000000000202", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
          "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901"},
         {"id": "00000000-0000-4000-8000-000000000308", "name": "[App] Sales Overview", "reportType": "PowerBIReport", "format": "PBIR",
-         "appId": "00000000-0000-4000-8000-000000001201", "originalReportId": "00000000-0000-4000-8000-000000000301",
+         "appId": "00000000-0000-4000-8000-000000001201", "originalReportObjectId": "00000000-0000-4000-8000-000000000301",
          "datasetId": "00000000-0000-4000-8000-000000000201", "datasetWorkspaceId": "00000000-0000-4000-8000-000000000101",
          "createdBy": "analyst1@contoso.example", "createdById": "00000000-0000-4000-8000-000000000901", "modifiedBy": "analyst1@contoso.example", "modifiedById": "00000000-0000-4000-8000-000000000901"}
       ],
@@ -186,14 +194,16 @@
           "isEffectiveIdentityRolesRequired": true,
           "users": [{"displayName": "Finance Lead", "emailAddress": "finance.lead@contoso.example", "identifier": "finance.lead@contoso.example", "graphId": "00000000-0000-4000-8000-000000000904", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
+          "contentProviderType": "PbixInImportMode",
           "tables": [
             {
               "name": "Budget",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "CostCentreID", "dataType": "Int64", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Amount", "dataType": "Double", "isHidden": false, "summarizeBy": "Sum"},
-                {"name": "Month", "dataType": "String", "isHidden": false, "summarizeBy": "None"}
+                {"name": "CostCentreID", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Amount", "dataType": "Double", "columnType": "Data", "isHidden": false, "summarizeBy": "Sum"},
+                {"name": "Month", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"}
               ],
               "measures": [
                 {"name": "Total Budget", "expression": "SUM(Budget[Amount])", "isHidden": false},
@@ -204,10 +214,11 @@
             {
               "name": "CostCentre",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "CostCentreID", "dataType": "Int64", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Cost Centre Name", "dataType": "String", "isHidden": false, "summarizeBy": "None"},
-                {"name": "Owner", "dataType": "String", "isHidden": true, "summarizeBy": "None"}
+                {"name": "CostCentreID", "dataType": "Int64", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Cost Centre Name", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"},
+                {"name": "Owner", "dataType": "String", "columnType": "Data", "isHidden": true, "summarizeBy": "None"}
               ],
               "measures": [],
               "source": [{"expression": "let Source = Sql.Database(\"sql01.contoso.example\", \"FinanceDW\"), CostCentre = Source{[Schema=\"plan\", Item=\"CostCentre\"]}[Data] in CostCentre"}]
@@ -256,6 +267,7 @@
           "isEffectiveIdentityRolesRequired": false,
           "users": [{"displayName": "Developer One", "emailAddress": "developer1@contoso.example", "identifier": "developer1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000905", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
+          "contentProviderType": "PbixInImportMode",
           "schemaRetrievalError": "The schema of this semantic model could not be read.",
           "datasourceUsages": [{"datasourceInstanceId": "00000000-0000-4000-8000-000000000703"}],
           "endorsementDetails": {"endorsement": "Certified"}
@@ -270,14 +282,16 @@
           "isEffectiveIdentityRolesRequired": false,
           "users": [{"displayName": "Jordan", "emailAddress": "jordan@contoso.example", "identifier": "jordan@contoso.example", "graphId": "00000000-0000-4000-8000-000000000907", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
+          "contentProviderType": "PbixInImportMode",
           "tables": [
             {
               "name": "fec_ie_2024",
               "isHidden": false,
+              "storageMode": "Import",
               "columns": [
-                {"name": "Committee", "dataType": "String", "isHidden": false},
-                {"name": "Amount", "dataType": "Double", "isHidden": false},
-                {"name": "Date", "dataType": "DateTime", "isHidden": false}
+                {"name": "Committee", "dataType": "String", "columnType": "Data", "isHidden": false},
+                {"name": "Amount", "dataType": "Double", "columnType": "Data", "isHidden": false},
+                {"name": "Date", "dataType": "DateTime", "columnType": "Data", "isHidden": false}
               ],
               "measures": [
                 {"name": "Total Spend", "expression": "SUM(fec_ie_2024[Amount])", "isHidden": false}
@@ -350,9 +364,10 @@
           "isEffectiveIdentityRolesRequired": false,
           "users": [{"displayName": "Analyst One", "emailAddress": "analyst1@contoso.example", "identifier": "analyst1@contoso.example", "graphId": "00000000-0000-4000-8000-000000000901", "principalType": "User", "userType": "Member", "datasetUserAccessRight": "ReadWriteReshareExplore"}],
           "targetStorageMode": "Abf",
+          "contentProviderType": "PbixInImportMode",
           "tables": [
             {"name": "Scratch", "isHidden": false,
-             "columns": [{"name": "Note", "dataType": "String", "isHidden": false, "summarizeBy": "None"}],
+             "columns": [{"name": "Note", "dataType": "String", "columnType": "Data", "isHidden": false, "summarizeBy": "None"}],
              "measures": [],
              "source": [{"expression": "let Source = #table({\"Note\"}, {{\"draft\"}}) in Source"}]}
           ]

@@ -203,11 +203,18 @@ and `?` is refused: to stop checking names, switch the rule off.
 ### App copies of reports
 
 When you publish a workspace as an app, the scan lists a second copy of each report in it, named "[App] ..." (Microsoft
-documents this). Microsoft marks the copy with `appId` and with `originalReportId`, the ID of the report it copies. A
-report with either field whose `originalReportId` names another report in the same workspace is an **app copy**: the
-workspace and report rules skip it, since the original is judged already, and the output shows one count line, "App
-copies of reports not judged separately (...): N". The name alone never makes a report a copy, and a copy whose original
-isn't in the scan is judged like any report.
+documents this). The workspace and report rules skip an **app copy**, since the original is judged already, and the output
+shows one count line, "App copies of reports not judged separately (...): N". A copy is recognized in one of two ways:
+
+- **By Microsoft's link.** `originalReportId` holds the ID of another report in the same workspace. Microsoft's scanner page
+  documents that name; the trial tenant sent `originalReportObjectId` instead (2026-12-24), so both are read.
+- **By name, only when there is no link.** The copy has an `appId`; the original has none or the same one, is in the same
+  workspace, reads the same model, and has the same name without "[App] "; and exactly one report fits. The count line then
+  says how many were "matched by name".
+
+If two or more reports fit, or the two links disagree, nothing is matched: the report is judged itself, and the line says
+"App reports whose original can't be told". The name alone never makes a report a copy, and a copy whose link points to a
+report that isn't in the scan is judged like any report.
 
 ### R-081 separation: thin reports
 

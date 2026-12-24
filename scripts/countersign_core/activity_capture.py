@@ -50,7 +50,9 @@ ITEM_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 NO_ITEM, BAD_NAME, BAD_ID = "no item", "name not usable", "ID not usable"
 LEFT_OUT = (NO_ITEM, BAD_NAME, BAD_ID)
 
-# What each activity means as use (docs/plans/lineage.md, 2.4). Names from Microsoft's operation list, read 2026-12-23.
+# What each activity means as use (docs/plans/lineage.md, 2.4). Names from Microsoft's operation list, read 2026-12-23 and
+# 2026-12-24, GetCapacitiesAsAdmin apart: it isn't on the list, but it is the name of the call the tenant capture makes. A
+# name the list doesn't explain stays "not mapped".
 NOT_MAPPED = "not mapped"
 USE_KINDS = {
     "viewed": ("ViewReport", "ViewDashboard", "ViewTile"),
@@ -63,7 +65,21 @@ USE_KINDS = {
     "app (access, not use)": ("InstallApp",),
     "Copilot": ("CopilotInteraction",),
     "admin read (not use)": ("GetWorkspacesInfoAPI", "GetWorkspacesInfoResult", "ExportActivityEvents",
-                             "GetAppsAsAdmin"),
+                             "GetAppsAsAdmin", "GetAppUsersAsAdmin", "GetAlmPipelinesAsAdmin", "GetCapacitiesAsAdmin",
+                             "GetModifiedWorkspacesAPI", "GetTenantSettingsViaAdminApi"),
+    "looked up (not use)": ("DeterminePrincipalCanShareDatasource", "GetAllGatewayClusterDatasources",
+                            "GetCloudSupportedDatasources", "GetDatasourceDetailsWithCredentialsAsync",
+                            "GetFolderFirewallRules", "GetGatewayClusters", "GetGatewayRegions", "GetPowerBIDataModel",
+                            "GetPowerBIDataModelDiagramLayouts", "GetSnapshots"),
+    "made or changed (not use)": (
+        "AddUsersToGatewayClusterDatasource", "ApplyChangeToPowerBIModel", "AssignWorkspaceToAlmPipeline",
+        "BindMonikersToDatasources", "ChangeCapacityState", "CopyReport", "CreateAlmPipeline", "CreateApp",
+        "CreateCloudDatasource", "CreateCloudDatasourceFromKindPath", "CreateDataset", "CreateFolder", "CreateReport",
+        "DeleteAlmPipeline", "DeleteDataset", "DeleteFolder", "DeleteGatewayClusterDatasource", "DeleteReport",
+        "EditDatasetProperties", "EditReport", "Import", "MigrateWorkspaceIntoCapacity", "OptInForPPUTrial",
+        "OptInForProTrial", "RefreshDataset", "RenameReport", "UnassignWorkspaceFromAlmPipeline", "UnpublishApp",
+        "UpdateApp", "UpdateDataset", "UpdateDiscoverableModelSettings", "UpdateFolder", "UpdateFolderAccess",
+        "UpdatedAdminFeatureSwitch"),
 }
 KIND_OF = {name.lower(): kind for kind, names in USE_KINDS.items() for name in names}
 

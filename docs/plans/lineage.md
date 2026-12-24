@@ -35,6 +35,37 @@ made-up data and never opens `scans/`, `.env` or a `.pbi/` folder.
 **"(to confirm)"** marks something about Microsoft's activity log or file formats that nothing in this repo proves. The owner's answers and
 Microsoft's public pages, read on 2026-12-23 with the owner's yes, settled most of them (section 2.5). Your live sample settles the rest.
 
+**Commit 5 is built** (the owner's real run): 2036 test methods, still 201 safety checks. The owner's second activity capture (2026-12-26 or later,
+by 2027-01-02) settles the last days; its counts follow in a small commit of their own, and the owner keeps `scans\` until then.
+The owner ran the captures on 2026-12-24. Counts only:
+
+| Capture | Result |
+|---|---|
+| Full scan `20261224T051829Z-powerbi_admin_api-b34257` | complete in 32 seconds: 2 workspaces, 3 models (9 tables, 110 columns, 38 measures), 4 reports, 5 data sources |
+| Tenant capture `20261224T051959Z-powerbi_admin_api-af377f` | complete: 190 settings, 1 capacity, 1 app with 1 user |
+| Activity `20261224T052027Z-powerbi_admin_api-40657c` | 28 of 28 days (26 settled) in 38 calls: 273 events on 18 items, 64 activity names; 196 events name no item |
+| Lineage of the scan | 9 tables: 3 traced, 1 broken chain (a personal location), 5 couldn't check (mostly no reader for the warehouse) |
+
+What the real tenant showed, and what changed:
+
+- **An app's copy wasn't recognized** ("App copies 0"). The scan sent `originalReportObjectId`, not the documented `originalReportId`; the
+  owner's check, which prints no ID, showed that it holds another report's ID in the same workspace. Both names are read now, for the
+  lineage and for the Service rules. With no link, a copy is matched by name under the owner's rule (`docs/service_rules.md`, App
+  copies), marked "matched by name"; when two reports fit, nothing is matched, and that is said. Two reports whose links name each
+  other are both judged; before, both would have been skipped.
+- **The activity names are settled.** 268 of the 273 events are now mapped; every kind of use the owner made arrived under its documented name.
+  Three names stay "not mapped", because Microsoft's list has no words that explain them: `GenerateScreenshot`,
+  `GetRefreshExecutionMetricsForSemanticModel` and `SaveNewVersionForPowerBIModel`.
+- **Counted again with the fix** (the owner, 2026-12-24): 3 reports and 1 app copy, by Microsoft's link (0 by name, 0 unclear), and 1 app with a
+  copy in the scan. Use: 25 views, 2 exports, 2 Excel, 1 subscription, 47 known and not use, 0 not mapped (the three unexplained names
+  name no item). 8 reports are in the log and not in the scan, and all 8 were deleted. The first count said 11, because a report logged both
+  with and without its model was counted twice; each counts once now.
+- **`--scan-counts` says more:** copies matched by name and unclear ones, known activities that aren't use, and how many reports missing from
+  the scan have a delete event.
+- **The made-up scan and log have the real shapes:** the link's real name, `contentProviderType`, `storageMode`, `columnType`, descriptions on a
+  table and a column, and nine more event fields. A file data source (`connectionDetails/path`) is tested in the rules' unit tests, not in
+  the made-up scan. No pinned result moved.
+
 ## 0. What I found
 
 | # | Found | What I propose |
@@ -165,7 +196,9 @@ commit 5 which ones a real tenant sends.
 | Shared | ShareReport, ShareDashboard, ShareDataset | access, not use |
 | App | InstallApp | access, not use |
 | Copilot | CopilotInteraction | data and metadata |
-| Admin reads, Countersign's own included | GetWorkspacesInfoAPI, GetWorkspacesInfoResult, ExportActivityEvents, GetAppsAsAdmin | not counted as use |
+| Admin reads, Countersign's own included | GetWorkspacesInfoAPI, GetWorkspacesInfoResult, ExportActivityEvents, GetAppsAsAdmin, and from commit 5 five more | not counted as use |
+| Looked up (commit 5) | gateway and data source lookups, GetSnapshots, opening a model's data model | not counted as use |
+| Made or changed (commit 5) | creating, editing, deleting, publishing, refreshing, settings | not counted as use |
 | Anything else | shown by name as "not mapped", with its count | unknown |
 
 ### 2.5 What Microsoft's pages say (read 2026-12-23)
@@ -369,7 +402,7 @@ Not in these lists
   view shows only a count, because the workspace's name is a person's name. The cost is that the Service rules would then judge them too.
 - **The activity log helps here.** As far as I know a view names both the report and its model (to confirm), so a report the scan can't see
   still counts as "seen, not in the scan". It is a lower bound: a report nobody opened stays unknown.
-- **App copies** sit under their original, by Microsoft's IDs, never by the "[App]" name.
+- **App copies** sit under their original, by Microsoft's IDs. Commit 5 adds a match by name, only when there is no ID, and always said.
 - The heading says "in the scan", and "all" only when every not-checked line is empty.
 - **Excel and other live connections** appear only under "Seen using it".
 
@@ -757,7 +790,7 @@ You update the document; these are proposals. The new numbers follow R-095, the 
 | **2. Graph, upstream** | the all-sources reader, statuses, settings, records, owners, `--build` and `--checks`, Contoso Supply and Contoso Coffee, the drafting-level fix | January |
 | **3. Service side and downstream** (built) | scanned models, report files, reports, apps, use, at risk, `--scan-counts`, your FEC visuals, and everything deferred from commit 2 (the list below) | January |
 | **4. The view** (built) | HTML, the FEC SVG in the README, the Status section | January |
-| **5. Your real run** | counts only, activity names settled, the fixture corrected to the real shapes | after your captures |
+| **5. Your real run** (built; the second capture's counts follow) | counts only, activity names settled, the fixture corrected to the real shapes | after your captures |
 
 **Deferred from commit 2 to commit 3, all built there** (the owner's note, 2026-12-23: nothing deferred gets lost):
 

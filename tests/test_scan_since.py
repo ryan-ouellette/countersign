@@ -221,8 +221,10 @@ class Vocabulary(unittest.TestCase):
         for name in ("isEffectiveIdentityRequired", "isEffectiveIdentityRolesRequired"):
             self.assertTrue(all("Datasets" in page for page in data["_sources"]["documented_elsewhere"][name]))
         self.assertNotIn("https://", json.dumps(data))           # no real host under fixtures/
-        for undocumented in ("storageMode", "columnType", "contentProviderType"):
-            self.assertNotIn(undocumented, words)
+        seen = {path.rsplit("/", 1)[-1] for path in data["_sources"]["seen_on_trial_tenant_not_documented"]}
+        for undocumented in ("storageMode", "columnType", "contentProviderType", "originalReportObjectId", "configuredById"):
+            self.assertIn(undocumented, words)
+            self.assertIn(undocumented, seen, "on no page of the scanner's, so it is listed only because a real scan returned it")
 
 
 if __name__ == "__main__":

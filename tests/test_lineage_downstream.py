@@ -586,6 +586,30 @@ class Command(Downstream):
         code, out = self.command("--checks")
         self.assertIn("R-051, scanned models: 1 passed, 1 failed, 0 not checked", out)
 
+    def test_app_copies_matched_by_name_or_unclear_are_said(self):
+        self.set_up({"T": GOOD})
+        app = fl.scan_report(21, "[App] Overview", 10, appId=fl.guid(40))
+        self.scan(work(1, "Sales", [fl.scan_model(10, "M", {"A": GOOD})], [fl.scan_report(20, "Overview", 10), app]))
+        self.assertEqual([(u.name, u.note) for u in self.usage(svc(10)).built if u.kind == "report"],
+                         [("Overview", "1 app copy (1 matched by name)")])
+        run_id = self.scan(work(1, "Sales", [fl.scan_model(10, "M", {"A": GOOD})],
+                                [fl.scan_report(20, "Overview", 10), fl.scan_report(22, "Overview", 10), app]), age_hours=0.5)
+        self.assertEqual(sorted(u.name for u in self.usage(svc(10)).built if u.kind == "report"), ["Overview", "Overview", "[App] Overview"])
+        self.assertIn("App reports whose original can't be told, so each counts as a report of its own: 1", self.report().scanned.unseen)
+        self.assertIn("App copies 0 (0 matched by name, 1 unclear and counted as reports)", self.command("--scan-counts", run_id)[1])
+
+    def test_use_that_isnt_use_and_deleted_reports_are_counted_apart(self):
+        self.set_up({"T": GOOD})
+        run_id = self.scan(*self.spaces())
+        fl.save_activity(self.project, NOW, {1: [("report", 20, 10, "ViewReport", 3), ("report", 20, 10, "EditReport", 2),
+                                                 ("report", 77, 10, "ViewReport", 1), ("report", 77, 10, "DeleteReport", 1),
+                                                 ("report", 78, 10, "ViewReport", 1), ("report", 20, 10, "ShareReport", 1),
+                                                 ("report", 78, None, "ExportArtifact", 1)]})      # 78 again, with no model: once
+        seen = self.usage(svc(10)).seen
+        self.assertEqual((seen.counts["viewed"], seen.aside, seen.unmapped), (5, {"made or changed (not use)": 3}, {}))
+        self.assertIn("not mapped 0. Known and not use: 4. Reports seen but not in the scan 2, of which 1 have a delete event",
+                      self.command("--scan-counts", run_id)[1])
+
     def test_scan_counts(self):
         self.set_up({"T": GOOD})
         code, out = self.command("--scan-counts")
@@ -597,8 +621,8 @@ class Command(Downstream):
         self.assertEqual(code, 0)
         self.assertIn("Models 1, of which 0 with no tables to follow. Tables 2: 1 traced, 0 partly traced, 0 declared source, 1 "
                       "broken chain", out)
-        self.assertIn("Reports 4: on a model in the scan 2, model not in the scan 1, no model given 1. App copies 1. In another "
-                      "workspace than their model 1", out)
+        self.assertIn("Reports 4: on a model in the scan 2, model not in the scan 1, no model given 1. App copies 1 (0 matched by "
+                      "name, 0 unclear and counted as reports). In another workspace than their model 1", out)
         self.assertEqual(self.command("--scan-counts", "20260101T000000Z-fixture-abcdef")[0], 1)
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.command("--scan-counts", "--checks")[0], 2)

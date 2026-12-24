@@ -7415,8 +7415,13 @@ def _():
     assert lr.run(project, now).usage[f"svc:model:{fl.guid(10)}"].seen_only == 1, "a report only the activity log knows isn't said"
     settings_edit.set_value(project.settings, "adapters.service_scanner", "none")
     lost = lr.run(project, now).usage["pbi:test"].not_listed
+    for others, words in ((1, "1 app copy (1 matched by name)"), (2, "")):
+        reports = [fl.scan_report(20 + n, "R", 10) for n in range(others)] + [fl.scan_report(30, "[App] R", 10, appId=fl.guid(40))]
+        _, by_name, _ = _downstream(f"lineage_by_name_{others}", [{"id": fl.guid(1), "name": "One", "datasets": [model], "reports": reports}])
+        notes = [u.note for u in by_name.usage[f"svc:model:{fl.guid(10)}"].built if u.kind == "report"]
+        assert notes == ([words] if words else [""] * 3), f"a copy matched by name isn't said, or a guess was made: {notes}"
     assert any(x.startswith("Reports in the Service:") for x in lost), "with no scan, the empty list says nothing"
-    return "3 reports on one model in 2 workspaces, a copy counted under its original; 5 kinds of report or app the lists can't hold are each said"
+    return "3 reports on one model in 2 workspaces, a copy counted under its original, by link or, said so, by name; 5 kinds of report or app the lists can't hold are each said"
 
 
 @check("lineage", "built on, seen and declared are never added together")

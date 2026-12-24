@@ -376,7 +376,8 @@ def count_lines(report: LineageReport) -> list[str]:
              f"  Broken branches, by reason: {_tally(broken)}",
              f"  Reports {len(s.reports)}: on a model in the scan {states.count('found') + states.count('stale')}, model not in the "
              f"scan {states.count('outside') + states.count('missing')}, no model given {states.count('no model')}. App copies "
-             f"{sum(len(r.copies) for r in s.reports)}. In another workspace than their model {elsewhere}",
+             f"{sum(len(r.copies) for r in s.reports)} ({sum(r.by_name for r in s.reports)} matched by name, {s.copies_unclear} "
+             f"unclear and counted as reports). In another workspace than their model {elsewhere}",
              f"  Dashboards {len(s.dashboards)}, tiles with no model given {sum(d.unknown for d in s.dashboards)}. Apps with a copy "
              f"in the scan {len(s.apps)}"]
     formulas = [u for x in report.usage.values() for u in x.built if u.kind in ("measure", "calculated column")]
@@ -386,9 +387,11 @@ def count_lines(report: LineageReport) -> list[str]:
         lines.append("  Use: not captured")
     else:
         full = lineage_service.seen(s, lambda c: True)
+        gone = set().union(*lineage_service.unlisted_reports(s).values())
         lines.append(f"  Use: {full.complete} days captured, {full.partial} partly, {full.missing} missing. "
-                     + ", ".join(f"{k} {n}" for k, n in full.counts.items()) + f", not mapped {sum(full.unmapped.values())}. Reports "
-                     f"seen but not in the scan {sum(len(v) for v in lineage_service.unlisted_reports(s).values())}")
+                     + ", ".join(f"{k} {n}" for k, n in full.counts.items()) + f", not mapped {sum(full.unmapped.values())}. Known and "
+                     f"not use: {sum(full.access.values()) + sum(full.aside.values())}. Reports seen but not in the scan "
+                     f"{len(gone)}, of which {len(gone & lineage_service.deleted_reports(s))} have a delete event")
     return lines
 
 

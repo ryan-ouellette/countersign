@@ -76,6 +76,7 @@ class ScanReport:
     model: str | None                                     # the model's ID, when the scan gives one
     state: str                                            # service_rules.report_link's word
     copies: list[tuple[str, str | None]] = field(default_factory=list)        # app copies: (report ID, app ID)
+    by_name: int = 0                                      # of those, matched by name: Microsoft gave no link
     personal: bool = False
 
 
@@ -99,6 +100,7 @@ class Scanned:
     reports: list[ScanReport] = field(default_factory=list)
     dashboards: list[ScanItem] = field(default_factory=list)
     apps: list[ScanItem] = field(default_factory=list)
+    copies_unclear: int = 0                               # app reports whose original can't be told
     app_problem: str | None = None
     unseen: list[str] = field(default_factory=list)       # what the lists can't include, each a not-checked line
     days: dict[str, dict] = field(default_factory=dict)   # day -> its best activity record, within the last USE_DAYS
@@ -294,11 +296,12 @@ class _Scan:
     # ---- reports and dashboards
     def _reports(self, workspaces: list[dict]) -> None:
         ids = {_low(w.get("id")) for w in workspaces}
-        personal = 0
+        personal = untold = 0
         for w in workspaces:
             listed = [r if isinstance(r, dict) else {} for r in w.get("reports") or []]
-            copies = app_copies(w)
-            mine: dict[str, ScanReport] = {}
+            copies, unclear = app_copies(w)
+            untold += len(unclear)
+            mine: dict[int, ScanReport] = {}
             for i, r in enumerate(listed):
                 if i in copies:
                     continue
@@ -307,17 +310,20 @@ class _Scan:
                 personal += own
                 report = ScanReport(_low(r.get("id")), self.b.safe(str(r.get("name") or "(no name)")), self.workspace_name(w),
                                     _low(w.get("id")), _low(r.get("datasetId")) or None, state, personal=own)
-                mine[report.id] = report
+                mine[i] = report
                 self.out.reports.append(report)
-            for i in copies:
-                mine[_low(listed[i].get("originalReportId"))].copies.append(
-                    (_low(listed[i].get("id")), _low(listed[i].get("appId")) or None))
+            for i, copy in copies.items():
+                mine[copy.original].copies.append((_low(listed[i].get("id")), _low(listed[i].get("appId")) or None))
+                mine[copy.original].by_name += copy.by_name
         self.out.reports.sort(key=lambda r: (r.workspace.lower(), r.name.lower(), r.id))
         for state, words in ((OUTSIDE, "Reports whose model isn't in the scan"), (MISSING, "Reports whose model is missing from its "
                              "workspace in the scan"), (NO_MODEL, "Reports whose model the scan doesn't give (paginated reports)")):
             found = [r for r in self.out.reports if r.state == state]
             if found:
                 self.out.unseen.append(f"{words}: {len(found)} ({_some([r.name for r in found if not r.personal])})")
+        self.out.copies_unclear = untold
+        if untold:
+            self.out.unseen.append(f"App reports whose original can't be told, so each counts as a report of its own: {untold}")
         if personal:
             self.out.unseen.append(f"Reports in personal workspaces: {personal}, counted here and not named")
 
@@ -406,6 +412,7 @@ class Seen:
     missing: int = 0
     counts: dict[str, int] = field(default_factory=dict)          # kinds of use
     access: dict[str, int] = field(default_factory=dict)          # shared, app installed: access, not use
+    aside: dict[str, int] = field(default_factory=dict)           # known activities that aren't use, by kind
     unmapped: dict[str, int] = field(default_factory=dict)        # activities nobody mapped, by name
 
 
@@ -430,6 +437,8 @@ def seen(out: Scanned, wanted) -> Seen:
                 result.unmapped[c["activity"]] = result.unmapped.get(c["activity"], 0) + c["n"]
             elif "access" in kind:
                 result.access[kind] = result.access.get(kind, 0) + c["n"]
+            else:
+                result.aside[kind] = result.aside.get(kind, 0) + c["n"]
     return result
 
 
@@ -442,3 +451,9 @@ def unlisted_reports(out: Scanned) -> dict[str | None, set[str]]:
             if c["kind"] == "report" and c["item"] not in known:
                 found.setdefault(c.get("model"), set()).add(c["item"])
     return found
+
+
+def deleted_reports(out: Scanned) -> set[str]:
+    """Reports the activity log says were deleted: why some it names aren't in the scan."""
+    return {c["item"] for record in out.days.values() for c in record.get("counts") or []
+            if c["kind"] == "report" and c["activity"].lower() == "deletereport"}

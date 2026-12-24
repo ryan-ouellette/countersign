@@ -256,7 +256,9 @@ name), at risk, possibly at risk or no known risk, the count-only `--scan-counts
 The FEC report has the owner's four visuals (2026-12-23) and uses all three tables. **Commit 4 is built:** the view (`--view`, the git-ignored
 `scans/lineage/view.html`), the committed FEC picture (`--svg FEC`, `docs/lineage/fec_lineage.svg`; the pipeline and CI compare it with a fresh
 one, so draw it again after a change to the FEC model, its report, its sources or a signed link), and the Status screen's Lineage section. Three more safety
-checks (201). Next: commit 5, the owner's real run. Claude's own checks of what a build writes use a
+checks (201). **Commit 5 is built** (the owner's real run, 2026-12-24; counts in the plan). Still to come: the counts of the owner's second activity capture
+(2026-12-26 or later, by 2027-01-02), as a small follow-up commit; `scans/` is kept until then. An app's copy is found by `originalReportId` or `originalReportObjectId` (what the real scan sends), or by name when
+there is no link, always marked "matched by name" (`service_rules.app_copies`); the activity names are settled (`USE_KINDS`). Claude's own checks of what a build writes use a
 temporary folder, never `scans/`; `tests/support.demo_copy` makes one.
 
 ## Earlier: Connectors phase, step C8 (the catalog) done
@@ -359,7 +361,7 @@ workspace is in the scan of the same tenant), `service.app.users` (groups only; 
 `service.security_groups` line (needs Microsoft Graph; switch stays false). Reserved lines show "not built" and are left
 out of the roll-up, which says so; every other not checked still counts. `--tenant-run` stays tenant-only but looks
 workspaces up in the saved scan of the same adapter and tenant nearest the capture. From the owner's test d: an app's
-"[App]" copy of a report (`appId` or `originalReportId` naming another report in the workspace) is skipped by R-081 and
+"[App]" copy of a report (its link names another report in the workspace; from L1 commit 5 also by name when there is no link) is skipped by R-081 and
 R-082 and counted on one line, and the capture counts a person written as a graph ID, sign-in name or address in several
 places once. The Status screen has a "Tenant capture" line; `expected_rules.json` has 106 rows; 25 rule lines in seven
 groups. C4 is done.

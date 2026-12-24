@@ -514,7 +514,7 @@ class RollUp(unittest.TestCase):
 
 
 class AppCopies(unittest.TestCase):
-    """An app's copy of a report (appId, originalReportId) is not judged separately when its original is in the scan."""
+    """An app's copy of a report is not judged separately when its original is in the scan."""
 
     def sales(self, saved: dict) -> dict:
         return next(w for w in saved["result"]["workspaces"] if w["name"] == "Sales Analytics")
@@ -529,16 +529,68 @@ class AppCopies(unittest.TestCase):
         separation = next(f for f in REPORT.of(sr.SEPARATION) if f.workspace == "Sales Analytics")
         self.assertEqual(separation.notes, ("2 reports in the same workspace as their semantic models",))
 
-    def test_marks(self):
-        def ws(*reports):
-            return {"reports": list(reports)}
+    @staticmethod
+    def match(*reports) -> tuple[dict, set]:
+        """({the copy's position: (its original's, by name or by link)}, the unclear ones)."""
+        copies, unclear = sr.app_copies({"reports": list(reports)})
+        return {i: (c.original, "name" if c.by_name else "link") for i, c in copies.items()}, unclear
+
+    def test_by_microsofts_link_in_either_spelling(self):
         original = {"id": "R1", "name": "Sales"}
-        self.assertEqual(sr.app_copies(ws(original, {"id": "R2", "appId": "A", "originalReportId": "r1"})), {1})
-        self.assertEqual(sr.app_copies(ws(original, {"id": "R2", "originalReportId": "R1"})), {1})
-        self.assertEqual(sr.app_copies(ws(original, {"id": "R2", "appId": "A"})), set())         # no original named
-        self.assertEqual(sr.app_copies(ws({"id": "R2", "appId": "A", "originalReportId": "R9"})), set())   # not here
-        self.assertEqual(sr.app_copies(ws(original, {"id": "R2", "name": "[App] Sales"})), set())  # the name alone
-        self.assertEqual(sr.app_copies(ws({"id": "R1", "appId": "A", "originalReportId": "R1"})), set())   # itself
+        for field in ("originalReportId", "originalReportObjectId"):
+            with self.subTest(field):
+                self.assertEqual(self.match(original, {"id": "R2", "appId": "A", field: "r1"}), ({1: (0, "link")}, set()))
+                self.assertEqual(self.match(original, {"id": "R2", field: "R1"}), ({1: (0, "link")}, set()))
+                self.assertEqual(self.match({"id": "R2", "appId": "A", field: "R9"}), ({}, set()))        # not here
+                self.assertEqual(self.match({"id": "R1", "appId": "A", field: "R1"}), ({}, set()))        # itself
+        self.assertEqual(self.match(original, {"id": "R3"}, {"id": "R2", "originalReportId": "R1", "originalReportObjectId": "R3"}),
+                         ({}, {2}), "two links that disagree")
+
+    def test_two_reports_that_name_each_other_are_both_judged(self):
+        self.assertEqual(self.match({"id": "R1", "originalReportId": "R2"}, {"id": "R2", "originalReportId": "R1"}), ({}, {0, 1}))
+        self.assertEqual(self.match({"id": "R1"}, {"id": "R2", "originalReportId": "R1"}, {"id": "R3", "originalReportId": "R2"}),
+                         ({1: (0, "link")}, {2}))
+
+    def test_by_name_only_when_there_is_no_link(self):
+        def original(**more):
+            return {"id": "R1", "name": "Sales", "datasetId": "M", **more}
+
+        def app(**more):
+            return {"id": "R2", "name": "[App] Sales", "datasetId": "m", "appId": "A", **more}
+        matched = ({1: (0, "name")}, set())
+        self.assertEqual(self.match(original(), app()), matched)
+        self.assertEqual(self.match(original(appId="a"), app()), matched, "the same app")
+        for why, first, second in (("no appId", original(), app(appId=None)), ("another app", original(appId="B"), app()),
+                                   ("another model", original(datasetId="N"), app()), ("no model", original(datasetId=None), app(datasetId=None)),
+                                   ("another name", original(name="sales"), app()), ("no prefix", original(), app(name="Sales")),
+                                   ("no space", original(), app(name="[App]Sales")),
+                                   ("a link to a report that isn't here", original(), app(originalReportId="R9"))):
+            with self.subTest(why):
+                self.assertEqual(self.match(first, second), ({}, set()))
+        self.assertEqual(self.match(original(), app(), original(id="R3")), ({}, {1}), "two fit, so nothing is matched")
+
+    def without_link(self, second_original: bool = False) -> dict:
+        saved = copy.deepcopy(SCAN)
+        reports = self.sales(saved)["reports"]
+        app = next(r for r in reports if r["name"] == "[App] Sales Overview")
+        del app["originalReportObjectId"]
+        if second_original:
+            reports.append({**next(r for r in reports if r["name"] == "Sales Overview"), "id": "00000000-0000-4000-8000-000000000399"})
+        return saved
+
+    def test_the_made_up_scan_without_the_link_is_matched_by_name_and_says_so(self):
+        report = run(saved=self.without_link())
+        self.assertEqual((report.app_copies, report.copies_by_name, report.copies_unclear), (1, 1, 0))
+        self.assertEqual([(f.rule_id, f.item, f.status) for f in report.findings], [(f.rule_id, f.item, f.status) for f in REPORT.findings])
+        self.assertIn("original is judged): 1, of which 1 matched by name (Microsoft gave no link to the original)",
+                      " ".join(sr.report_lines(report)))
+        self.assertNotIn("matched by name", " ".join(sr.report_lines(REPORT)))
+
+    def test_the_made_up_scan_with_two_that_fit_matches_nothing_and_says_so(self):
+        report = run(saved=self.without_link(second_original=True))
+        self.assertEqual((report.app_copies, report.copies_by_name, report.copies_unclear), (0, 0, 1))
+        self.assertIn("[App] Sales Overview", {f.item for f in report.of(sr.LABEL)}, "it is judged itself")
+        self.assertIn("App reports whose original can't be told, judged themselves: 1", " ".join(sr.report_lines(report)))
 
     def test_a_copy_whose_original_isnt_in_the_scan_is_judged(self):
         def lose_original(s):

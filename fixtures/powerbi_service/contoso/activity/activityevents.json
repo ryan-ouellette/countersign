@@ -1,5 +1,5 @@
 {
- "_about": "Made up (contoso.example). Microsoft's answers to Get Activity Events, in the shape its page shows (read 2026-12-23), for the activity capture (L1). 'answers' are pages; 'days' says which pages answer the day that many days before today, so the CreationTime values stand for nothing and are never read. Every person field is filled in, because none may ever be saved. Day 1 has two pages; day 2 an empty page with a next token, a report the scan doesn't list (...0309, in a personal workspace), an activity nobody mapped (MadeUpActivity) and an export that names its report only as an artifact; every other day is empty. lastResultSet, AppId, DashboardId, DashboardName and SharingInformation's items aren't on that page: expected, not proven.",
+ "_about": "Made up (contoso.example). Microsoft's answers to Get Activity Events, in the shape its page shows (read 2026-12-23) and the owner's trial tenant returned (2026-12-24), for the activity capture (L1). 'answers' are pages; 'days' says which pages answer the day that many days before today, so the CreationTime values stand for nothing and are never read. Every person field is filled in, because none may ever be saved. Day 1 has two pages; day 2 an empty page with a next token, a report the scan doesn't list (...0309, in a personal workspace), an activity nobody mapped (MadeUpActivity) and an export that names its report only as an artifact; every other day is empty. lastResultSet, AppId and SharingInformation's items aren't on that page, and the trial tenant sends them; DashboardId and DashboardName are expected, not proven (it has no dashboard). The tenant also sends objects under names this project hasn't seen (credential details and people included): a safety check plants them, and this log leaves them out.",
  "answers": [
   {
    "activityEventEntities": [
@@ -27,7 +27,11 @@
      "DistributionMethod": "Workspace",
      "ConsumptionMethod": "Power BI Web",
      "DatasetId": "00000000-0000-4000-8000-000000000201",
-     "DatasetName": "Finance Model"
+     "DatasetName": "Finance Model",
+     "WorkspaceId": "00000000-0000-4000-8000-000000000101",
+     "CapacityId": "00000000-0000-4000-8000-000000001001",
+     "CapacityName": "Contoso Capacity (Jordan)",
+     "ObjectId": "Sales Overview"
     },
     {
      "Id": "00000000-0000-4000-9000-000000000002",
@@ -161,9 +165,13 @@
      "SharingInformation": [
       {
        "RecipientEmail": "riley@contoso.example",
-       "ResharePermission": "Read"
+       "ResharePermission": "Read",
+       "ObjectId": "00000000-0000-4000-8000-000000000902"
       }
-     ]
+     ],
+     "SharingAction": "Direct",
+     "SharingScope": "SpecificPeople",
+     "ShareLinkId": "00000000-0000-4000-8000-000000001301"
     }
    ],
    "continuationUri": "https://api.contoso.example/v1.0/myorg/admin/activityevents?continuationToken='%2BRID%3Amade-up-1-1%23RT%3A1%23TRC%3A5%3D'",
@@ -218,7 +226,16 @@
      "RequestId": "00000000-0000-4000-a000-000000000008",
      "ActivityId": "00000000-0000-4000-b000-000000000008",
      "DatasetId": "00000000-0000-4000-8000-000000000203",
-     "DatasetName": "Budget Model"
+     "DatasetName": "Budget Model",
+     "Datasets": [
+      {
+       "DatasetId": "00000000-0000-4000-8000-000000000203",
+       "DatasetName": "Budget Model"
+      }
+     ],
+     "ModelsSnapshots": [
+      1
+     ]
     },
     {
      "Id": "00000000-0000-4000-9000-000000000009",

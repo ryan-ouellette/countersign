@@ -37,7 +37,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import capture_rules
 from . import rules
@@ -293,7 +293,9 @@ class RulesReport:
     tenant: tenant_rules.TenantReport | None = None   # the tenant capture the tenant settings rules judged (C4b)
     capture: capture_rules.CaptureReport | None = None   # the rest of the capture's rules: the scan used, counts
     tenant_only: bool = False                # --tenant-run: a named capture's rules only, no Service rule on a scan
-    app_copies: int = 0                      # reports Microsoft marks as an app's copy of a report in the scan
+    app_copies: int = 0                      # reports that are an app's copy of a report in the scan
+    copies_by_name: int = 0                  # of those, matched by name: Microsoft gave no link
+    copies_unclear: int = 0                  # app reports whose original can't be told: judged themselves
 
     @property
     def overall(self) -> Result:
@@ -1158,19 +1160,48 @@ def report_link(report: dict, workspace: dict, models: dict[str, tuple[dict, dic
     return (MISSING if target in workspace_ids else OUTSIDE), None, None
 
 
-def app_copies(workspace: dict) -> set[int]:
-    """Positions of the reports Microsoft marks as an app's copy of another report in this workspace: an appId or an
-    originalReportId ("the actual report ID when the workspace is published as an app"), with that original among the
-    workspace's reports, so it is judged. A copy whose original isn't there is judged itself, and a name starting
-    "[App]" alone never counts (anyone can name a report that way)."""
+ORIGINAL_FIELDS = ("originalReportId", "originalReportObjectId")      # GetScanResult documents the first; the trial tenant's
+APP_PREFIX = "[App] "                                                 # scanner returned the second (L1 commit 5)
+
+
+class AppCopy(NamedTuple):
+    original: int                            # the original's position in the workspace's reports
+    by_name: bool                            # matched by name, because Microsoft gave no link: always said, never silent
+
+
+def app_copies(workspace: dict) -> tuple[dict[int, AppCopy], set[int]]:
+    """The reports that are an app's copy of another report in this workspace, by position, so only the original is
+    judged; and the positions of app reports whose original can't be told, which are judged themselves.
+
+    By Microsoft's link: a field of ORIGINAL_FIELDS ("the actual report ID when the workspace is published as an app")
+    names another report here. A link to a report that isn't here never falls back to the name.
+    By name, only when no link was given: the report has an appId; the original has none or the same one, reads the same
+    model and has the same name without "[App] "; and exactly one report fits. With two or more, nothing is matched. A
+    name alone never counts: anyone can name a report that way."""
     reports = [r if isinstance(r, dict) else {} for r in workspace.get("reports") or []]
-    ids = {_id(r.get("id")) for r in reports}
-    out = set()
+    at = {_id(r.get("id")): i for i, r in enumerate(reports) if _id(r.get("id"))}
+    links = [{v for f in ORIGINAL_FIELDS if (v := _id(r.get(f)))} for r in reports]
+    copies: dict[int, AppCopy] = {}
+    unclear: set[int] = set()
     for i, r in enumerate(reports):
-        original = _id(r.get("originalReportId"))
-        if (_id(r.get("appId")) or original) and original and original != _id(r.get("id")) and original in ids:
-            out.add(i)
-    return out
+        if len(links[i]) > 1:                                    # the two fields disagree
+            unclear.add(i)
+        elif links[i]:
+            original = at.get(next(iter(links[i])))
+            if original is not None and original != i:
+                copies[i] = AppCopy(original, False)
+        else:
+            app, model, name = _id(r.get("appId")), _id(r.get("datasetId")), str(r.get("name") or "")
+            if not (app and model and name.startswith(APP_PREFIX)):
+                continue
+            fits = [k for k, o in enumerate(reports) if k != i and not links[k] and _id(o.get("appId")) in ("", None, app)
+                    and _id(o.get("datasetId")) == model and str(o.get("name") or "") == name[len(APP_PREFIX):]]
+            if len(fits) == 1:
+                copies[i] = AppCopy(fits[0], True)
+            elif fits:
+                unclear.add(i)
+    chained = {i for i, c in copies.items() if c.original in copies}      # its original is a copy too, or they name each other:
+    return {i: c for i, c in copies.items() if i not in chained}, unclear | chained            # never leave both unjudged
 
 
 def _words(endorsements: tuple[str, ...]) -> str:
@@ -1510,8 +1541,10 @@ def _workspace_and_reports(report: RulesReport, ctx: Context, book: Rulebook, w:
     owners = owners_of(w.get("name"), book)
     personal = w.get("type") == scan.PERSONAL_WORKSPACE
     reports = [(ri, r) for ri, r in enumerate(w.get("reports") or []) if isinstance(r, dict)]
-    copies = app_copies(w)
+    copies, unclear = app_copies(w)
     report.app_copies += len(copies)
+    report.copies_by_name += sum(c.by_name for c in copies.values())
+    report.copies_unclear += len(unclear)
     reports = [(ri, r) for ri, r in reports if ri not in copies]
     links = [report_link(r, w, models, workspace_ids, ctx) for _ri, r in reports]
     same = sum(1 for (_ri, r), (state, _m, _s) in zip(reports, links) if state in (FOUND, STALE_MODEL)
@@ -1654,7 +1687,11 @@ def header(report: RulesReport) -> str:
 
 def app_copies_line(report: RulesReport) -> str:
     return ("App copies of reports not judged separately (an app's [App] copy of a report in the scan; the original is "
-            f"judged): {report.app_copies}")
+            f"judged): {report.app_copies}"
+            + (f", of which {report.copies_by_name} matched by name (Microsoft gave no link to the original)"
+               if report.copies_by_name else "")
+            + (f". App reports whose original can't be told, judged themselves: {report.copies_unclear}"
+               if report.copies_unclear else ""))
 
 
 def report_lines(report: RulesReport, where: bool = False) -> list[str]:

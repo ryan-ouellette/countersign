@@ -207,6 +207,11 @@ class Counting(unittest.TestCase):
     def test_kinds_of_use(self):
         self.assertEqual(ac.kind_of("viewreport"), "viewed")
         self.assertEqual(ac.kind_of("MadeUpActivity"), ac.NOT_MAPPED)
+        for name, kind in (("GetCapacitiesAsAdmin", "admin read (not use)"), ("GetSnapshots", "looked up (not use)"),
+                           ("DeleteReport", "made or changed (not use)")):
+            self.assertEqual(ac.kind_of(name), kind)
+        for unexplained in ("GenerateScreenshot", "GetRefreshExecutionMetricsForSemanticModel", "SaveNewVersionForPowerBIModel"):
+            self.assertEqual(ac.kind_of(unexplained), ac.NOT_MAPPED, "Microsoft's list doesn't explain it")
         names = [n.lower() for names in ac.USE_KINDS.values() for n in names]
         self.assertEqual(len(names), len(set(names)))
 
