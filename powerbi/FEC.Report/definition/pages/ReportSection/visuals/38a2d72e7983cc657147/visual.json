@@ -1,0 +1,37 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "38a2d72e7983cc657147",
+  "position": {
+    "x": 691.967213114754,
+    "y": 20.655737704918032,
+    "z": 1002,
+    "height": 280.327868852459,
+    "width": 429.34426229508193,
+    "tabOrder": 1002
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Independent Expenditures"
+                    }
+                  },
+                  "Property": "Share of Spending Opposing"
+                }
+              },
+              "queryRef": "Independent Expenditures.Share of Spending Opposing",
+              "nativeQueryRef": "Share of Spending Opposing"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

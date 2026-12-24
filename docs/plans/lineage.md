@@ -23,7 +23,8 @@ traced, and darker shades of sage and teal for text, because sage on white is on
 instead of left to right (914 px wide, no text under 12 px), with every step its own box and the measures, catalog metrics, signed links and
 report below. In the view: maps go by status, a consumer stands at the right, a report with no visuals yet is shown, long names wrap, the
 owner's wording is short, and every map zooms and pans. A table's page now folds chains too, so that it fits the screen; the trace beside
-the coverage list has each step alone. **Later idea:** an "Export list" button on the coverage screen.
+the coverage list has each step alone. The owner's four visuals are in the FEC report (2026-12-23), so its page "Spending overview" now uses all
+three tables, and nothing says "no visuals yet". **Later idea:** an "Export list" button on the coverage screen.
 
 L1 answers two questions for every Power BI item. Upstream: where does this table's data come from? Downstream: what uses it? Code
 works out both from files, the dbt manifest and saved captures, and shows them in one HTML page you can demo.

@@ -72,9 +72,9 @@
 <path class="e solid" d="M460 493C460 504 460 504 460 515"/><path class="a solid" d="M460 521l-4-8h8z"/>
 <path class="e solid" d="M746 493C746 504 746 504 746 515"/><path class="a solid" d="M746 521l-4-8h8z"/>
 <path class="e solid" d="M746 180C746 191 746 191 746 202"/><path class="a solid" d="M746 208l-4-8h8z"/>
-<path class="e solid" d="M235 575C235 594 223 594 223 613"/><path class="a solid" d="M223 619l-4-8h8z"/>
-<path class="e solid" d="M460 575C460 594 223 594 223 613"/><path class="a solid" d="M223 619l-4-8h8z"/>
-<path class="e solid" d="M746 575C746 594 223 594 223 613"/><path class="a solid" d="M223 619l-4-8h8z"/>
+<path class="e solid" d="M235 575C235 594 180 594 180 613"/><path class="a solid" d="M180 619l-4-8h8z"/>
+<path class="e solid" d="M460 575C460 594 180 594 180 613"/><path class="a solid" d="M180 619l-4-8h8z"/>
+<path class="e solid" d="M746 575C746 594 180 594 180 613"/><path class="a solid" d="M180 619l-4-8h8z"/>
 <path class="e solid" d="M746 575C746 594 538 594 538 613"/><path class="a solid" d="M538 619l-4-8h8z"/>
 <g class="plain"><title>FEC bulk downloads (declared source)</title><rect x="405" y="88" width="152" height="32" rx="7"/>
 <text class="n" x="417" y="107">FEC bulk downloads</text>
@@ -148,7 +148,7 @@
 <text class="n" x="626" y="540">Independent Expenditures</text>
 <g class="st-traced"><rect x="624" y="544" width="124" height="20" rx="10"/><path class="i" transform="translate(630 548)" d="M2.5 6.5 5 9 9.5 3.5"/><text class="p" x="646" y="558">Traced</text></g>
 </g>
-<g class="used"><title>FEC</title><rect x="148" y="619" width="150" height="62" rx="7"/><text class="n" x="160" y="639">FEC</text><text class="w" x="160" y="656">report on this model,</text><text class="w" x="160" y="671">no visuals yet</text></g>
+<g class="used"><title>FEC</title><rect x="148" y="619" width="64" height="47" rx="7"/><text class="n" x="160" y="639">FEC</text><text class="w" x="160" y="656">report</text></g>
 <g class="used"><title>6 measures</title><rect x="413" y="619" width="250" height="148" rx="7"/><text class="n" x="425" y="639">6 measures</text><text class="m" x="425" y="660">Total Independent Expenditures</text><text class="m" x="425" y="679">Independent Expenditures Opposing</text><text class="m" x="425" y="698">Candidates Targeted</text><text class="m" x="425" y="717">Share of Spending Opposing</text><text class="m" x="425" y="736">Independent Expenditures Supporting</text><text class="w" x="425" y="755">_Rows</text></g>
 <path class="e solid" d="M663 656C683 656 683 656 703 656"/><path class="a solid" d="M709 656l-8-4v8z"/>
 <path class="e solid" d="M663 675C683 675 683 675 703 675"/><path class="a solid" d="M709 675l-8-4v8z"/>

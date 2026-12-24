@@ -1,0 +1,83 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "87b144bc77c905403763",
+  "position": {
+    "x": 10.078740157480315,
+    "y": 320.83989501312334,
+    "z": 1001,
+    "height": 342.67716535433067,
+    "width": 671.91601049868768,
+    "tabOrder": 1001
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Committees"
+                    }
+                  },
+                  "Property": "committee_name"
+                }
+              },
+              "queryRef": "Committees.committee_name",
+              "nativeQueryRef": "committee_name"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Independent Expenditures"
+                    }
+                  },
+                  "Property": "Total Independent Expenditures"
+                }
+              },
+              "queryRef": "Independent Expenditures.Total Independent Expenditures",
+              "nativeQueryRef": "Total Independent Expenditures"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "284868405740e0008e40",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Committees"
+              }
+            },
+            "Property": "committee_name"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "568018008e2a46792d6a",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Independent Expenditures"
+              }
+            },
+            "Property": "Total Independent Expenditures"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}

@@ -490,11 +490,11 @@ class Demo(unittest.TestCase):
         text = (ROOT / "docs" / "lineage" / "fec_lineage.svg").read_text(encoding="utf-8")
         ET.fromstring(text)
         for name in ("FEC bulk downloads", "raw.candidates", "stg_fec__committees", "int_ie__current_filings", "dim_candidates.parquet",
-                     "filing_reviews", "Independent Expenditures", "Share of Spending Opposing", "MET-0001", "no visuals yet",
+                     "filing_reviews", "Independent Expenditures", "Share of Spending Opposing", "MET-0001",
                      "3 of 3 tables traced \u00b7 6 measures \u00b7 5 catalog metrics"):
             self.assertIn(name, text)
         self.assertEqual(text.count(">signed link<"), 5)
-        for other in ("Metric catalog", "DateTable"):
+        for other in ("Metric catalog", "DateTable", "no visuals yet"):
             self.assertNotIn(other, text)
 
     def test_it_can_be_read_where_github_shows_it(self):
@@ -518,6 +518,18 @@ class Demo(unittest.TestCase):
 
     def test_nothing_that_uses_data_is_a_source_in_the_demo(self):
         Pictures.never_a_source(self, self.view)
+
+    def test_a_report_with_no_visuals_yet_says_so(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            project = demo_copy(Path(folder))
+            for visual in project.root.glob("powerbi/FEC.Report/definition/pages/*/visuals/*/visual.json"):
+                visual.unlink()
+            self.assertIn("no visuals yet", ld.story(lv.committed(lr.run(project, NOW), "fec")))
+
+    def test_the_fec_report_uses_all_three_tables(self):
+        model, = [m for m in self.view.models if m.name == "FEC"]
+        self.assertEqual({t.row.table: (t.users.get("report"), t.users.get("report page"), t.empty) for t in model.tables},
+                         {n: (1, 1, {}) for n in ("Candidates", "Committees", "Independent Expenditures")})
 
     def test_a_link_nobody_signed_isnt_marked(self):
         text = ld.story(lv.committed(self.report, "fec"))

@@ -253,7 +253,7 @@ stricter). Six more safety checks (194). **Commit 3 is built:** the scanned mode
 uses each model (`lineage.report_folders`, `lineage.consumers`, `lineage.same_model`; a model file and a scanned model are never joined by
 name), at risk, possibly at risk or no known risk, the count-only `--scan-counts`, and the full owner order (declared source,
 `lineage.owners`, the workspace's `owning_teams`, the model owner's role, "An owner is set in the catalog"). Four more safety checks (198).
-The FEC report has no visuals until the owner adds them. **Commit 4 is built:** the view (`--view`, the git-ignored
+The FEC report has the owner's four visuals (2026-12-23) and uses all three tables. **Commit 4 is built:** the view (`--view`, the git-ignored
 `scans/lineage/view.html`), the committed FEC picture (`--svg FEC`, `docs/lineage/fec_lineage.svg`; the pipeline and CI compare it with a fresh
 one, so draw it again after a change to the FEC model, its report, its sources or a signed link), and the Status screen's Lineage section. Three more safety
 checks (201). Next: commit 5, the owner's real run. Claude's own checks of what a build writes use a

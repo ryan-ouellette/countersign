@@ -1,0 +1,37 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "c6ba951c113732060861",
+  "position": {
+    "x": 10.078740157480315,
+    "y": 20.15748031496063,
+    "z": 0,
+    "height": 280.52493438320209,
+    "width": 376.27296587926509,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Independent Expenditures"
+                    }
+                  },
+                  "Property": "Total Independent Expenditures"
+                }
+              },
+              "queryRef": "Independent Expenditures.Total Independent Expenditures",
+              "nativeQueryRef": "Total Independent Expenditures"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

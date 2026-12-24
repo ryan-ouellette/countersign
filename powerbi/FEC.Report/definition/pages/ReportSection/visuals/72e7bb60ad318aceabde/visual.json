@@ -1,0 +1,106 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "72e7bb60ad318aceabde",
+  "position": {
+    "x": 372.91338582677162,
+    "y": 20.15748031496063,
+    "z": 1000,
+    "height": 281,
+    "width": 376,
+    "tabOrder": 1000
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Candidates"
+                    }
+                  },
+                  "Property": "party"
+                }
+              },
+              "queryRef": "Candidates.party",
+              "nativeQueryRef": "party",
+              "active": true
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Independent Expenditures"
+                    }
+                  },
+                  "Property": "Total Independent Expenditures"
+                }
+              },
+              "queryRef": "Independent Expenditures.Total Independent Expenditures",
+              "nativeQueryRef": "Total Independent Expenditures"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Independent Expenditures"
+                  }
+                },
+                "Property": "Total Independent Expenditures"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": true
+      }
+    }
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "d19ab72b493d00666c79",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Candidates"
+              }
+            },
+            "Property": "party"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "ab1e33e8a05d453909e9",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "Independent Expenditures"
+              }
+            },
+            "Property": "Total Independent Expenditures"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}
