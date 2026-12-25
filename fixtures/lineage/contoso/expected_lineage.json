@@ -6,7 +6,7 @@
    "lineage": "Broken chain",
    "status": "failed",
    "reasons": [
-    "reached dbo.Customer in Sales warehouse; no dbt model or load record builds it"
+    "reached dbo.Customer in Sales warehouse; no dbt model, load record or view builds it, and SQL Server doesn't record what fills a table"
    ],
    "notes": [],
    "sources": [
@@ -14,7 +14,10 @@
    ],
    "owner": "An owner is set in the catalog (not named here)",
    "native": false,
-   "personal": false
+   "personal": false,
+   "possible_builders": [
+    "Possible builder: the procedure dbo.usp_LoadCustomer has code that changes it. Nothing shows that it ran (read 2 of 3 procedures, so there may be others)"
+   ]
   },
   {
    "subject": "Contoso Sales / Date",
@@ -83,13 +86,12 @@
   },
   {
    "subject": "Contoso Sales / Returns",
-   "lineage": "Partly traced",
-   "status": "failed",
-   "reasons": [
-    "reached dbo.Returns in Sales warehouse; no dbt model or load record builds it"
-   ],
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
    "notes": [
-    "a load record says orders_20261130.csv was loaded"
+    "a load record says orders_20261130.csv was loaded",
+    "a load record says returns_20261130.csv was loaded"
    ],
    "sources": [
     "Database"
@@ -100,13 +102,12 @@
   },
   {
    "subject": "Contoso Sales / Sales",
-   "lineage": "Partly traced",
-   "status": "failed",
-   "reasons": [
-    "reached dbo.Returns in Sales warehouse; no dbt model or load record builds it"
-   ],
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
    "notes": [
-    "a load record says orders_20261130.csv was loaded"
+    "a load record says orders_20261130.csv was loaded",
+    "a load record says returns_20261130.csv was loaded"
    ],
    "sources": [
     "Database"
@@ -191,7 +192,7 @@
    "lineage": "Broken chain",
    "status": "failed",
    "reasons": [
-    "reached dbo.Customer in Sales warehouse; no dbt model or load record builds it"
+    "reached dbo.Customer in Sales warehouse; no dbt model, load record or view builds it, and SQL Server doesn't record what fills a table"
    ],
    "notes": [],
    "sources": [
@@ -200,7 +201,10 @@
    ],
    "owner": "Supply team",
    "native": false,
-   "personal": false
+   "personal": false,
+   "possible_builders": [
+    "Possible builder: the procedure dbo.usp_LoadCustomer has code that changes it. Nothing shows that it ran (read 2 of 3 procedures, so there may be others)"
+   ]
   },
   {
    "subject": "Contoso Supply / Shipments",
@@ -318,25 +322,25 @@
  "scan_rows": [
   {
    "subject": "Finance / Budget Model / Budget",
-   "lineage": "Couldn't check",
-   "status": "not checked",
-   "reasons": [
-    "reached plan.Budget in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as Finance system tables (database)"
    ],
-   "notes": [],
    "sources": [
     "Database"
    ],
-   "owner": "Finance Admins, Finance Team",
+   "owner": "Finance systems team",
    "native": false,
    "personal": false
   },
   {
    "subject": "Finance / Budget Model / CostCentre",
-   "lineage": "Couldn't check",
-   "status": "not checked",
+   "lineage": "Broken chain",
+   "status": "failed",
    "reasons": [
-    "reached plan.CostCentre in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+    "reached plan.CostCentre in Finance warehouse; no view builds it, and SQL Server doesn't record what fills a table"
    ],
    "notes": [],
    "sources": [
@@ -344,7 +348,10 @@
    ],
    "owner": "Finance Admins, Finance Team",
    "native": false,
-   "personal": false
+   "personal": false,
+   "possible_builders": [
+    "Possible builder: none found (read 1 of 1 procedure)"
+   ]
   },
   {
    "subject": "Marketing Sandbox / Campaign Spend Upload / fec_ie_2024",
@@ -420,25 +427,25 @@
   },
   {
    "subject": "Sales Analytics / Sales Model / Orders",
-   "lineage": "Couldn't check",
-   "status": "not checked",
-   "reasons": [
-    "reached sales.Orders in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as ERP order tables (database)"
    ],
-   "notes": [],
    "sources": [
     "Database"
    ],
-   "owner": "Sales Team",
+   "owner": "ERP team",
    "native": false,
    "personal": false
   },
   {
    "subject": "Sales Analytics / Sales Model / Product",
-   "lineage": "Couldn't check",
-   "status": "not checked",
+   "lineage": "Broken chain",
+   "status": "failed",
    "reasons": [
-    "reached sales.Product in a Database warehouse; no reader for that warehouse (none in lineage.warehouses matches it)"
+    "reached sales.Product in Orders warehouse; no view builds it, and SQL Server doesn't record what fills a table"
    ],
    "notes": [],
    "sources": [
@@ -446,7 +453,10 @@
    ],
    "owner": "Sales Team",
    "native": false,
-   "personal": false
+   "personal": false,
+   "possible_builders": [
+    "Possible builder: the procedure sales.usp_RefreshProduct has code that changes it. Nothing shows that it ran (read 1 of 1 procedure)"
+   ]
   }
  ],
  "used_by": {
@@ -456,20 +466,17 @@
     {
      "kind": "measure",
      "name": "_Rows",
-     "risk": "At risk",
-     "note": "uses Sales"
+     "risk": "No known risk"
     },
     {
      "kind": "measure",
      "name": "Margin %",
-     "risk": "At risk",
-     "note": "uses Sales"
+     "risk": "No known risk"
     },
     {
      "kind": "measure",
      "name": "Net Revenue",
-     "risk": "At risk",
-     "note": "uses Sales"
+     "risk": "No known risk"
     },
     {
      "kind": "measure",
@@ -479,8 +486,7 @@
     {
      "kind": "measure",
      "name": "Order Count",
-     "risk": "At risk",
-     "note": "uses Sales"
+     "risk": "No known risk"
     },
     {
      "kind": "calculated column",
@@ -490,25 +496,24 @@
     {
      "kind": "calculated column",
      "name": "Net Amount",
-     "risk": "At risk",
-     "note": "uses Sales"
+     "risk": "No known risk"
     },
     {
      "kind": "catalog metric",
      "name": "MET-0101",
-     "risk": "At risk",
+     "risk": "No known risk",
      "note": "through Margin %; the link isn't signed, so it counts for nothing yet"
     },
     {
      "kind": "catalog metric",
      "name": "MET-0101",
-     "risk": "At risk",
+     "risk": "No known risk",
      "note": "through Net Revenue; the link isn't signed, so it counts for nothing yet"
     },
     {
      "kind": "catalog metric",
      "name": "MET-0109",
-     "risk": "At risk",
+     "risk": "No known risk",
      "note": "through Order Count; the link isn't signed, so it counts for nothing yet"
     },
     {
@@ -628,14 +633,12 @@
     {
      "kind": "measure",
      "name": "Order Count",
-     "risk": "At risk",
-     "note": "uses Orders"
+     "risk": "No known risk"
     },
     {
      "kind": "measure",
      "name": "Total Sales",
-     "risk": "At risk",
-     "note": "uses Orders"
+     "risk": "No known risk"
     },
     {
      "kind": "report",
@@ -659,8 +662,7 @@
     {
      "kind": "measure",
      "name": "Total Budget",
-     "risk": "At risk",
-     "note": "uses Budget"
+     "risk": "No known risk"
     },
     {
      "kind": "report",

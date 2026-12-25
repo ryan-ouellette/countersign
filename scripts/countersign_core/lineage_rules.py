@@ -27,12 +27,13 @@ from . import catalog_store, lineage_service, metric_link, rules
 from .fingerprint import fingerprint
 from .lineage_graph import (BROKEN, BROKEN_END, COULDNT, DECLARED, NO_SOURCE, PARTLY, STATUSES, TRACED, TYPED, UNKNOWN_END,
                             Reached, Trace, status_of, trace)
-from .lineage_readers import Built, build
+from .lineage_readers import MAX_BUILDERS, Built, Possible, build
 from .pbip_model import resolve_folder
 from .lineage_service import Scanned
 from .lineage_usage import Usage, work_out
 from .project import Project
 from .settings import load_setting
+from .warehouse import READ_AGAIN
 
 RULE = "model.table.lineage"
 REQUIREMENT = "R-051"
@@ -40,7 +41,7 @@ WHOLE_MODEL = "(the whole model)"
 UNREAD_FILES = "(tables in files that weren't read)"
 NO_OWNER = "No owner set"
 IN_CATALOG = "An owner is set in the catalog (not named here)"
-FORMAT = 2
+FORMAT = 3
 
 
 @dataclass
@@ -59,6 +60,7 @@ class Row:
     personal: bool = False
     todo: list[str] = field(default_factory=list)
     ends: tuple = ()                    # how its branches end (End), for the counts
+    builders: list[str] = field(default_factory=list)     # what could fill a table nothing builds: notes, never evidence
 
     @property
     def subject(self) -> str:
@@ -67,7 +69,7 @@ class Row:
     def as_dict(self) -> dict[str, Any]:
         return {"rule": RULE, "subject": self.subject, "lineage": self.lineage, "status": self.status,
                 "reasons": self.reasons, "notes": self.notes, "sources": self.sources, "owner": self.owner,
-                "native": self.native, "personal": self.personal}
+                "native": self.native, "personal": self.personal, "possible_builders": self.builders}
 
     def line(self) -> str:
         shown = {rules.PASSED: "OK", rules.FAILED: "FAIL", rules.NOT_CHECKED: "NOT CHECKED"}[self.status]
@@ -108,6 +110,7 @@ class LineageReport:
         return {"lineage_format": FORMAT, "content_fingerprint": fingerprint(content), "content": content,
                 "inputs": {"built_at": self.checked_at, "adapter": self.adapter,
                            "dbt_manifests": self.built.inputs if self.built else {},
+                           "warehouse_reads": self.built.reads if self.built else {},
                            "service_scan": self.scanned.run_id if self.scanned else None,
                            "seen": {k: vars(u.seen) for k, u in sorted(self.usage.items())}}}
 
@@ -181,12 +184,16 @@ def owner_of(key: str, traced: Trace, owners: list[dict], model: ModelOwners) ->
 EXCEPTION = "Accept as an exception: not built yet. Signing exceptions comes in a later step"
 
 
-def cards(ends: tuple[Reached, ...], owner: str) -> list[str]:
+def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) -> list[str]:
     out: list[str] = []
     for r in ends:
         if r.end.state not in (BROKEN_END, UNKNOWN_END):
             continue
         gap, name = r.end.gap, r.node.label
+        maybe = possible.get(r.node.key)
+        if maybe is not None and maybe.names:
+            out.append(f"Ask whether {' or '.join(maybe.names[:MAX_BUILDERS])} fills {name}. If so, declare it under "
+                       "lineage.declared_sources")
         if gap == "table":
             out += [f"Add the missing link: nothing builds {name}. A dbt model, or a load record that names it, closes the gap",
                     "Explain how it's loaded: add it under lineage.declared_sources in governance/organization.yml:\n"
@@ -203,6 +210,9 @@ def cards(ends: tuple[Reached, ...], owner: str) -> list[str]:
         elif gap == "reader":
             out.append(f"Connect the warehouse: add it to lineage.warehouses with its dbt manifest or load records, or declare "
                        f"{name} as a source")
+        elif gap == "read":
+            out.append(f"Look again at {name}: {READ_AGAIN}. If a part was refused, its admin can check the grants: "
+                       "python scripts/scan_warehouse.py --setup-sql")
         elif gap == "model":
             out.append("Add the other model's folder to model_source.folders or lineage.extra_folders, so it can be followed")
     if any(r.end.state == BROKEN_END for r in ends):
@@ -240,7 +250,10 @@ def _row(built: Built, model: str, model_key: str, table: str, key: str, block: 
     above = {n.source for n in _behind(built, key) if n.source}
     row = Row(model, model_key, table, key, lineage, status, list(dict.fromkeys(bad)),
               list(dict.fromkeys(g for g in good if g not in bad)), sorted(above), owner, node.native, traced.personal)
-    row.todo = cards(traced.ends, owner)
+    possible = built.builder.possible
+    row.builders = list(dict.fromkeys(possible[r.node.key].line for r in traced.ends if r.end.state == BROKEN_END
+                                      and r.node.key in possible))
+    row.todo = cards(traced.ends, owner, possible)
     row.ends = tuple(ends)
     if owner == NO_OWNER and lineage != NO_SOURCE and not row.todo:
         row.todo = ["Set an owner: add a line under lineage.owners, so someone is asked"]
@@ -266,7 +279,7 @@ def run(project: Project, now: dt.datetime | None = None, where: str | None = No
     now = now or dt.datetime.now(dt.timezone.utc)
     at = now.isoformat(timespec="seconds")
     block, checks = load_setting(project, "lineage"), load_setting(project, "model_checks.lineage")
-    built = build(project)
+    built = build(project, now)
     if built.builder is None:
         return LineageReport(built.adapter, built.problem, [], [], [], None, at)
     scanned = lineage_service.read(project, built.builder, now, scan_run)
@@ -333,13 +346,15 @@ def _named(model, wanted: str) -> bool:
 
 # A reason's beginning or a word inside it -> the fixed words that stand for it. Never any part of the reason itself.
 _REASON_WORDS = (("unknown function", "unknown function"), ("no reader for that warehouse", "no reader for the warehouse"),
-                 ("in a loop", "a loop"), ("queries deep", "too many steps"), ("steps back", "too many steps"),
+                 ("couldn't find", "a view's source that can't be pinned down"), ("how it is run", "a view's source that can't be pinned "
+                 "down"), ("names an object without", "a view's source that can't be pinned down"), ("records nothing this", "a view with "
+                 "nothing recorded"), ("isn't recorded", "a procedure"), ("in a loop", "a loop"), ("queries deep", "too many steps"), ("steps back", "too many steps"),
                  ("without its schema", "a table named without its schema"), ("reads the model", "another model"),
                  ("another model", "another model"), ("SQL", "SQL that can't be read"), ("EXEC", "SQL that can't be read"),
                  ("built from parts", "an address or name built from parts"), ("names no table", "a database with no table named"),
                  ("gives no query", "no query in the scan"), ("isn't a query", "a name that is no query"),
                  ("no known source function", "no known source function"))
-_GAP_WORDS = {"reader": "no reader for the warehouse", "model": "another model"}
+_GAP_WORDS = {"reader": "no reader for the warehouse", "read": "an answer a warehouse didn't give", "model": "another model"}
 _BROKEN_WORDS = {"table": "a warehouse table nothing builds", "file": "a file nobody declared", "web": "a web address nobody "
                  "declared", "personal": "a personal location"}
 

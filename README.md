@@ -112,7 +112,8 @@ A working personal project in active development, not yet in production.
   preview and backup. All 47 in the demo model are signed ([model drafting](docs/model_drafting.md)).
 - Lineage from each Power BI table back to its source, through dbt and load records, with every gap named, and
   what uses each model: measures, report pages, reports, dashboards and apps, with what a broken table puts at risk
-  ([lineage](docs/lineage.md)). It is drawn as one page that loads nothing from the network. The demo model:
+  ([lineage](docs/lineage.md)). A SQL Server warehouse's own record of its views is followed too, tested on made-up answers only
+  ([warehouse readers](docs/lineage_warehouse.md)). It is drawn as one page that loads nothing from the network. The demo model:
 
   ![The FEC demo model, from the original source to what uses each table](docs/lineage/fec_lineage.svg)
 - Catalog checks that compare a data catalog with the Power BI models ([catalog checks](docs/catalog_checks.md)).
@@ -125,7 +126,7 @@ A working personal project in active development, not yet in production.
 **Not built yet**
 
 - The full web app. Today there is a read-only status screen, and signing is by command line.
-- Connections to other catalogs, reading a warehouse's own lineage, and enterprise hosting with company sign-in.
+- Connections to other catalogs, connecting to a live warehouse, a Snowflake reader, and enterprise hosting with company sign-in.
 
 ## License
 

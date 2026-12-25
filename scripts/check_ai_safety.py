@@ -7547,6 +7547,172 @@ def _():
     return f"{len(queries)} queries, 2 models, reports, a dashboard, an app and an activity, each with a planted name: only numbers and fixed words printed"
 
 
+# ---- lineage, what a warehouse says about itself (L2, commit 1)
+
+WAREHOUSE_MODULES = ("warehouse", "warehouse_sql", "warehouse_sqlserver", "warehouse_store")
+# Every catalog view and function a statement may read, and nothing else.
+WAREHOUSE_VIEWS = {"sys.objects", "sys.schemas", "sys.sql_expression_dependencies", "sys.synonyms", "sys.dm_sql_referenced_entities"}
+# Where SQL Server keeps the text of code. No script may name one, not even to refuse it (this file does).
+WAREHOUSE_CODE = ("object_definition", "sql_modules", "syscomments", "sp_helptext", "dm_exec_sql_text", "query_store_query_text",
+                  "routine_definition")
+
+
+@check("lineage", "every warehouse statement is one fixed SELECT of named columns, never a query's text, code or a row")
+def _():
+    import sqlglot
+    from sqlglot import exp
+    from countersign_core import warehouse_sql
+    statements = [s for each in warehouse_sql.STATEMENTS.values() for s in each.values()]
+    assert len(statements) == 4, f"{len(statements)} statements: this check knows 4"
+    for s in statements:
+        parsed = sqlglot.parse(s.text, read="tsql")
+        assert len(parsed) == 1 and isinstance(parsed[0], exp.Select), f"{s.part}: not one SELECT"
+        tree = parsed[0]
+        assert not list(tree.find_all(exp.Star)), f"{s.part}: SELECT *"
+        assert tuple(e.alias_or_name for e in tree.expressions) == s.columns, f"{s.part}: other columns than it says"
+        read = set()
+        for t in tree.find_all(exp.Table):
+            read.add(f"{t.db}.{t.name or t.this.name}".lower())
+        assert read and read <= WAREHOUSE_VIEWS, f"{s.part} reads {read}"
+        for column in tree.find_all(exp.Column):
+            assert not re.search(r"text|definition|sql$|message|principal|login|user", column.name, re.IGNORECASE), f"{s.part}: {column.name}"
+        assert {p.name for p in tree.find_all(exp.Parameter)} == ({"procedure"} if s.each == "procedure" else {"max_rows"}), \
+            f"{s.part}: other values than its limit or its procedure"
+        assert s.each == "procedure" or s.text.rstrip().endswith("FETCH NEXT @max_rows ROWS ONLY"), f"{s.part}: no row limit"
+    grants = [line for text in warehouse_sql.GRANTS.values() for line in text.splitlines() if not line.startswith("--")]
+    assert [g for g in grants if g.startswith("GRANT")] == ["GRANT VIEW DEFINITION TO countersign_reader;",
+        "GRANT SELECT ON sys.sql_expression_dependencies TO countersign_reader;"], f"other grants: {grants}"
+    named = [f"{p.relative_to(SCRIPTS).as_posix()} names {word}" for p in sorted(SCRIPTS.rglob("*.py")) if p.name != "check_ai_safety.py"
+             and "__pycache__" not in p.parts for word in WAREHOUSE_CODE if word in p.read_text(encoding="utf-8").lower()]
+    assert not named, "; ".join(named)
+    return f"{len(statements)} statements, each with its own columns and a limit, from {len(WAREHOUSE_VIEWS)} catalog views; no script " \
+           "names a place that holds code; two grants, neither of which opens a table"
+
+
+@check("lineage", "code, literals, names of people and error messages in a warehouse's answers go nowhere")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    _fake_powerbi()
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    from countersign_core import lineage_draw, lineage_rules as lr, lineage_view, warehouse_store
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_lineage
+    import scan_warehouse
+    answers = fw.database(["dbo.T", "dbo.U"], {"dbo.V": ["dbo.T"]}, {
+        "dbo.p": ["dbo.T"], "dbo.q": {"error": 2020, "message": fw.PLANTED[2], "text": fw.PLANTED[1]}}, planted=True)
+    out = io.StringIO()
+    for i, broken in enumerate(({}, {"dependencies": {"error": fw.PLANTED[2], "message": fw.PLANTED[2]}},
+                                {"objects": {"columns": [fw.PLANTED[0]], "rows": [[fw.PLANTED[1]]]}})):
+        project = _scan_project(f"warehouse_planted_{i}")
+        fw.write(project.root, {"DW": {**answers, **broken}})
+        fl.set_up(project, settings_edit.set_value, {"T": fl.db("T"), "V": fl.db("V")}, warehouses=[fw.WAREHOUSE])
+        source = (project.root / fw.READ["recorded"] / "answers.json").read_text(encoding="utf-8")
+        assert all(word in source for word in fw.PLANTED), "nothing is planted: this check would prove nothing"
+        with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), contextlib.redirect_stdout(out):
+            for args in (["--read"], ["--dry-run"], ["--list"]):
+                with mock.patch("sys.argv", ["scan_warehouse.py", *args]), contextlib.suppress(SystemExit):
+                    scan_warehouse.main()
+            scan_lineage.run(project, True, None, False, False)
+            scan_lineage.run(project, True, "Test", False, False)
+        report = lr.run(project)
+        saved = json.dumps([warehouse_store.load(project, r) for r in warehouse_store.runs(project)])
+        assert '"dbo"' in saved or i == 2, "nothing was saved"
+        shown = saved + json.dumps(report.as_dict()) + lineage_draw.page(lineage_view.build(report)) + out.getvalue()
+        for word in fw.PLANTED:
+            assert word not in shown, f"{word} is saved or shown"
+    assert "error 2020" not in out.getvalue() or fw.PLANTED[2] not in out.getvalue()
+    return f"{len(fw.PLANTED)} planted texts in unasked columns, errors and broken answers: none in a saved read, the graph, the page or the output"
+
+
+@check("lineage", "a procedure that could change a table is only a note: never an edge, never Traced")
+def _():
+    _fake_powerbi()
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    from countersign_core import lineage_rules as lr
+    graphs = []
+    for i, procedures in enumerate(({}, {"dbo.p": ["dbo.T", "dbo.S"], "dbo.q": ["dbo.T"]})):
+        project = _scan_project(f"warehouse_builders_{i}")
+        fw.write(project.root, {"DW": fw.database(["dbo.T", "dbo.S"], {"dbo.V": ["dbo.S"]}, procedures)})
+        fl.set_up(project, settings_edit.set_value, {"T": fl.db("T"), "V": fl.db("V")}, warehouses=[fw.WAREHOUSE])
+        report = lr.run(project)
+        assert [(r.lineage, r.status) for r in report.rows] == [("Broken chain", "failed")] * 2, [r.lineage for r in report.rows]
+        graphs.append(report.built.graph.as_dict())
+        notes = [n for r in report.rows for n in r.builders]
+    assert graphs[0] == graphs[1], "a procedure changed the graph"
+    assert len(notes) == 2 and all("Nothing shows that" in n and "(read 2 of 2 procedures)" in n for n in notes), notes
+    return "two tables, one behind a view, that procedures change: still a broken chain, the same graph with and without them, and each " \
+           "note says that nothing shows they ran and how many procedures were read"
+
+
+@check("lineage", "a warehouse answer that is old, missing, refused or cut off never gives Traced, Declared or Broken")
+def _():
+    from datetime import datetime, timedelta, timezone
+    _fake_powerbi()
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    from countersign_core import lineage_rules as lr, warehouse_sqlserver, warehouse_store
+    good = fw.database(["dbo.Loaded", "dbo.T"], {"dbo.V": ["dbo.Loaded"]})
+    declared = [{"id": "d", "label": "Any", "kind": "any", "owner": "Team", "matches": [{"warehouse": "test-dw", "schema": "dbo"}]}]
+    many = fw.rows("objects", [["dbo", f"T{i}", "U"] for i in range(1001)])
+    cases = {"control": good, "no answers": {}, "objects refused": {**good, "objects": {"error": 229}}, "objects cut off": {**good, "objects": many},
+             "objects missing": {k: v for k, v in good.items() if k != "objects"}, "not listed": fw.database(["dbo.Loaded"]),
+             "reads refused": {**good, "dependencies": {"error": 229}}, "reads missing": {k: v for k, v in good.items() if k != "dependencies"},
+             "reads cut off": {**good, "dependencies": fw.rows("dependencies", [fw.dep("dbo.V", "dbo.Loaded")] * 1001)}}
+    seen = 0
+    for sources in ([], declared):
+        for name, answers in cases.items():
+            project = _scan_project(f"warehouse_unknown_{seen}")
+            seen += 1
+            fw.write(project.root, {"DW": answers})
+            fl.set_up(project, settings_edit.set_value, {"V": fl.db("V")}, warehouses=[fw.WAREHOUSE], declared_sources=sources)
+            row, = lr.run(project).rows
+            if name == "control":
+                assert row.lineage == "Traced", f"the control is {row.lineage}: this check would prove nothing"
+            else:
+                assert (row.lineage, row.status) == ("Couldn't check", "not checked"), f"{name}: {row.lineage}"
+    now = datetime.now(timezone.utc)
+    project = _scan_project("warehouse_old")
+    entry = {**fw.WAREHOUSE, "read": {**fw.READ, "from": "saved", "recorded": None}}
+    fl.set_up(project, settings_edit.set_value, {"V": fl.db("V"), "T": fl.db("T")}, warehouses=[entry])
+    read = warehouse_sqlserver.parse({"DW": good}, ["DW"], fw.AT, 1000, 50)
+    found = []
+    for stand_in, hours in ((None, 0), (True, 0), (False, 25), (False, 1)):
+        if stand_in is not None:
+            record = warehouse_store.record_of("test-dw", read, stand_in=stand_in)
+            warehouse_store.save(project, {**record, "finished_at": warehouse_store.now_text(now - timedelta(hours=hours))})
+        found.append(sorted(r.lineage for r in lr.run(project, now).rows))
+    assert found == [["Couldn't check"] * 2] * 3 + [["Broken chain", "Traced"]], found
+    return f"{len(cases) - 1} ways an answer can fall short, each with and without a declared source, and no read, a made-up one and an old " \
+           "one: always not checked"
+
+
+@check("lineage", "the warehouse code can't connect to anything, and nothing on the AI side loads it")
+def _():
+    import subprocess
+    drivers = {"pyodbc", "pymssql", "mssql_python", "pytds", "snowflake", "sqlalchemy", "adbc_driver_manager", "duckdb", "ctypes", "subprocess"}
+    files = [f"countersign_core/{m}.py" for m in WAREHOUSE_MODULES] + ["scan_warehouse.py"]
+    for rel in files:
+        for node in ast.walk(ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            for n in names:
+                assert n not in NETWORK_IMPORTS and n.split(".")[0] not in {*drivers, *DATA_LIBRARIES, "urllib", "http", "ssl", "asyncio"}, \
+                    f"{rel} imports {n}"
+            if isinstance(node, ast.Call):
+                name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+                assert name not in ("open", "read_text", "read_bytes", "urlopen", "getenv", "import_module", "__import__"), f"{rel} calls {name}"
+    loaded = _loaded_by("scan_warehouse")
+    bad = loaded & {*AI_SCRIPTS, *drivers - {"ctypes", "subprocess"}, "anthropic", "google.genai", "requests", "httpx", "http.client", "streamlit",
+                    *(f"countersign_core.{m}" for m in PERSON_MODULES)}
+    assert not bad, f"scan_warehouse.py loads {sorted(bad)}"
+    reached = _loaded_by(*AI_SCRIPTS) & {"scan_warehouse", *(f"countersign_core.{m}" for m in WAREHOUSE_MODULES)}
+    assert not reached, f"the AI side loads {sorted(reached)}"
+    run = subprocess.run([sys.executable, str(SCRIPTS / "scan_warehouse.py"), "--read", "--live"], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 2 and "--live" in run.stderr, "scan_warehouse.py knows --live before the owner agreed to it"
+    return f"{len(files)} files: no driver, network library or file read of their own, and no --live; {', '.join(AI_SCRIPTS)} load none of them"
+
+
 # ---- lineage, the view (L1, commit 4)
 
 HOSTILE = ("</title><script>steal()</script>", "\"><img src=x onerror=steal()>", "'-steal()-'", "</style><svg onload=steal()>",

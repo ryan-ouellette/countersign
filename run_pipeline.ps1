@@ -1,6 +1,6 @@
 <#
   Runs the pipeline end to end: load FEC data -> dbt build (models + tests) ->
-  MetricFlow validation -> export the marts for Power BI Desktop -> profile -> organization settings -> Service scan -> tenant capture -> Service rules -> Power BI model files -> catalog -> lineage -> governance check -> sign-off ledger check -> commit identity -> unit tests ->
+  MetricFlow validation -> export the marts for Power BI Desktop -> profile -> organization settings -> Service scan -> tenant capture -> Service rules -> Power BI model files -> catalog -> warehouse reads -> lineage -> governance check -> sign-off ledger check -> commit identity -> unit tests ->
   AI safety checks (these two with CI=true and COUNTERSIGN_OFFLINE=1, as in CI) -> AI exposure report. Stops at the first failure.
 
   The ledger check stops the run on a broken chain, an invalid entry or an altered or missing snapshot
@@ -56,6 +56,7 @@ Invoke-Step "Power BI model files (read only, no network; allow-listed files onl
 Invoke-Step "Power BI model checks (findings on the made-up model are expected; a different result fails)" { & $venvPython scripts\scan_model.py --checks --if-configured --expect-fixture }
 Invoke-Step "Governance catalog read (read only, no network; the adapter in organization.yml)" { & $venvPython scripts\scan_catalog.py --read --if-configured }
 Invoke-Step "Catalog checks (findings on the made-up catalog are expected; a different result fails)" { & $venvPython scripts\scan_catalog.py --checks --if-configured --expect-fixture }
+Invoke-Step "Warehouse reads (recorded, made-up answers; no network)" { & $venvPython scripts\scan_warehouse.py --read --if-configured }
 Invoke-Step "Lineage (each Power BI table back to its source; files only; a different result for the demo models fails)" { & $venvPython scripts\scan_lineage.py --checks --if-configured --expect-fixture }
 Invoke-Step "Lineage picture (docs/lineage/fec_lineage.svg matches a fresh one; writes nothing)" { & $venvPython scripts\scan_lineage.py --svg FEC --check }
 Invoke-Step "AI drafting for Power BI items (dry run: counts only, nothing is sent)" { & $venvPython scripts\draft_model.py draft --dry-run --if-configured }

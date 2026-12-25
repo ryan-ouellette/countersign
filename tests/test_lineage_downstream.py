@@ -660,11 +660,11 @@ class DemoDownstream(unittest.TestCase):
     def test_the_plans_scanned_rows(self):
         got = {(r.model.split(" / ")[1], r.table): r.lineage for r in self.report.scan_rows}
         self.assertEqual(got, {("Finance Model", "Revenue"): lg.DECLARED, ("Finance Model", "Customer"): lg.DECLARED,
-                               ("Finance Model", "Date"): lg.NO_SOURCE, ("Sales Model", "Orders"): lg.COULDNT,
-                               ("Sales Model", "Product"): lg.COULDNT, ("Budget Model", "Budget"): lg.COULDNT,
-                               ("Budget Model", "CostCentre"): lg.COULDNT, ("Campaign Spend Upload", "fec_ie_2024"): lg.BROKEN,
+                               ("Finance Model", "Date"): lg.NO_SOURCE, ("Sales Model", "Orders"): lg.DECLARED,
+                               ("Sales Model", "Product"): lg.BROKEN, ("Budget Model", "Budget"): lg.DECLARED,
+                               ("Budget Model", "CostCentre"): lg.BROKEN, ("Campaign Spend Upload", "fec_ie_2024"): lg.BROKEN,
                                ("Marketing Model", lr.WHOLE_MODEL): lg.COULDNT})
-        self.assertEqual(self.report.counts(self.report.scan_rows), {rules.PASSED: 3, rules.FAILED: 1, rules.NOT_CHECKED: 5})
+        self.assertEqual(self.report.counts(self.report.scan_rows), {rules.PASSED: 5, rules.FAILED: 3, rules.NOT_CHECKED: 1})
 
     def test_everything_pinned(self):
         expected = ls.expected(self.project)

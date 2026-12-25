@@ -3,3 +3,4 @@
 {"loaded_at": "2026-12-01T05:02:00Z", "table": "landing.stock", "file": "stock_20261130.csv"}
 {"loaded_at": "2026-12-01T05:03:00Z", "table": "landing.products", "file": "products_20261130.csv"}
 {"loaded_at": "2026-12-01T05:04:00Z", "table": "landing.suppliers", "file": "suppliers_20261130.csv"}
+{"loaded_at": "2026-12-01T05:05:00Z", "table": "landing.returns", "file": "returns_20261130.csv"}

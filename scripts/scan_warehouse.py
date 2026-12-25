@@ -1,0 +1,128 @@
+"""Read what a warehouse says about its own objects (lineage step L2, R-051): what exists, what each view reads, and which procedures
+could change a table. Names, kinds and counts only: never a query's text, a view's or procedure's code, an error message or a row
+(R-100). For now it reads made-up, recorded answers only. There is no code here, or anywhere in Countersign, that connects to a
+warehouse: a live read is a later step, which only the owner will run.
+
+Usage (from the project root):
+    python scripts/scan_warehouse.py --read            read each warehouse in lineage.warehouses whose read.from is recorded, save the
+                                                       read in the git-ignored scans/warehouse/, and print counts only
+    python scripts/scan_warehouse.py --dry-run         the exact statements a live read would send, the host and the limits.
+                                                       Connects to nothing, and .env isn't opened
+    python scripts/scan_warehouse.py --setup-sql       what the warehouse's admin runs once, so that Countersign's account can see
+                                                       names and never rows
+    python scripts/scan_warehouse.py --list            saved reads, newest first
+        --where NAME                                   one warehouse, by its name in settings (not with --list)
+        --if-configured                                for the pipeline: nothing to read exits 0
+
+Exit code 1 when the settings are invalid, nothing is configured (without --if-configured), or an answer can't be read or saved. A
+part that was refused or cut off isn't an error (0): it is said, and every table that needs it is "couldn't check".
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from countersign_core import lineage_readers, scan_store, warehouse, warehouse_sql, warehouse_store  # noqa: E402
+from countersign_core.project import Project  # noqa: E402
+from countersign_core.settings import SettingsError, load_setting  # noqa: E402
+
+HEADER = "Warehouse reads (names, kinds and counts only; no network, nothing sent to AI or the ledger)"
+
+
+def _plural(n: int, what: str) -> str:
+    return f"{n} {what}{'' if n == 1 else 's'}"
+
+
+def summary(label: str, read: warehouse.WarehouseRead) -> list[str]:
+    c = read.counts()
+    return [f"{label} ({warehouse.READER_NAMES[read.reader]}, recorded answers of {read.read_at}): "
+            f"{_plural(len(read.databases), 'database')}, {'complete' if read.complete else 'not complete'}",
+            f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['functions'], 'function')}, "
+            f"{_plural(c['synonyms'], 'synonym')}",
+            f"  What it reads is recorded for {c['views_and_functions_with_reads']} of {c['views'] + c['functions']} views and functions",
+            f"  Possible builders: {read.procedures_line()}. Tables a procedure's code changes: "
+            f"{c['tables_a_procedure_changes']}. That one ran isn't recorded",
+            *(f"  Not checked: {problem}" for problem in read.problems())]
+
+
+def read(project: Project, entries: list[dict], if_configured: bool, keep: int) -> int:
+    print(HEADER)
+    done = failed = 0
+    for entry in entries:
+        if entry["read"]["from"] != "recorded":
+            print(f"{entry['label']}: skipped: its settings ask for saved reads of the real warehouse, and a live read isn't built yet")
+            continue
+        try:
+            with warehouse_store.lock(project):
+                found = warehouse.recorded(entry, lambda rel: lineage_readers.read_json(project, rel))
+                saved = warehouse_store.save(project, warehouse_store.record_of(entry["name"], found, stand_in=True))
+                warehouse_store.prune(project, keep)
+        except (lineage_readers.RecordProblem, ValueError, scan_store.ScanStoreError) as e:
+            print(f"{entry['label']}: not read: {e}")
+            failed += 1
+            continue
+        print("\n".join(summary(entry["label"], found)))
+        print(f"  Saved: {project.rel(saved)}")
+        done += 1
+    if not done and not failed:
+        print("Nothing to read")
+    return 1 if failed or not (done or if_configured) else 0
+
+
+def dry_run(entries: list[dict]) -> int:
+    print("Dry run: nothing is sent, no connection is made and .env isn't opened. A live read isn't built yet")
+    for entry in entries:
+        settings = entry["read"]
+        print(f"\n{entry['label']} ({warehouse.READER_NAMES[entry['reader']]})")
+        print(f"  Host: {settings['address'] or 'none in settings, so a live read would be refused'}")
+        print(f"  Databases: {', '.join(settings['databases'])}")
+        print(f"  Key in .env: {settings['secret'] or 'none in settings, so a live read would be refused'}")
+        print(f"  Limits: {settings['max_rows']} rows for each statement (one more is asked for, so that a cut-off answer is noticed), "
+              f"{settings['max_procedures']} procedures")
+        for statement in warehouse_sql.STATEMENTS[entry["reader"]].values():
+            print(f"\n-- {statement.part}: once for each {statement.each}\n{statement.text};")
+    return 0
+
+
+def setup_sql(entries: list[dict]) -> int:
+    for entry in entries:
+        print(f"-- {entry['label']}: for its admin, in {', '.join(entry['read']['databases'])}")
+        print(warehouse_sql.GRANTS[entry["reader"]])
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--read", action="store_true", help="read the recorded answers, save them and print counts")
+    what.add_argument("--dry-run", action="store_true", help="print the exact statements, host and limits; connect to nothing")
+    what.add_argument("--setup-sql", action="store_true", help="print what the warehouse's admin runs once")
+    what.add_argument("--list", action="store_true", help="saved reads, newest first")
+    parser.add_argument("--where", metavar="NAME", help="only the warehouse with this name in settings")
+    parser.add_argument("--if-configured", action="store_true", help="for the pipeline: nothing to read exits 0")
+    args = parser.parse_args()
+    project = Project()
+    if args.list:
+        if args.where:
+            parser.error("--where goes with --read, --dry-run or --setup-sql")
+        found = warehouse_store.runs(project)
+        print("\n".join(found) if found else "No saved warehouse reads yet: python scripts/scan_warehouse.py --read")
+        sys.exit(0)
+    try:
+        listed, keep = load_setting(project, "lineage.warehouses"), load_setting(project, "lineage.keep_runs")
+    except SettingsError as e:
+        print(f"Settings problem, nothing read:\n{e}")
+        sys.exit(1)
+    entries = [w for w in listed if w["reader"] != "none" and args.where in (None, w["name"])]
+    if not entries:
+        print(f"No warehouse named {args.where} has a reader in lineage.warehouses" if args.where else
+              "No warehouse in lineage.warehouses has a reader (reader: none)")
+        sys.exit(0 if args.if_configured and not args.where else 1)
+    sys.exit(read(project, entries, args.if_configured, keep) if args.read else dry_run(entries) if args.dry_run else setup_sql(entries))
+
+
+if __name__ == "__main__":
+    main()

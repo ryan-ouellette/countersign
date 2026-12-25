@@ -230,13 +230,23 @@ After changing `scripts/mcp_server.py`, the owner has to fully quit and reopen C
 | `scripts/countersign_core/lineage_service.py`, `lineage_usage.py`, `report_files.py` | Commit 3: the scanned models' tables through the same reader, and the reports, dashboards, apps and activity counts a scan and its captures hold; what is built on, declared for and seen using each model (never added together), what is at risk, and what the lists can't include; and report files on disk, field names only, never a filter's value (allow-list in `model_files.py`) |
 | `scripts/countersign_core/lineage_view.py`, `lineage_layout.py`, `lineage_draw.py` | Commit 4, the view: what each picture shows (every bad branch gets a gap box), where boxes and lines go (same input, same numbers), and the drawing: the HTML page (left to right, zoom and pan) and the committed picture (`story`, top to bottom, at most 980 px wide). Nothing in `DOWNSTREAM` is ever placed in a source column. Every color is in `lineage_draw.PALETTE`, once. Every name goes through `esc()` and none enters the script; the content policy names the script and style by hash. The layout and view data hold no HTML, so a web front end can use them |
 | `fixtures/lineage/contoso/`, `fixtures/lineage/second_org/` | Made-up lineage records, the model Contoso Supply (read by lineage only) and its report Supply Overview, and a second organization, Contoso Coffee, that works from its settings alone |
+| `scripts/scan_warehouse.py` + `docs/lineage_warehouse.md` | What a warehouse says about its own objects (L2, commit 1): `--read` (recorded, made-up answers; counts only, saved in the git-ignored `scans/warehouse/`), `--dry-run` (the exact statements; connects to nothing), `--setup-sql`, `--list`. No `--live` and no network code until the owner agrees to commit 4 |
+| `scripts/countersign_core/warehouse.py`, `warehouse_sql.py`, `warehouse_sqlserver.py`, `warehouse_store.py` | Behind it: the common form of a read, every statement as fixed text with named columns (never a query's text, code or a row; a safety check parses them), SQL Server's answers, and the store. `lineage_readers.py` joins a read to the graph: what a view reads is followed, a procedure that could change a table is only a note ("possible builder", with how many procedures were read), and an old, missing, refused or cut-off answer is not checked |
+| `fixtures/warehouse/contoso/` | Three made-up SQL Server databases' recorded answers, with planted code, values and a person that must go nowhere |
 | `data/export_record.json` | Which mart each exported Parquet file holds, written by `export_marts.py`; committed, no times or row counts |
 | `fixtures/powerbi_model/contoso/` | The made-up Power BI model (`Contoso Sales.SemanticModel`, TMDL, no data); its README says what each part proves |
 | `powerbi/` + `docs/setup/powerbi-desktop-fec.md` | The FEC demo PBIP model (C5, commit 3) and how it was made, what Desktop changed on save and what the checks find |
 | `fec_semantic/` | The dbt project |
 | `reference/` | Documents cited as evidence; each has a `Sensitivity:` line |
 
-## Current work: L1, lineage in both directions
+## Current work: L2, what a warehouse says about itself
+
+`docs/plans/lineage_warehouse.md` (approved 2026-12-25 with all 13 recommendations; four commits). **Commit 1 is built:** the SQL Server reader on
+recorded, made-up answers (`docs/lineage_warehouse.md`). Demo model files: 14 passed, 4 failed, 3 not checked; scanned models 5, 3 and 1; 206 safety
+checks. Next: commit 2 (Snowflake), 3 (the view and "built outside dbt" counts), 4 (a live test, only if the owner chooses one; new hosts, a
+driver and `--live` need the owner's yes then). Test counts in reports are the runner's ("Ran N tests"), never the number of methods written.
+
+## Earlier: L1, lineage in both directions
 
 `docs/plans/lineage.md` (approved 2026-12-23 with the owner's answers; five commits). **Commit 1 is built:** the activity capture
 (`scan_service.py --activity`, `countersign_core/activity_capture.py`): the one new Microsoft call, exactly as approved (one whole UTC day

@@ -84,6 +84,9 @@ jobs:
       - name: Catalog checks (the made-up catalog's expected findings; a different result fails)
         run: python scripts/scan_catalog.py --checks --if-configured --expect-fixture
 
+      - name: Warehouse reads (recorded, made-up answers; no network)
+        run: python scripts/scan_warehouse.py --read --if-configured
+
       - name: Lineage (each Power BI table back to its source; a different result for the demo models fails)
         run: python scripts/scan_lineage.py --checks --if-configured --expect-fixture
 

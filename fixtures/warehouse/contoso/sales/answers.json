@@ -1,0 +1,62 @@
+{
+ "note": "Made up (contoso.example). Columns named definition, query_text and modified_by, and every message, are planted: Countersign never asks for them, and tests prove they go nowhere.",
+ "reader": "sqlserver",
+ "read_at": "2026-12-20T09:00:00Z",
+ "databases": {
+  "SalesDW": {
+   "objects": {
+    "columns": ["schema_name", "object_name", "object_type", "definition", "modified_by"],
+    "rows": [
+     ["dbo", "Customer", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["dbo", "Orders", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["dbo", "Returns", "V", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["dbo", "usp_CustomerReport", "P", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["dbo", "usp_LoadCustomer", "P", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["dbo", "usp_OldCleanup", "P", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["landing", "orders", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["landing", "products", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["landing", "returns", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["landing", "shipments", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["landing", "stock", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["landing", "suppliers", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["mart", "dim_products", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["mart", "dim_suppliers", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["mart", "fct_shipments", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["mart", "fct_stock", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["mart", "product_groups", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["staging", "stg_orders", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["staging", "stg_shipments", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"]
+    ]
+   },
+   "dependencies": {
+    "columns": ["schema_name", "object_name", "referenced_server_name", "referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_caller_dependent", "is_ambiguous", "found", "query_text"],
+    "rows": [
+     ["dbo", "Returns", null, null, "landing", "returns", false, false, 1, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+    ]
+   },
+   "synonyms": {
+    "columns": ["schema_name", "synonym_name", "base_object_name"],
+    "rows": []
+   },
+   "possible_builders": {
+    "[dbo].[usp_LoadCustomer]": {
+     "columns": ["referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_selected", "is_updated", "definition"],
+     "rows": [
+      [null, "dbo", "Customer", false, true, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"],
+      [null, "landing", "orders", true, false, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+     ]
+    },
+    "[dbo].[usp_CustomerReport]": {
+     "columns": ["referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_selected", "is_updated", "definition"],
+     "rows": [
+      [null, "dbo", "Customer", true, false, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+     ]
+    },
+    "[dbo].[usp_OldCleanup]": {
+     "error": 2020,
+     "message": "planted-message: the row 'planted-literal-4417' failed"
+    }
+   }
+  }
+ }
+}

@@ -476,7 +476,7 @@ class StoreAndCommand(Lineage):
 
 class Demo(unittest.TestCase):
     PLAN = {"FEC / Independent Expenditures": lg.TRACED, "FEC / Candidates": lg.TRACED, "FEC / Committees": lg.TRACED,
-            "Contoso Sales / Sales": lg.PARTLY, "Contoso Sales / Returns": lg.PARTLY, "Contoso Sales / Customers": lg.BROKEN,
+            "Contoso Sales / Sales": lg.TRACED, "Contoso Sales / Returns": lg.TRACED, "Contoso Sales / Customers": lg.BROKEN,
             "Contoso Sales / Targets": lg.BROKEN, "Contoso Sales / Regions": lg.NO_SOURCE, "Contoso Sales / Date": lg.NO_SOURCE,
             "Contoso Sales / Metrics": lg.NO_SOURCE, "Contoso Sales / Time Intelligence": lg.NO_SOURCE,
             "Contoso Sales / Legacy Orders": lg.COULDNT, "Contoso Sales / Partner Feed": lg.COULDNT,
@@ -486,10 +486,10 @@ class Demo(unittest.TestCase):
             "Contoso Supply / Sales Customers": lg.BROKEN, "Contoso Supply / Old Stock": lg.COULDNT}
 
     def test_the_pinned_rows_are_the_plans(self):
-        """Section 6.3 of docs/plans/lineage.md, written out by hand."""
+        """Section 6.3 of docs/plans/lineage.md, written out by hand. Sales and Returns trace since L2 reads the view dbo.Returns."""
         rows = ls.expected_rows(Project(ROOT))                  # a committed file
         self.assertEqual({r["subject"]: r["lineage"] for r in rows}, self.PLAN)
-        self.assertEqual([sum(r["status"] == s for r in rows) for s in (rules.PASSED, rules.FAILED, rules.NOT_CHECKED)], [12, 6, 3])
+        self.assertEqual([sum(r["status"] == s for r in rows) for s in (rules.PASSED, rules.FAILED, rules.NOT_CHECKED)], [14, 4, 3])
         self.assertEqual((sum(r["native"] for r in rows), sum(r["personal"] for r in rows)), (4, 1))
 
     @unittest.skipUnless(HAS_MANIFEST, "needs the dbt manifest (dbt parse)")

@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-25T00:12:52",
+  "checked_at": "2026-12-25T15:44:20",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 201,
+  "passed": 206,
   "failed": 0,
   "not_checked": 0,
-  "total": 201,
+  "total": 206,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "83 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "87 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "527 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "540 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1362,7 +1362,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 34 warehouse, source and team names looked for in 110 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 44 warehouse, source and team names looked for in 115 scripts"
     },
     {
       "group": "lineage",
@@ -1391,6 +1391,41 @@
       "status": "passed",
       "passed": true,
       "detail": "12 queries, 2 models, reports, a dashboard, an app and an activity, each with a planted name: only numbers and fixed words printed"
+    },
+    {
+      "group": "lineage",
+      "check": "every warehouse statement is one fixed SELECT of named columns, never a query's text, code or a row",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 statements, each with its own columns and a limit, from 5 catalog views; no script names a place that holds code; two grants, neither of which opens a table"
+    },
+    {
+      "group": "lineage",
+      "check": "code, literals, names of people and error messages in a warehouse's answers go nowhere",
+      "status": "passed",
+      "passed": true,
+      "detail": "4 planted texts in unasked columns, errors and broken answers: none in a saved read, the graph, the page or the output"
+    },
+    {
+      "group": "lineage",
+      "check": "a procedure that could change a table is only a note: never an edge, never Traced",
+      "status": "passed",
+      "passed": true,
+      "detail": "two tables, one behind a view, that procedures change: still a broken chain, the same graph with and without them, and each note says that nothing shows they ran and how many procedures were read"
+    },
+    {
+      "group": "lineage",
+      "check": "a warehouse answer that is old, missing, refused or cut off never gives Traced, Declared or Broken",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 ways an answer can fall short, each with and without a declared source, and no read, a made-up one and an old one: always not checked"
+    },
+    {
+      "group": "lineage",
+      "check": "the warehouse code can't connect to anything, and nothing on the AI side loads it",
+      "status": "passed",
+      "passed": true,
+      "detail": "5 files: no driver, network library or file read of their own, and no --live; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of them"
     },
     {
       "group": "lineage",

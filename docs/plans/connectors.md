@@ -103,4 +103,5 @@ match restricts the whole value. Masking (a copy with the name replaced) waits f
 Source connectors (Snowflake, Fabric) and lineage across systems follow C8 (R-051 second phase, R-064). Lineage comes first:
 **L1** is `docs/plans/lineage.md` (approved 2026-12-23, five commits). Commit 1, the activity capture, commit 2, each
 table traced back to its source, commit 3, the scanned models and what uses each model, and commit 4, the view
-(`docs/lineage.md`), are built.
+(`docs/lineage.md`), are built. **L2**, what a warehouse says about itself, is `docs/plans/lineage_warehouse.md` (approved 2026-12-25, four
+commits). Commit 1, the SQL Server reader on recorded answers (`docs/lineage_warehouse.md`), is built.

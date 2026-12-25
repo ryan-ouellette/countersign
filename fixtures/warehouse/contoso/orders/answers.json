@@ -1,0 +1,36 @@
+{
+ "note": "Made up (contoso.example). Columns named definition, query_text and modified_by, and every message, are planted: Countersign never asks for them, and tests prove they go nowhere.",
+ "reader": "sqlserver",
+ "read_at": "2026-12-20T09:00:00Z",
+ "databases": {
+  "SalesDW": {
+   "objects": {
+    "columns": ["schema_name", "object_name", "object_type", "definition", "modified_by"],
+    "rows": [
+     ["erp", "Orders", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["sales", "Orders", "V", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["sales", "Product", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["sales", "usp_RefreshProduct", "P", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"]
+    ]
+   },
+   "dependencies": {
+    "columns": ["schema_name", "object_name", "referenced_server_name", "referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_caller_dependent", "is_ambiguous", "found", "query_text"],
+    "rows": [
+     ["sales", "Orders", null, null, "erp", "Orders", false, false, 1, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+    ]
+   },
+   "synonyms": {
+    "columns": ["schema_name", "synonym_name", "base_object_name"],
+    "rows": []
+   },
+   "possible_builders": {
+    "[sales].[usp_RefreshProduct]": {
+     "columns": ["referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_selected", "is_updated", "definition"],
+     "rows": [
+      [null, "sales", "Product", false, true, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+     ]
+    }
+   }
+  }
+ }
+}

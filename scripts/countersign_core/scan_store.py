@@ -237,10 +237,10 @@ def latest_for(project: Project, adapter: str, where: Path = SCANS_DIR) -> dict 
 def group_of(run_id: str, saved: dict) -> tuple[str, str | None]:
     """Which tenant a saved scan belongs to, for pruning: its adapter, and its tenant_key once scans carry one
     (Connectors C2). A scan without a tenant_key is its adapter's "unknown tenant" group. A catalog read (C8a) is grouped
-    by its catalog_key the same way."""
+    by its catalog_key the same way, and a warehouse read (L2) by its warehouse's name in settings."""
     match = RUN_ID.fullmatch(run_id)
     adapter = str(saved.get("adapter") or (match.group("adapter") if match else "?"))
-    key = saved.get("tenant_key", saved.get("catalog_key"))
+    key = saved.get("tenant_key", saved.get("catalog_key", saved.get("warehouse")))
     return adapter, key if isinstance(key, str) else None
 
 

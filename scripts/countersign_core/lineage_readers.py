@@ -9,6 +9,8 @@ The readers, all of files on disk:
     dbt                a warehouse's dbt manifest: which model, seed or source a table is, and what each is built from
     load records       JSON Lines files that say which file was loaded into which table; field names come from settings
     export records     which mart an exported file holds (scripts/export_marts.py writes data/export_record.json)
+    a warehouse read   what a warehouse says about its own objects (L2, warehouse.py): recorded answers, or the newest saved read.
+                       Which objects a view reads is followed. A procedure that could change a table is only ever a note
 
 Matching goes by the configured warehouse (type, server and database, as in source_key.py), then schema and name, ignoring
 case. One match links; none is a broken chain; two or more can't be told. The database name dbt gives a table isn't used: it
@@ -19,7 +21,10 @@ block of organization.yml.
 A personal location (a person inside the address, or a local drive) is never named, hashed, labelled or declared. An address
 is never shown: only a warehouse's label, a schema and table, a file's name, or a web address's host.
 
-Reads only the JSON files named in settings, through read_record. No data file, no network, nothing from the AI side.
+With a warehouse reader, a declared source counts only for something the warehouse says is a table (or a view it can't pin down): when
+the warehouse couldn't be read, nobody knows whether a view with a broken source sits there, so the table is "couldn't check".
+
+Reads only the JSON files named in settings, through read_record, and saved warehouse reads, through their store. No data file, no network, nothing from the AI side.
 """
 
 from __future__ import annotations
@@ -41,6 +46,8 @@ from .rules import Access
 from .service_rules import DaxUnreadable, dax_tokens
 from .settings import lineage_pattern, load_setting
 from .source_key import SourceRef, matches, source_of
+from . import warehouse, warehouse_store
+from .warehouse import BUILT_FROM, READER_NAMES, Found, Name, Source, WarehouseRead
 
 MAX_RECORD_BYTES = 200 * 1024 * 1024                 # a big dbt project's manifest is tens of megabytes
 PBI_TABLE = "Power BI table"
@@ -50,8 +57,19 @@ PERSONAL = "a personal location (not shown: it holds a person's name, or is on a
 MAX_SHOWN = 120
 
 
+PLATFORMS = {"sqlserver": "Sql"}                     # a reader -> the source type Power BI gives that platform
+MAX_BUILDERS = 3                                     # possible builders named beside one table
+
+
 class RecordProblem(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Possible:
+    """What could fill a table nothing builds: procedures whose code changes it. A note, never part of the graph."""
+    line: str
+    names: tuple[str, ...] = ()
 
 
 def read_record(project: Project, rel: str) -> bytes:
@@ -70,7 +88,7 @@ def read_record(project: Project, rel: str) -> bytes:
         raise RecordProblem(f"{rel} can't be read") from None
 
 
-def _json(project: Project, rel: str) -> Any:
+def read_json(project: Project, rel: str) -> Any:
     try:
         return json.loads(read_record(project, rel).decode("utf-8-sig"))
     except ValueError:
@@ -106,6 +124,10 @@ class Warehouse:
     has_loads: bool = False
     notes: list[str] = field(default_factory=list)
     inputs: dict[str, str] = field(default_factory=dict)                 # times only: never part of the graph
+    reader: str = "none"
+    databases: list[str] = field(default_factory=list)                   # what the reader reads, the main one first; [] without one
+    read: WarehouseRead | None = None
+    read_problem: str | None = None                                      # why the reader's answers can't be used at all
 
 
 def _when(value: Any) -> str:
@@ -126,7 +148,7 @@ def _read_dbt(project: Project, wh: Warehouse, rel: str) -> None:
             return
     else:
         try:
-            manifest = _json(project, rel)
+            manifest = read_json(project, rel)
         except RecordProblem as e:
             wh.dbt_problem = f"no usable dbt manifest: {e}. Run dbt parse"
             return
@@ -179,7 +201,7 @@ def _read_loads(project: Project, wh: Warehouse, entry: dict) -> None:
 
 def _read_exports(project: Project, wh: Warehouse, rel: str) -> None:
     try:
-        data = _json(project, rel)
+        data = read_json(project, rel)
         rows = data["exports"]
         for row in rows:
             file = row["file"].replace("\\", "/").strip("/").lower()
@@ -192,7 +214,29 @@ def _read_exports(project: Project, wh: Warehouse, rel: str) -> None:
         wh.export_problem = f"export record: {rel} isn't in the form export_marts.py writes"
 
 
-def read_warehouse(project: Project, entry: dict) -> Warehouse:
+def _read_itself(project: Project, wh: Warehouse, entry: dict, now: dt.datetime | None) -> None:
+    settings = entry["read"]
+    wh.reader, wh.databases = entry["reader"], list(settings["databases"])
+    if settings["from"] == "recorded":                                   # made-up answers, judged as of their own time
+        try:
+            wh.read = warehouse.recorded(entry, lambda rel: read_json(project, rel))
+        except (RecordProblem, ValueError) as e:
+            wh.read_problem = str(e)
+    else:
+        try:
+            saved = warehouse_store.latest_for(project, wh.reader, wh.name)
+        except warehouse_store.scan_store.ScanStoreError:
+            wh.read_problem = f"its newest read can't be opened: {warehouse.READ_AGAIN}"
+        else:
+            wh.read, wh.read_problem = warehouse_store.usable(saved, settings["max_age_hours"], wh.databases, now)
+    if wh.read is None:
+        wh.notes.append(f"{wh.label}: not read: {wh.read_problem}")
+        return
+    for problem in wh.read.problems():
+        wh.notes.append(f"{wh.label}: {problem}")
+
+
+def read_warehouse(project: Project, entry: dict, now: dt.datetime | None = None) -> Warehouse:
     wh = Warehouse(entry["name"], entry["label"], [lineage_pattern(s) for s in entry["sources"]])
     wh.has_dbt, wh.has_loads = bool(entry["dbt_manifest"]), bool(entry["load_records"])
     wh.has_records = wh.has_dbt or wh.has_loads
@@ -202,6 +246,8 @@ def read_warehouse(project: Project, entry: dict) -> Warehouse:
         _read_loads(project, wh, record)
     for rel in entry["export_records"]:
         _read_exports(project, wh, rel)
+    if entry["reader"] != "none":
+        _read_itself(project, wh, entry, now)
     return wh
 
 
@@ -219,13 +265,15 @@ class Built:
     problem: str | None = None                           # nothing could be read at all
     keys: dict[tuple[str, str], str] = field(default_factory=dict)       # (model key, table name) -> its node
     builder: "_Builder | None" = None                    # for the scanned models; None when lineage is switched off
+    reads: dict[str, str] = field(default_factory=dict)  # warehouse -> when it was read
 
 
 class _Builder:
-    def __init__(self, project: Project, block: dict, patterns, models: list[Model], max_depth: int):
+    def __init__(self, project: Project, block: dict, patterns, models: list[Model], max_depth: int,
+                 now: dt.datetime | None = None):
         self.block, self.patterns, self.models, self.max_depth = block, patterns, models, max_depth
         self.graph = Graph()
-        self.warehouses = [read_warehouse(project, w) for w in block["warehouses"]]
+        self.warehouses = [read_warehouse(project, w, now) for w in block["warehouses"]]
         self.declared = [{**d, "matches": [lineage_pattern(m) for m in d["matches"]]} for d in block["declared_sources"]]
         self.labels = [{**lineage_pattern({k: v for k, v in e.items() if k not in ("label", "type")}), "label": e["label"],
                         **({"type": e["type"]} if "type" in e else {})} for e in block["labels"]]
@@ -242,6 +290,9 @@ class _Builder:
         hidden = sorted({uid for wh in self.warehouses for uid in wh.nodes if patterns.found_in(uid)})
         self.hidden_ids = {uid: f"(name not shown {i})" for i, uid in enumerate(hidden, 1)}
         self.looked: dict[str, list[tuple[str, str, str]]] = {}          # a warehouse table -> what_built's answers
+        self.possible: dict[str, Possible] = {}                          # a table nothing builds -> what could fill it
+        self._followed: set[tuple[str, str]] = set()
+        self._waiting: list[tuple[Warehouse, str, Source]] = []          # what a view reads, still to be followed
 
     def table_key(self, t: Table) -> str:
         """The table's own key; a number in its place when a person is inside its name."""
@@ -285,26 +336,55 @@ class _Builder:
 
     # ---- a warehouse table
     def relation(self, wh: Warehouse, schema: str, name: str, ref: SourceRef | None = None,
-                 source: str | None = None) -> str:
-        """The node for one warehouse table, with everything behind it."""
+                 source: str | None = None, database: str | None = None) -> str:
+        """The node for one warehouse table, with everything behind it. database: only used with a reader."""
+        key = self._relation(wh, schema, name, ref, source, database)
+        self._drain()
+        return key
+
+    def _dbt_ids(self, wh: Warehouse, database: str, schema: str, name: str) -> list[str]:
+        """The dbt items that build this table. With a reader, the database tells two of the same schema and name apart, and an
+        item of one database is never taken for a table of another."""
         found = sorted(wh.relations.get(_low((schema, name)), ()))
-        shown = f"{self.safe(schema + '.' + name)} in {wh.label}"
+        if not wh.databases:
+            return found
+        at = {uid: str(wh.nodes[uid].get("database") or "").lower() for uid in found}
+        exact = [uid for uid in found if at[uid] == database.lower()]
+        if len(exact) == 1 or database.lower() != wh.databases[0].lower():
+            return exact
+        return [uid for uid in found if at[uid] not in {d.lower() for d in wh.databases[1:]}]
+
+    def _relation(self, wh: Warehouse, schema: str, name: str, ref: SourceRef | None, source: str | None,
+                  database: str | None) -> str:
+        database = (database or wh.databases[0]) if wh.databases else ""
+        found = self._dbt_ids(wh, database, schema, name)
         if len(found) == 1:
             return self.dbt(wh, found[0], source)
-        key = f"wh:{wh.name}:{schema.lower()}.{name.lower()}"
-        node = Node(key, "warehouse table", shown, fingerprint=fingerprint([wh.name, schema.lower(), name.lower()]),
-                    source=source)
+        elsewhere = f"{database}." if database and database.lower() != wh.databases[0].lower() else ""
+        shown = f"{self.safe(elsewhere + schema + '.' + name)} in {wh.label}"
+        parts = [schema, name] if wh.read and len(wh.read.spellings(database, schema, name)) > 1 else [schema.lower(), name.lower()]
+        parts = [elsewhere.rstrip(".").lower(), *parts] if elsewhere else parts
+        kind = self._found(wh, database, schema, name).kind if wh.databases else None
+        key = f"wh:{wh.name}:{'.'.join(parts)}"
+        node = Node(key, f"warehouse {kind}" if kind in BUILT_FROM else "warehouse table", shown,
+                    fingerprint=fingerprint([wh.name, *parts]), source=source)
         if len(found) > 1:
             names = ", ".join(self.safe(uid) for uid in found)
             return self.graph.add(replace(node, ends=(End(UNKNOWN_END, f"reached {shown}; {len(found)} dbt items build a "
                                                                       f"table of that name: {names}"),)))
         self.graph.add(node)
-        self._loaded(wh, key, schema, name, shown, ref, "no dbt model or load record builds it")
+        self._loaded(wh, key, schema, name, shown, ref, "no dbt model or load record builds it", database)
         return key
 
-    def _loaded(self, wh: Warehouse, key: str, schema: str, name: str, shown: str, ref: SourceRef | None, why: str) -> None:
+    def _loaded(self, wh: Warehouse, key: str, schema: str, name: str, shown: str, ref: SourceRef | None, why: str,
+                database: str) -> None:
         """What fills a table no dbt model builds: a load record, a declared source, or nothing."""
         record = wh.loads.get(_low((schema, name)))
+        if wh.databases:
+            if database.lower() != wh.databases[0].lower():              # a load record names no database: only the main one's
+                record = None
+            self._from_warehouse(wh, key, Name(database, schema, name), shown, ref, record)
+            return
         self.looked[key] = self._what_built(wh, record is not None, self.graph.nodes[key].kind == DBT_KINDS["source"])
         if record is not None:
             self.graph.link(self._loaded_file(wh, record[1], schema, name), key, "loads", BY_RECORD, "load records")
@@ -320,10 +400,105 @@ class _Builder:
         else:
             self.graph.end(key, End(BROKEN_END, f"reached {shown}; {why}", "table"))
 
+    # ---- what the warehouse itself says (L2)
     @staticmethod
-    def _what_built(wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False) -> list[tuple[str, str, str]]:
+    def _found(wh: Warehouse, database: str, schema: str, name: str) -> Found:
+        return wh.read.find(database, schema, name) if wh.read is not None else Found(why=wh.read_problem)
+
+    def _ref_in(self, wh: Warehouse, database: str) -> SourceRef | None:
+        """The warehouse's own address for one of its databases, as Power BI would give it: the same whoever asks. None when
+        settings give only a pattern."""
+        for s in wh.sources:
+            server = s.get("server")
+            if server and not set(server) & set("*?["):
+                ref = source_of({"datasourceType": PLATFORMS[wh.reader], "connectionDetails": {"server": server, "database": database}},
+                                self.patterns)
+                return None if ref.restricted else ref
+        return None
+
+    def _from_warehouse(self, wh: Warehouse, key: str, at: Name, shown: str, ref: SourceRef | None,
+                        record: tuple[str, str] | None) -> None:
+        """What fills a table or view, with a reader: a load record, what the warehouse says a view reads, a declared source, or
+        nothing. An answer that is old, missing, refused or cut off is never more than couldn't check."""
+        ref = self._ref_in(wh, at.database) or ref
+        if (key, ref.key if ref else "") in self._followed:
+            return
+        self._followed.add((key, ref.key if ref else ""))
+        found = self._found(wh, at.database, at.schema, at.name)
+        dbt_source = self.graph.nodes[key].kind == DBT_KINDS["source"]
+        self.looked[key] = self._what_built(wh, record is not None, dbt_source, found)
+        if record is not None:
+            self.graph.link(self._loaded_file(wh, record[1], at.schema, at.name), key, "loads", BY_RECORD, "load records")
+        entry = self.declared_for(ref, warehouse=wh.name, schema=at.schema, table=at.name)
+        if found.kind in BUILT_FROM:
+            sources, why, looked = wh.read.reads_of(found)
+            self._waiting += [(wh, key, s) for s in sources if not s.problem]
+            problems = [why] if why else sorted({s.problem for s in sources if s.problem})
+            if problems and looked and entry is not None:                # nobody can pin it down, and somebody answers for it
+                self.declare(entry, key)
+                return
+            for problem in problems:
+                self.graph.end(key, End(UNKNOWN_END, f"reached {shown}, a {found.kind}; {problem}", "" if looked else "read"))
+        elif record is not None:
+            return                                                       # the load record is evidence on its own
+        elif found.kind is None:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; {found.why}", "read"))
+        elif found.kind != warehouse.TABLE:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; it's a {found.kind}, and what one returns isn't recorded"))
+        elif entry is not None:
+            self.declare(entry, key)
+        elif wh.dbt_problem or wh.load_problem:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; "
+                                                 + "; ".join(p for p in (wh.dbt_problem, wh.load_problem) if p)))
+        else:
+            looked_in = [w for w, there in (("dbt model", wh.has_dbt and not dbt_source), ("load record", wh.has_loads)) if there] + ["view"]
+            nothing = ", ".join(looked_in[:-1]) + (" or " if looked_in[:-1] else "") + looked_in[-1]
+            self.possible[key] = self._possible(wh, found.name)
+            self.graph.end(key, End(BROKEN_END, f"reached {shown}; {'dbt reads it as a source, and ' if dbt_source else ''}no {nothing} "
+                                                f"builds it, and {READER_NAMES[wh.reader]} doesn't record what fills a table", "table"))
+
+    def _possible(self, wh: Warehouse, table: Name) -> Possible:
+        """The procedures whose code changes a table, and how many were read, so a partial read is visible at a glance."""
+        read = wh.read.procedures_line()
+        done, listed = wh.read.procedures_read
+        more = ", so there may be others" if done < listed else ""
+        names = [self.safe(("" if p.database.lower() == wh.databases[0].lower() else p.database + ".") + f"{p.schema}.{p.name}")
+                 for p in wh.read.possible_builders(table)]
+        if not names:
+            return Possible(f"Possible builder: none found ({read}{more})")
+        some = ", ".join(names[:MAX_BUILDERS]) + (f" and {len(names) - MAX_BUILDERS} more" if len(names) > MAX_BUILDERS else "")
+        one = len(names) == 1
+        return Possible(f"Possible builder{'' if one else 's'}: the procedure{'' if one else 's'} {some} {'has' if one else 'have'} code "
+                        f"that changes it. Nothing shows that {'it' if one else 'any of them'} ran ({read}{more})", tuple(names))
+
+    def _drain(self) -> None:
+        """Follow what the views read, one at a time, so a long chain of views can't run out of stack."""
+        while self._waiting:
+            wh, key, s = self._waiting.pop()
+            if s.server is None and wh.read.covers(s.database):
+                above, end = self._relation(wh, s.schema, s.name, None, None, s.database), None
+            else:
+                own = self._ref_in(wh, s.database or "")
+                server = s.server or (own.server if own else None)
+                ref = source_of({"datasourceType": PLATFORMS[wh.reader], "connectionDetails": {
+                    k: v for k, v in (("server", server), ("database", s.database)) if v}}, self.patterns)
+                if ref.restricted:
+                    above, end = self._personal(key), None
+                elif server is None:
+                    above, end = None, End(UNKNOWN_END, f"it reads {self.safe(f'{s.schema}.{s.name}')} in another database, and settings "
+                                                        "give no exact server for this warehouse")
+                else:
+                    above, end = self._by_address(ref, PLATFORMS[wh.reader], s.schema, s.name, s.database)
+            if above is not None and above != key:
+                self.graph.link(above, key, "reads", BY_RECORD, READER_NAMES[wh.reader])
+            if end is not None:
+                self.graph.end(key, end)
+
+    @staticmethod
+    def _what_built(wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False,
+                    found: Found | None = None) -> list[tuple[str, str, str]]:
         """(question, Yes, No or Not checked, why) about one warehouse table no dbt model builds. No is said only where
-        Countersign looked. Nothing reads a warehouse itself yet, so its views and its query history are never a No."""
+        Countersign looked. found: what the warehouse's reader says it is; without a reader, a view is never a No."""
         def asked(question: str, there: bool, problem: str | None, what: str, found: bool, yes: str, no: str):
             if found:
                 return question, "Yes", yes
@@ -332,7 +507,11 @@ class _Builder:
                     "dbt only reads it, as a source" if dbt_source else "no match in the dbt manifest")
         load = asked("Loaded by a recorded load?", bool(wh and wh.has_loads), wh.load_problem if wh else None, "load records", loaded,
                      "a load record names it", "no load record names it")
-        return [dbt, ("A view?", "Not checked", "no reader for the warehouse itself yet"), load]
+        view = ("A view?", "Not checked", "no reader for the warehouse itself yet") if found is None else \
+            ("A view?", "Not checked", found.why or "") if found.kind is None else \
+            ("A view?", "Yes", "the warehouse lists it as a view") if found.kind == warehouse.VIEW else \
+            ("A view?", "No", f"the warehouse lists it as a {found.kind}")
+        return [dbt, view, load]
 
     def _loaded_file(self, wh: Warehouse, file: str, schema: str, name: str) -> str:
         if self.patterns.found_in(file):
@@ -378,7 +557,8 @@ class _Builder:
                                 source=source if one == uid else None))
             above = [u for u in ((node.get("depends_on") or {}).get("nodes") or []) if isinstance(u, str)]
             if kind == "source":
-                self._loaded(wh, key, schema, name, shown, None, "dbt reads it as a source, and no load record fills it")
+                self._loaded(wh, key, schema, name, shown, None, "dbt reads it as a source, and no load record fills it",
+                             self._database_of(wh, node))
             elif kind == "seed":
                 self.graph.end(key, End(RECORDED, f"a dbt seed: {self.safe(name)} is a file kept with the dbt project"))
             elif not above:
@@ -387,6 +567,12 @@ class _Builder:
                 self.graph.link(key_of(u), key, "builds", BY_RECORD, "dbt manifest")
                 waiting.append(u)
         return start
+
+    @staticmethod
+    def _database_of(wh: Warehouse, node: dict) -> str:
+        """The database a dbt source is in. Its name differs from machine to machine, so one the reader doesn't read is the main one."""
+        named = str(node.get("database") or "")
+        return "" if not wh.databases else named if named.lower() in (d.lower() for d in wh.databases) else wh.databases[0]
 
     # ---- one source of one Power BI table
     def origin(self, o: m_source.Origin, table_key: str, other_model=None) -> tuple[str | None, End | None]:
@@ -424,22 +610,28 @@ class _Builder:
                                    (End(BROKEN_END, f"it comes from {PERSONAL}", "personal"),), personal=True))
 
     def _database(self, o: m_source.Origin, ref: SourceRef) -> tuple[str | None, End | None]:
-        label = self.source_label(ref, o.type)
-        name = o.name or ""
         if not o.schema:
-            return None, End(UNKNOWN_END, f"the query names the table {self.safe(name)} without its schema")
+            return None, End(UNKNOWN_END, f"the query names the table {self.safe(o.name or '')} without its schema")
+        found = self._by_address(ref, o.type, o.schema, o.name or "", o.database)
+        self._drain()
+        return found
+
+    def _by_address(self, ref: SourceRef, raw_type: str, schema: str, name: str,
+                    database: str | None) -> tuple[str | None, End | None]:
+        """A table by its server and database: in one of the configured warehouses, or in one nothing reads."""
+        label = self.source_label(ref, raw_type)
         found = [w for w in self.warehouses if any(matches(ref, s) for s in w.sources)]
         if len(found) > 1:
             return None, End(UNKNOWN_END, "its database matches more than one warehouse in settings: "
                                           + ", ".join(sorted(w.label for w in found)))
         if found:
-            return self.relation(found[0], o.schema, name, ref, label), None
-        shown = f"{self.safe(o.schema + '.' + name)} in a {label} warehouse"
-        key = f"wh:?{self._hash(ref.key)}:{o.schema.lower()}.{name.lower()}"
-        self.graph.add(Node(key, "warehouse table", shown, fingerprint=fingerprint([ref.key, o.schema.lower(), name.lower()]),
+            return self._relation(found[0], schema, name, ref, label, database), None
+        shown = f"{self.safe(schema + '.' + name)} in a {label} warehouse"
+        key = f"wh:?{self._hash(ref.key)}:{schema.lower()}.{name.lower()}"
+        self.graph.add(Node(key, "warehouse table", shown, fingerprint=fingerprint([ref.key, schema.lower(), name.lower()]),
                             source=label))
         self.looked[key] = self._what_built(None)
-        entry = self.declared_for(ref, schema=o.schema, table=name)
+        entry = self.declared_for(ref, schema=schema, table=name)
         if entry is not None:
             self.declare(entry, key)
         else:
@@ -579,8 +771,9 @@ class _Builder:
         return self.safe(name[:-len(".SemanticModel")] if name.lower().endswith(".semanticmodel") else name)
 
 
-def build(project: Project) -> Built:
-    """Read everything the settings name and build the graph. Raises SettingsError on a broken setting."""
+def build(project: Project, now: dt.datetime | None = None) -> Built:
+    """Read everything the settings name and build the graph. now: how old a saved warehouse read is. Raises SettingsError on a
+    broken setting."""
     from .service_scan import identity_patterns_for
     block = load_setting(project, "lineage")
     plan = models_from_settings(project)
@@ -591,10 +784,11 @@ def build(project: Project) -> Built:
     patterns = identity_patterns_for(project)
     max_depth = load_setting(project, "model_checks.lineage.max_reference_depth")
     models = [read_model(c, f, plan.max_bytes, patterns, max_depth=max_depth, ending_rule=plan.ending_rule) for c, f in folders]
-    builder = _Builder(project, block, patterns, models, max_depth)
+    builder = _Builder(project, block, patterns, models, max_depth, now)
+    reads = {w.name: w.read.read_at for w in builder.warehouses if w.read is not None}
     if not folders:
         return Built(builder.graph, [], {}, {}, sorted(n for w in builder.warehouses for n in w.notes), {}, plan.adapter,
-                     plan.problem, builder=builder)
+                     plan.problem, builder=builder, reads=reads)
     problems: dict[str, str] = {}
     for model in models:
         if len(builder.by_key[model.key]) > 1:
@@ -610,4 +804,4 @@ def build(project: Project) -> Built:
     return Built(builder.graph, [(builder.model_name(m), m) for m in models],
                  {m.key: plan.entries.get(c) or {} for (c, _), m in zip(folders, models)}, problems, notes, inputs, plan.adapter,
                  keys={(m.key, t.name): builder.table_key(t) for m in models if m.key not in problems for t in m.tables},
-                 builder=builder)
+                 builder=builder, reads=reads)

@@ -142,7 +142,7 @@ lineage:                                   # model.table.lineage (R-051): each P
                                            # git-ignored scans/lineage/, never to AI or the ledger
   enabled: true                            # false: every table shows not checked
   max_hops: 20                             # 1 to 100: a branch with more steps back can't be checked
-  keep_runs: 30                            # saved graphs kept; 1 to 1000
+  keep_runs: 30                            # saved graphs kept, and saved reads of each warehouse; 1 to 1000
   extra_folders: []                        # model folders traced here but left out of the other model checks
   report_folders: []                       # report files on disk (*.Report): which fields each page uses. A filter's value is
                                            # never kept
@@ -151,7 +151,7 @@ lineage:                                   # model.table.lineage (R-051): each P
   warehouses: []                           # each warehouse and its records, for example:
                                            #   - name: sales-dw
                                            #     label: Sales warehouse
-                                           #     reader: none          # reading a warehouse itself isn't built yet
+                                           #     reader: none          # or sqlserver, with a read block (docs/lineage_warehouse.md)
                                            #     sources: [{type: Sql, server: sql.example.com, database: SalesDW}]
                                            #     dbt_manifest: dbt/target/manifest.json      # or null
                                            #     load_records:         # JSON Lines: which file was loaded into which table

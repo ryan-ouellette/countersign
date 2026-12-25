@@ -1,0 +1,37 @@
+{
+ "note": "Made up (contoso.example). Columns named definition, query_text and modified_by, and every message, are planted: Countersign never asks for them, and tests prove they go nowhere.",
+ "reader": "sqlserver",
+ "read_at": "2026-12-20T09:00:00Z",
+ "databases": {
+  "FinanceDW": {
+   "objects": {
+    "columns": ["schema_name", "object_name", "object_type", "definition", "modified_by"],
+    "rows": [
+     ["dbo", "Customer", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["dbo", "Revenue", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["plan", "Budget", "V", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["plan", "CostCentre", "U", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"],
+     ["plan", "usp_CloseMonth", "P", "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'", "planted.person"]
+    ]
+   },
+   "dependencies": {
+    "columns": ["schema_name", "object_name", "referenced_server_name", "referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_caller_dependent", "is_ambiguous", "found", "query_text"],
+    "rows": [
+     ["plan", "Budget", null, null, "dbo", "Revenue", false, false, 1, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+    ]
+   },
+   "synonyms": {
+    "columns": ["schema_name", "synonym_name", "base_object_name"],
+    "rows": []
+   },
+   "possible_builders": {
+    "[plan].[usp_CloseMonth]": {
+     "columns": ["referenced_database_name", "referenced_schema_name", "referenced_entity_name", "is_selected", "is_updated", "definition"],
+     "rows": [
+      [null, "dbo", "Revenue", true, false, "CREATE PROCEDURE planted_code AS UPDATE t SET note = 'planted-literal-4417'"]
+     ]
+    }
+   }
+  }
+ }
+}

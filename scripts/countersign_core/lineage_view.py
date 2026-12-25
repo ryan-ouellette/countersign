@@ -31,8 +31,9 @@ TABLES = (PBI_TABLE, SCAN_TABLE)
 QUERY = "query on another model"
 MODEL = "Power BI model"
 CONSUMERS = ("report", "report page", "dashboard", "app", "catalog metric", "declared consumer")
+WAREHOUSE_BUILT = ("warehouse view", "warehouse function", "warehouse synonym")       # built from what they read, so never a source
 SOURCES = ("declared source", "loaded file", "file", "web", "warehouse table", "dbt source", "dbt seed", "personal location")
-FOLDED = ("loaded file", "exported file", "dbt source", "dbt model", "dbt snapshot", "warehouse table")
+FOLDED = ("loaded file", "exported file", "dbt source", "dbt model", "dbt snapshot", "warehouse table", *WAREHOUSE_BUILT)
 DOWNSTREAM = ("measure", "calculated column", MODEL) + CONSUMERS          # never drawn as if data came from them
 MAP_ORDER = (TRACED, DECLARED, PARTLY, BROKEN, NO_SOURCE, COULDNT)
 STEPS, GAP = "steps", "gap"
@@ -183,7 +184,7 @@ def _name(kind: str, label: str) -> str:
         return "Personal location"
     if kind in TABLES or kind == "report page":
         return label.rsplit(" / ", 1)[-1]
-    if kind.startswith("dbt ") or kind == "warehouse table":
+    if kind.startswith("dbt ") or kind.startswith("warehouse "):
         relation = label.split(" in ", 1)[0]
         return relation.rsplit(".", 1)[-1] if kind in ("dbt model", "dbt seed", "dbt snapshot") else relation
     return label
@@ -383,7 +384,7 @@ class _Maker:
                         continue
                     reached = True
                 elif kind == MODEL and not t.startswith("model:") or not (
-                        kind in SOURCES or kind.startswith("dbt ") or kind in ("exported file", QUERY, MODEL)):
+                        kind in SOURCES or kind in FOLDED or kind.startswith("dbt ") or kind in (QUERY, MODEL)):
                     continue
                 self.add(p, t)
                 self.line(p, here, t)
@@ -624,7 +625,7 @@ def _stages(p: Picture) -> dict[str, int]:
             stage[k] = MART if not read_by_dbt else BETWEEN if reads_dbt else STAGING
         else:
             stage[k] = TABLE if k in p.zero else {"loaded file": LOADED, "dbt source": RAW, "warehouse table": RAW, "dbt snapshot": BETWEEN,
-                                                  "dbt seed": BETWEEN, "exported file": EXPORT, QUERY: EXPORT, MODEL: EXPORT, PBI_TABLE: EXPORT,
+                                                  "dbt seed": BETWEEN, **dict.fromkeys(WAREHOUSE_BUILT, BETWEEN), "exported file": EXPORT, QUERY: EXPORT, MODEL: EXPORT, PBI_TABLE: EXPORT,
                                                   }.get(kind(k), SOURCE)
     for k in p.boxes:                                    # a seed joins just above what reads it
         if kind(k) == "dbt seed" and any(stage[t] <= BETWEEN for t in out.get(k, ())):

@@ -1149,7 +1149,10 @@ BLOCK_RULES: dict[str, Callable[[str, dict, Project | None], list[str]]] = {}
 
 # ---------------------------------------------------------------- lineage (lineage step L1, R-051)
 
-LINEAGE_READERS = ("none",)                                 # warehouse readers; later: snowflake (L2)
+LINEAGE_READERS = ("none", "sqlserver")                     # warehouse readers; next: snowflake (L2, commit 2)
+READ_KEYS = {"sqlserver": {"from", "recorded", "address", "databases", "secret", "max_rows", "max_procedures", "max_age_hours"}}
+_ENV_NAME = re.compile(r"COUNTERSIGN_WH_[A-Z0-9_]{1,40}")
+_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
 ADDRESS_PATTERN_FIELDS = ("type", "server", "database", "host", "path")
 DECLARED_FIELDS = ADDRESS_PATTERN_FIELDS + ("warehouse", "schema", "table", "loaded_file")
 _SHORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -1241,15 +1244,55 @@ def _extra_folders(key: str, value: Any, project: Project | None) -> list[str]:
     return problems or _model_folders(key, value, project)
 
 
+def _warehouse_read(where: str, reader: str, value: Any) -> list[str]:
+    """How one warehouse is read (L2). A message never repeats a value: a secret or a real address may have been typed here."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be a map with {', '.join(sorted(READ_KEYS[reader]))}, because reader is {reader}"]
+    missing, extra = sorted(READ_KEYS[reader] - set(value)), sorted(str(k) for k in set(value) - READ_KEYS[reader])
+    if missing or extra:
+        return ([f"{where}: missing {', '.join(missing)}"] if missing else []) + (
+            [f"{where}: has {len(extra)} key{'' if len(extra) == 1 else 's'} it doesn't know; it takes "
+             f"{', '.join(sorted(READ_KEYS[reader]))}"] if extra else [])
+    problems = []
+    if value["from"] not in ("recorded", "saved"):
+        problems.append(f"{where}.from: must be recorded (made-up answers in a folder) or saved (the newest read in scans/warehouse/)")
+    if value["recorded"] is not None:
+        problems += _record_file(f"{where}.recorded", f"{value['recorded']}/answers.json" if isinstance(value["recorded"], str)
+                                 and value["recorded"].strip() else None, (".json",))
+    elif value["from"] == "recorded":
+        problems.append(f"{where}.recorded: must be the folder that holds answers.json, because from is recorded")
+    address = value["address"]
+    if address is not None and (not isinstance(address, str) or len(address) > 253 or not _HOST.fullmatch(address)):
+        problems.append(f"{where}.address: must be null or one exact host name: no wildcard, port, path or https://")
+    names = value["databases"]
+    if not isinstance(names, list) or not names or not all(
+            isinstance(n, str) and n.strip() == n and 0 < len(n) <= 128 and not set(n) & set("*?\n") for n in names):
+        problems.append(f"{where}.databases: must list at least one database by its exact name, the main one first")
+    elif len({n.lower() for n in names}) < len(names):
+        problems.append(f"{where}.databases: one is listed twice")
+    secret = value["secret"]
+    if secret is not None and (not isinstance(secret, str) or not _ENV_NAME.fullmatch(secret)):
+        problems.append(f"{where}.secret: must be null or the NAME of a key in .env that starts with COUNTERSIGN_WH_, never the "
+                        "secret itself")
+    for name, low, high in (("max_rows", 1000, 1_000_000), ("max_procedures", 1, 100_000), ("max_age_hours", 1, 8760)):
+        problems += _whole_number(low, high)(f"{where}.{name}", value[name], None)
+    return problems
+
+
 def _warehouses(key: str, value: Any, _: Project | None) -> list[str]:
     good, problems = _entries(key, value, {"name", "label", "reader", "sources", "dbt_manifest", "load_records",
-                                           "export_records"})
+                                           "export_records"}, {"read"})
     names: set[str] = set()
     for where, w in good:
         problems += _short_name(f"{where}.name", w["name"], names) + _short_text(f"{where}.label", w["label"])
         if w["reader"] not in LINEAGE_READERS:
-            problems.append(f"{where}.reader: must be {' or '.join(LINEAGE_READERS)} (reading a warehouse itself isn't built "
-                            f"yet), found {_kind(w['reader'])}")
+            problems.append(f"{where}.reader: must be {' or '.join(LINEAGE_READERS)} (reading another warehouse "
+                            f"isn't built yet), found {_kind(w['reader'])}")
+        elif w["reader"] == "none":
+            if "read" in w:
+                problems.append(f"{where}.read: goes only with a reader; reader is none")
+        else:
+            problems += _warehouse_read(f"{where}.read", w["reader"], w.get("read"))
         if not isinstance(w["sources"], list):
             problems.append(f"{where}.sources: must be a list ([]: reached only through records)")
         else:
@@ -1380,6 +1423,11 @@ def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
                                  ("consumers", ("id", "name", "kind", "owner")))
              for i, entry in enumerate(value.get(part) if isinstance(value.get(part), list) else [])
              for name in names if isinstance(entry, dict) and isinstance(entry.get(name), str)]
+    for i, entry in enumerate(value.get("warehouses") if isinstance(value.get("warehouses"), list) else []):
+        read = entry.get("read") if isinstance(entry, dict) else None
+        names = read.get("databases") if isinstance(read, dict) else None
+        texts += [(f"{key}.warehouses[{i}].read.databases[{j}]", n) for j, n in enumerate(names if isinstance(names, list) else [])
+                  if isinstance(n, str)]
     try:
         patterns = identity_patterns_for(project)
     except SettingsError:
@@ -1497,7 +1545,7 @@ SHAPE: dict = {
     "lineage": {
         "enabled": Leaf(_flag, "built; model.table.lineage (R-051): every table traced to its sources; off shows not checked"),
         "max_hops": Leaf(_whole_number(1, 100), "built; a branch with more steps back than this can't be checked"),
-        "keep_runs": Leaf(_keep_runs, "built; saved graphs kept in scans/lineage/ (git-ignored)"),
+        "keep_runs": Leaf(_keep_runs, "built; saved graphs kept in scans/lineage/, and reads of each warehouse in scans/warehouse/ (git-ignored)"),
         "extra_folders": Leaf(_extra_folders, "built; model folders traced here but left out of the other model checks"),
         "report_folders": Leaf(_report_folders, "built; report files on disk: the fields each page uses, never a filter's value"),
         "same_model": Leaf(_same_model, "built; a model folder and the Service model it is published as; never joined by name"),

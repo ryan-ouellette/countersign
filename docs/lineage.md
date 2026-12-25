@@ -1,7 +1,8 @@
 # Lineage: where each Power BI table's data comes from, and what uses it
 
 Countersign follows every Power BI table back to its source and says whether the trail holds (`model.table.lineage`, R-051).
-It works from files on disk only: the model's files, your dbt manifest, and records of what was loaded and exported. It opens no
+It works from files on disk only: the model's files, your dbt manifest, records of what was loaded and exported, and saved answers
+from a warehouse about its own views ([warehouse readers](lineage_warehouse.md)). It opens no
 data, uses no network, sends nothing to AI and writes nothing to the ledger. It does the same for the models in the newest saved
 Power BI Service scan, lists what uses each model, and draws it all as one page.
 
@@ -49,7 +50,8 @@ This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL`
 - **Zoom and move:** every map has **-**, **+**, **Fit** and **100%** (25% to 300%). Ctrl with the mouse wheel, or a trackpad pinch, zooms where
   you point, and dragging the background moves the map. With the map selected, `+`, `-` and `0` (fit) and the arrow keys work too. The
   plain wheel still scrolls the page, and each map keeps its own zoom.
-- **"What built it?"** says No only where Countersign looked. A view is always "Not checked", because nothing reads a warehouse yet.
+- **"What built it?"** says No only where Countersign looked. For a warehouse with no
+  reader, "A view?" is always "Not checked".
 - **It loads nothing.** The page's content policy refuses every network request, and names are always shown as text.
 - **It can name your organization's tables.** Git ignores it, but it is one file and easy to email. It says so at the top.
 - **Very large tenants:** one file holds at most 300 pictures of each kind. The page and the command say what was left out.
@@ -93,12 +95,14 @@ The review app's Status screen shows the counts and where the newest view is.
 2. The type, server and database pick a warehouse from `lineage.warehouses`.
 3. Schema and table are looked up in that warehouse's dbt manifest, then its load records, ignoring case. One match links, none is
    a broken chain, and two or more can't be told.
+4. With a warehouse reader, what a view reads is followed too, and a table is a broken chain only when the warehouse answered in full. A
+   procedure that could change it is shown as a possible builder, with how many procedures were read. It never counts as a trace.
 
 A dbt model that only has the same name is never a match here. A file is matched with an export record by the end of its path. A
 calculated table follows the tables its formula uses, and a table that reads another Power BI model is followed into it when that
 model's folder is in the settings.
 
-**What it can't see:** a warehouse itself (no reader is built yet), a table a dbt model reads without `ref` or `source`, and
+**What it can't see:** a warehouse with no reader (only SQL Server has one so far, on recorded answers), a table a dbt model reads without `ref` or `source`, and
 functions it doesn't know. The last one shows as couldn't check.
 
 ## Models in the Service
@@ -151,11 +155,11 @@ empty.
 
 | Setting | What it holds |
 |---|---|
-| `enabled`, `max_hops`, `keep_runs` | on or off, how many steps back a branch may go, how many saved graphs to keep |
+| `enabled`, `max_hops`, `keep_runs` | on or off, how many steps back a branch may go, how many saved graphs, and saved reads of each warehouse, to keep |
 | `extra_folders` | model folders traced here but left out of the other model checks |
 | `report_folders` | report files on disk (`*.Report`) |
 | `same_model` | which model folder is which model in the Service (`folder`, `model_id`) |
-| `warehouses` | each warehouse: its label, how a source is recognized as it, its dbt manifest, load records and export records |
+| `warehouses` | each warehouse: its label, how a source is recognized as it, its dbt manifest, load records and export records, and its [reader](lineage_warehouse.md) |
 | `declared_sources` | sources with no record behind them, each with an owning team or role |
 | `labels` | your words for kinds of source ("Shared file area"); the first match wins |
 | `owners` | the team or role to ask about a model or table; the first match wins |
