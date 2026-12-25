@@ -469,7 +469,8 @@ from it, so they can't be saved. The call and the plan are in `docs/plans/lineag
    python scripts\scan_service.py --activity --live --days 28
    ```
 
-   Expect "Days read: 28 of 28 (26 settled, 2 not settled)". A day is settled 24 hours after it ends (UTC).
+   Expect "Days read: 28 of 28 (27 settled, 1 not settled...". A day is settled `activity_capture.settle_hours` after it
+   ends (UTC; 2 by default), so in the first 2 hours of a UTC day expect 26 and 2.
 4. See what came back. Both print names of activities or fields, and counts, never a value:
 
    ```powershell
@@ -480,7 +481,7 @@ from it, so they can't be saved. The call and the plan are in `docs/plans/lineag
    python scripts\scan_service.py --activity --compare-fixture
    ```
 
-5. Capture again a day or more later: late events are picked up and the last days settle. Overlaps never count twice.
+5. Capture again once the UTC day you used the tenant on has settled: late events are picked up and the last days settle. Overlaps never count twice.
 6. Set the adapter back to `fixture`. `git status` should show `organization.yml` unchanged.
 
 | If it says | It means |

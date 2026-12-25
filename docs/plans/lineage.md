@@ -35,15 +35,15 @@ made-up data and never opens `scans/`, `.env` or a `.pbi/` folder.
 **"(to confirm)"** marks something about Microsoft's activity log or file formats that nothing in this repo proves. The owner's answers and
 Microsoft's public pages, read on 2026-12-23 with the owner's yes, settled most of them (section 2.5). Your live sample settles the rest.
 
-**Commit 5 is built** (the owner's real run): 2036 test methods, still 201 safety checks. The owner's second activity capture (2026-12-26 or later,
-by 2027-01-02) settles the last days; its counts follow in a small commit of their own, and the owner keeps `scans\` until then.
-The owner ran the captures on 2026-12-24. Counts only:
+**Commit 5 is built** (the owner's real run): 2040 test methods, still 201 safety checks. The owner ran the captures on 2026-12-24, and a second
+activity capture that evening, once the last day of use had settled. Counts only:
 
 | Capture | Result |
 |---|---|
 | Full scan `20261224T051829Z-powerbi_admin_api-b34257` | complete in 32 seconds: 2 workspaces, 3 models (9 tables, 110 columns, 38 measures), 4 reports, 5 data sources |
 | Tenant capture `20261224T051959Z-powerbi_admin_api-af377f` | complete: 190 settings, 1 capacity, 1 app with 1 user |
 | Activity `20261224T052027Z-powerbi_admin_api-40657c` | 28 of 28 days (26 settled) in 38 calls: 273 events on 18 items, 64 activity names; 196 events name no item |
+| Second activity capture `20261225T040214Z-powerbi_admin_api-ce7851` | 28 of 28 days (27 settled) in 40 calls: 322 events on 18 items, 66 activity names; 243 events name no item |
 | Lineage of the scan | 9 tables: 3 traced, 1 broken chain (a personal location), 5 couldn't check (mostly no reader for the warehouse) |
 
 What the real tenant showed, and what changed:
@@ -56,6 +56,9 @@ What the real tenant showed, and what changed:
 - **The activity names are settled.** 268 of the 273 events are now mapped; every kind of use the owner made arrived under its documented name.
   Three names stay "not mapped", because Microsoft's list has no words that explain them: `GenerateScreenshot`,
   `GetRefreshExecutionMetricsForSemanticModel` and `SaveNewVersionForPowerBIModel`.
+- **The second capture changed little.** 46 of its 49 more events are Countersign's own calls to Microsoft, 38 of them the first
+  capture's (`ExportActivityEvents`). The rest are one report view (26 now), the email subscription's first run and one
+  `GenerateScreenshot`. The two new names, `ExportActivityEvents` and `RunEmailSubscription`, were already mapped.
 - **Counted again with the fix** (the owner, 2026-12-24): 3 reports and 1 app copy, by Microsoft's link (0 by name, 0 unclear), and 1 app with a
   copy in the scan. Use: 25 views, 2 exports, 2 Excel, 1 subscription, 47 known and not use, 0 not mapped (the three unexplained names
   name no item). 8 reports are in the log and not in the scan, and all 8 were deleted. The first count said 11, because a report logged both
@@ -158,7 +161,7 @@ python scripts\scan_service.py --activity --compare-fixture
 ```text
 Activity capture, adapter powerbi_admin_api (real tenant, read only)
 Run 20261230T011502Z-powerbi_admin_api-1a2b3c: complete (...)
-Days read: 28 of 28 (26 settled, 2 not settled: Microsoft can still add events)
+Days read: 28 of 28 (27 settled, 1 not settled: Microsoft can still add events; settled: days ending more than 2 hours ago)
 Events: 214. Items used: 9. Kinds of activity: 17
 Left out of the item counts: no item 31, name not usable 0, ID not usable 0
 Never read or saved: people, addresses, browsers and names of items
@@ -169,14 +172,17 @@ Saved scans/activity/20261230T011502Z-powerbi_admin_api-1a2b3c.json (git-ignored
 activity_capture:
   days: 3            # UTC days read, today included, 1 to 28 (--days asks for another number in one run)
   max_calls: 100     # 1 to 180; a day cut short is saved as partial, never as complete
+  settle_hours: 2    # hours after a UTC day ends before it counts as settled, 1 to 48
   keep_days: 90      # daily counts kept, 1 to 400
 ```
 
 - **Overlapping captures never double count.** The view takes each day once, from its best capture: complete before partial, then newest.
-- **A missing day is shown as missing**, never as zero use. A day is settled 24 hours after it ends.
+- **A missing day is shown as missing**, never as zero use. A day is settled `settle_hours` after it ends (2 by default, 1 to 48; the owner's
+  change, 2026-12-24; it was a fixed 24 hours). Microsoft documents a delay of up to 60 minutes, so 2 hours leaves a margin. Each capture saves
+  the hours it was judged by, so an earlier one still shows 24.
 - **"28 days" is today and the 27 before it.** The 28th day back starts outside Microsoft's window, so it can't be asked for whole.
-- **The default is 3 days, not the 1 first proposed.** One day would be today only, which is never settled. Three is the fewest that always
-  includes a settled day.
+- **The default is 3 days, not the 1 first proposed.** One day would be today only, which is never settled. Three always
+  includes a settled day while `settle_hours` is 24 or less.
 - In CI and the pipeline only the fixture is read. The daily scheduled pull waits for R-095.
 - **Fixture:** `fixtures/powerbi_service/contoso/activity/`, made up: two pages, an empty page with a next token, people in every person
   field, a report the scan doesn't list, and an activity nobody mapped.
@@ -212,7 +218,7 @@ Pages: Get Activity Events (REST API), the operation list, and the activity log 
 | Next page | the token arrives already percent-encoded. One sample sends it bare, another in single quotes | sent in quotes, as approved, and never encoded again |
 | The end | carry on until no token comes back | the same. An empty page with a token isn't the end |
 | `lastResultSet` | on neither page | not used; the shape record shows whether your tenant sends it |
-| Delay | most events within 30 minutes, retrieval up to 60 (from the owner; not on the pages I read) | capture the same evening; a day still counts as settled only after 24 hours |
+| Delay | most events within 30 minutes, retrieval up to 60 ("Track user activities in Power BI", found 2026-12-24) | capture the same evening; a day counts as settled after `settle_hours`, 2 by default |
 | Queries against a semantic model | no operation is listed for them | shows as "not mapped" if one turns up |
 
 ## 3. Commit 2: the graph and the statuses
@@ -678,7 +684,7 @@ Skip Copilot: as far as I know it needs a paid capacity.
 
 ### The same evening, about two hours later: capture (needs commit 1)
 
-Then repeat step 9 a day or more later: the last days settle, and late events are picked up.
+Then repeat step 9 at least `settle_hours` after the UTC day of your last use ends: the last days settle, and late events are picked up.
 
 **5. Switch the adapter.** In `governance\organization.yml` set `adapters.service_scanner: powerbi_admin_api` and save without formatting. Then:
 
@@ -790,7 +796,7 @@ You update the document; these are proposals. The new numbers follow R-095, the 
 | **2. Graph, upstream** | the all-sources reader, statuses, settings, records, owners, `--build` and `--checks`, Contoso Supply and Contoso Coffee, the drafting-level fix | January |
 | **3. Service side and downstream** (built) | scanned models, report files, reports, apps, use, at risk, `--scan-counts`, your FEC visuals, and everything deferred from commit 2 (the list below) | January |
 | **4. The view** (built) | HTML, the FEC SVG in the README, the Status section | January |
-| **5. Your real run** (built; the second capture's counts follow) | counts only, activity names settled, the fixture corrected to the real shapes | after your captures |
+| **5. Your real run** (built) | counts only, activity names settled, the fixture corrected to the real shapes | after your captures |
 
 **Deferred from commit 2 to commit 3, all built there** (the owner's note, 2026-12-23: nothing deferred gets lost):
 

@@ -250,8 +250,11 @@ activity_capture:                          # how often items are used, from Micr
                                            # --activity, L1), read only. Same adapter as service_scanner. Counts only:
                                            # people are never read or saved. Saved in scans/activity/ (git-ignored)
   days: 3                                  # UTC days read, today included: 1 to 28 (Microsoft's window). With 3, one
-                                           # is always settled. --days asks for another number in one run
+                                           # is always settled while settle_hours is 24 or less. --days asks for
+                                           # another number in one run
   max_calls: 100                           # calls per capture: 1 to 180; a day cut short is saved as partial
+  settle_hours: 2                          # hours after a UTC day ends before it counts as settled: 1 to 48. Until then
+                                           # Microsoft can still add events
   keep_days: 90                            # days of daily counts kept: 1 to 400
 
 service_rules:                             # Service governance rules on the latest saved scan (Connectors C3). They move

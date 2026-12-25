@@ -890,7 +890,8 @@ def activity_command(project: Project, args, *, transport=None, env: Mapping[str
 def _read_activity_and_save(project, source, days, max_calls, block, patterns, scrub=lambda text, _secrets=(): text,
                             secrets_of=lambda: []) -> int:
     try:
-        record = activity_capture.run_capture(source, days, max_calls=max_calls, patterns=patterns,
+        record = activity_capture.run_capture(source, days, max_calls=max_calls,
+                                              settle_hours=int(block["settle_hours"]), patterns=patterns,
                                               notify=lambda m: print(scrub(m, secrets_of())))
     except scan.ScanStopped as e:
         print(f"Activity capture stopped: {scrub(str(e), secrets_of())}\nNothing was saved.", file=sys.stderr)

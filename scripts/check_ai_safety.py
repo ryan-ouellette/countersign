@@ -2288,7 +2288,7 @@ def _real_activity(fake, days: int = 3, max_calls: int = 100) -> dict:
     from countersign_core import service_scan as scan
     fp = _fake_powerbi()
     with fp.network_blocked():
-        return ac.run_capture(fp.connect(fake, clock=scan.SimulatedClock()), days, max_calls=max_calls,
+        return ac.run_capture(fp.connect(fake, clock=scan.SimulatedClock()), days, max_calls=max_calls, settle_hours=2,
                               patterns=scan.identity_patterns())
 
 

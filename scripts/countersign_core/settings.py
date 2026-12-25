@@ -1545,6 +1545,7 @@ SHAPE: dict = {
     "activity_capture": {
         "days": Leaf(_whole_number(1, 28), "built; UTC days one activity capture reads, today included (L1)"),
         "max_calls": Leaf(_whole_number(1, 180), "built; activity calls per capture; a day cut short is partial"),
+        "settle_hours": Leaf(_whole_number(1, 48), "built; hours after a UTC day ends before it counts as settled"),
         "keep_days": Leaf(_whole_number(1, 400), "built; days of daily counts kept in scans/activity/"),
     },
     "service_rules": {

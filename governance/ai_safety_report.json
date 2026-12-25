@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-24T12:22:48",
+  "checked_at": "2026-12-25T00:12:52",
   "policy_sha256": "6b3e75fe035a4aeb",
   "passed": 201,
   "failed": 0,
@@ -291,7 +291,7 @@
       "check": "the organization settings file is valid and complete",
       "status": "passed",
       "passed": true,
-      "detail": "207 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
+      "detail": "208 settings present and valid; identity git_signers, ledger store jsonl, AI providers claude, gemini, ollama (enforced by the gateway)"
     },
     {
       "group": "settings",

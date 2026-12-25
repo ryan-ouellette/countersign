@@ -14,7 +14,8 @@ ever looked at, and none of them is a person. A field Microsoft adds later is ne
     prune(...)             a capture goes when no day in the last keep_days needs it
     summary_lines(saved)   what scan_service.py --activity prints; activity_names_lines for --activity-names
 
-A day is "settled" 24 hours after it ends: until then Microsoft can still add events. The real client is
+A day is "settled" activity_capture.settle_hours after it ends: until then Microsoft can still add events. Each capture
+saves the hours it was judged by. The real client is
 scripts/powerbi_admin_api.py; scan_service.py builds it. Nothing here imports a network library, the AI gateway or the
 MCP server.
 """
@@ -36,7 +37,7 @@ ACTIVITY_DIR = scan_store.ACTIVITY_DIR
 FIXTURE_ACTIVITY_FILE = FIXTURE_DIR / "activity" / "activityevents.json"
 PRESENT, PARTIAL, MISSING = "present", "partial", "missing"
 MAX_DAYS = 28                                 # Microsoft's window: today and the 27 days before it
-SETTLED_AFTER = dt.timedelta(hours=24)        # after the day ends
+UNSAVED_SETTLE_HOURS = 24                     # what a capture saved before settle_hours was a setting was judged by
 KEEP_RECENT = dt.timedelta(hours=2)           # a capture this new is never pruned: the hourly call budget reads its calls
 CALL_NAME = "activityEvents"
 
@@ -203,9 +204,9 @@ def days_to_read(now: dt.datetime, days: int) -> list[dt.date]:
     return [today - dt.timedelta(days=back) for back in range(days - 1, -1, -1)]
 
 
-def is_settled(day: dt.date, now: dt.datetime) -> bool:
+def is_settled(day: dt.date, now: dt.datetime, settle_hours: int) -> bool:
     ends = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(), tzinfo=dt.timezone.utc)
-    return now >= ends + SETTLED_AFTER
+    return now >= ends + dt.timedelta(hours=settle_hours)
 
 
 def _day_record(day: dt.date, settled: bool, state: str, count: DayCount, reason: str | None) -> dict:
@@ -223,8 +224,8 @@ def _day_record(day: dt.date, settled: bool, state: str, count: DayCount, reason
     return record
 
 
-def run_capture(source, days: int, *, max_calls: int, patterns: IdentityPatterns, started: dt.datetime | None = None,
-                notify: Callable[[str], None] | None = None) -> dict:
+def run_capture(source, days: int, *, max_calls: int, settle_hours: int, patterns: IdentityPatterns,
+                started: dt.datetime | None = None, notify: Callable[[str], None] | None = None) -> dict:
     """One activity capture. A refused sign-in, or a refusal before any day was read, stops it and nothing is saved
     (Refused). After that, a failed day is missing or partial with its reason and the others carry on, except when
     Microsoft refuses access or the hourly limit is reached: then the days left are missing with that reason."""
@@ -238,7 +239,7 @@ def run_capture(source, days: int, *, max_calls: int, patterns: IdentityPatterns
     records: list[dict] = []
     calls_left, stopped = max_calls, None
     for day in days_to_read(now, days):
-        settled, count = is_settled(day, now), DayCount()
+        settled, count = is_settled(day, now, settle_hours), DayCount()
         if stopped is None and calls_left <= 0:
             stopped = "not read: the limit of calls was reached (activity_capture.max_calls)"
         if stopped is not None:
@@ -272,7 +273,7 @@ def run_capture(source, days: int, *, max_calls: int, patterns: IdentityPatterns
         "server_started_at": getattr(source, "server_started_at", None),
         "finished_at": iso(utc_now()),
         "complete": all(r["complete"] for r in records),
-        "requested": {"days": days, "max_calls": max_calls},
+        "requested": {"days": days, "max_calls": max_calls, "settle_hours": settle_hours},
         "days": records,
         "calls": calls() if calls else {},
         "privacy": "counts by day, item and activity name only. No event is saved: people, addresses, browsers and "
@@ -365,6 +366,7 @@ def summary_lines(saved: Mapping) -> list[str]:
     days = saved.get("days") or []
     held = [d for d in days if d.get("state") in (PRESENT, PARTIAL)]
     settled = sum(1 for d in held if d.get("settled"))
+    hours = (saved.get("requested") or {}).get("settle_hours", UNSAVED_SETTLE_HOURS)
     items = {(row["kind"], row["item"]) for d in held for row in d["counts"]}
     left_out = {reason: sum((d.get("left_out") or {}).get(reason, 0) for d in held) for reason in LEFT_OUT}
     lines = [f"Run {saved.get('run_id')}: {'complete' if saved.get('complete') is True else 'INCOMPLETE'} "
@@ -372,7 +374,7 @@ def summary_lines(saved: Mapping) -> list[str]:
     if saved.get("stand_in"):
         lines.append("Stand-in: the made-up fixture tenant, not a real tenant")
     lines.append(f"Days read: {len(held)} of {len(days)} ({settled} settled, {len(held) - settled} not settled: Microsoft "
-                 "can still add events)")
+                 f"can still add events; settled: days ending more than {hours} hour{'' if hours == 1 else 's'} ago)")
     if held:
         lines.append(f"Events: {sum(d['events'] for d in held)}. Items used: {len(items)}. Kinds of activity: "
                      f"{len(activity_totals(saved))}")

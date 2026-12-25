@@ -43,11 +43,12 @@ def page(events: list, token: str | None = None) -> dict:
 
 
 def capture(days: int = 3, transport: FakeTransport | None = None, max_calls: int = 100, now: dt.datetime = NOW,
-            **kwargs) -> dict:
+            settle_hours: int = 2, **kwargs) -> dict:
     """A capture through the real client over the fake transport."""
     fake = transport or FakeTransport(server_time=now)
     with network_blocked():
-        return ac.run_capture(connect(fake, **kwargs), days, max_calls=max_calls, patterns=PATTERNS, started=now)
+        return ac.run_capture(connect(fake, **kwargs), days, max_calls=max_calls, settle_hours=settle_hours,
+                              patterns=PATTERNS, started=now)
 
 
 def by_day(saved: dict) -> dict[int, dict]:
@@ -181,7 +182,8 @@ class Counting(unittest.TestCase):
 
     def test_the_fixture_source_counts_the_same_as_the_real_client(self):
         source = ac.FixtureActivity(FIXTURE / "activity" / "activityevents.json", now=lambda: NOW)
-        self.assertEqual(ac.run_capture(source, 5, max_calls=100, patterns=PATTERNS, started=NOW)["days"], capture(5)["days"])
+        self.assertEqual(ac.run_capture(source, 5, max_calls=100, settle_hours=2, patterns=PATTERNS, started=NOW)["days"],
+                         capture(5)["days"])
 
     def test_an_artifact_id_stands_for_its_kind_and_an_app_copy_only_when_alone(self):
         day = self.count({"Activity": "ExportArtifact", "ArtifactId": REPORT.upper(), "ArtifactKind": "Report"},
@@ -218,17 +220,31 @@ class Counting(unittest.TestCase):
 
 class DaysThatFail(unittest.TestCase):
 
-    def test_settled_is_24_hours_after_the_day_ends(self):
-        self.assertEqual({b: d["settled"] for b, d in by_day(capture()).items()}, {0: False, 1: False, 2: True})
-        day = dt.date(2026, 12, 27)
-        self.assertFalse(ac.is_settled(day, dt.datetime(2026, 12, 28, 23, 59, 59, tzinfo=dt.timezone.utc)))
-        self.assertTrue(ac.is_settled(day, dt.datetime(2026, 12, 29, tzinfo=dt.timezone.utc)))
+    def test_a_day_settles_settle_hours_after_it_ends(self):
+        ends = dt.datetime(2026, 12, 28, tzinfo=dt.timezone.utc)
+        for hours in (1, 2, 24, 48):
+            at = ends + dt.timedelta(hours=hours)
+            self.assertFalse(ac.is_settled(dt.date(2026, 12, 27), at - dt.timedelta(seconds=1), hours))
+            self.assertTrue(ac.is_settled(dt.date(2026, 12, 27), at, hours))
+        for hours, settled in ((2, {0: False, 1: True, 2: True}), (24, {0: False, 1: False, 2: True}),
+                               (48, {0: False, 1: False, 2: False})):
+            saved = capture(settle_hours=hours)
+            self.assertEqual({b: d["settled"] for b, d in by_day(saved).items()}, settled)
+            self.assertEqual(saved["requested"]["settle_hours"], hours)
+
+    def test_the_output_says_what_settled_means_from_the_saved_capture(self):
+        self.assertIn("(2 settled, 1 not settled: Microsoft can still add events; settled: days ending more than 2 hours ago)",
+                      "\n".join(ac.summary_lines(capture())))
+        self.assertIn("more than 1 hour ago)", "\n".join(ac.summary_lines(capture(settle_hours=1))))
+        older = capture(settle_hours=24)
+        del older["requested"]["settle_hours"]                # saved before the setting existed: 24 hours then
+        self.assertIn("more than 24 hours ago)", "\n".join(ac.summary_lines(older)))
 
     def test_the_default_days_always_include_a_settled_one(self):
         for hour in (0, 12, 23):
             now = NOW.replace(hour=hour)
-            self.assertTrue(any(ac.is_settled(d, now) for d in ac.days_to_read(now, 3)))
-            self.assertFalse(any(ac.is_settled(d, now) for d in ac.days_to_read(now, 2)))
+            self.assertTrue(any(ac.is_settled(d, now, 24) for d in ac.days_to_read(now, 3)))
+            self.assertFalse(any(ac.is_settled(d, now, 24) for d in ac.days_to_read(now, 2)))
 
     def test_one_failed_day_is_missing_with_no_numbers_and_the_others_carry_on(self):
         saved = capture(transport=FakeTransport(server_time=NOW, script={api.ACTIVITY_CALL: ["error_503"] * 4}))
@@ -274,7 +290,8 @@ class Store(ScanProject):
     def save(self, at: dt.datetime, days: int = 3, adapter: str = "powerbi_admin_api", tenant: str = "a1b2c3d4e5f6",
              **changes) -> str:
         source = ac.FixtureActivity(FIXTURE / "activity" / "activityevents.json", now=lambda: at)
-        record = ac.run_capture(source, days, max_calls=changes.pop("max_calls", 100), patterns=PATTERNS, started=at)
+        record = ac.run_capture(source, days, max_calls=changes.pop("max_calls", 100), settle_hours=2, patterns=PATTERNS,
+                                started=at)
         record.update(adapter=adapter, tenant_key=tenant, **changes)
         ac.save(self.project, record)
         return record["run_id"]
@@ -335,10 +352,31 @@ class Command(ScanProject):
                                      clock=scan.SimulatedClock())
         return code, out.getvalue(), err.getvalue()
 
+    def settled_line(self, days: int, hours: int) -> str:
+        """The line the newest saved capture should print, worked out from its own start: right at any time of day."""
+        saved = ac.load(self.project, ac.runs(self.project)[0])
+        at = dt.datetime.fromisoformat(saved["server_started_at"].replace("Z", "+00:00"))
+        settled = sum(ac.is_settled(d, at, hours) for d in ac.days_to_read(at, days))
+        return (f"Days read: {days} of {days} ({settled} settled, {days - settled} not settled: Microsoft can still add "
+                f"events; settled: days ending more than {hours} hours ago)")
+
+    def test_the_settle_time_comes_from_the_settings(self):
+        support.settings_edit.set_value(self.project.settings, "activity_capture.settle_hours", 36)
+        code, out, err = self.run_main()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(self.settled_line(3, 36), out)
+
+    def test_a_refused_settle_time_stops_before_anything_is_read(self):
+        support.settings_edit.set_value(self.project.settings, "activity_capture.settle_hours", 49)
+        code, out, err = self.run_main()
+        self.assertEqual((code, ac.runs(self.project)), (1, []))
+        self.assertIn("stopped before anything was read", err)
+        self.assertIn("activity_capture.settle_hours", err)
+
     def test_the_fixture_capture(self):
         code, out, err = self.run_main("--if-configured")
         self.assertEqual(code, 0, out + err)
-        self.assertIn("Days read: 3 of 3 (1 settled, 2 not settled", out)
+        self.assertIn(self.settled_line(3, 2), out)
         self.assertIn("Events: 19. Items used: 6. Kinds of activity: 12", out)
         self.assertEqual(len(ac.runs(self.project)), 1)
 
@@ -346,7 +384,7 @@ class Command(ScanProject):
         self.set_adapter("powerbi_admin_api")
         code, out, err = self.run_main("--live", "--days", "28", transport=FakeTransport())
         self.assertEqual(code, 0, out + err)
-        self.assertIn("Days read: 28 of 28 (26 settled, 2 not settled", out)
+        self.assertIn(self.settled_line(28, 2), out)
         self.assertIn("Calls: activityEvents 30, sign-in 1", out)
         text = (scan_store.scans_dir(self.project, scan_store.ACTIVITY_DIR) / f"{ac.runs(self.project)[0]}.json").read_text("utf-8")
         for secret in (FAKE_SECRET, FAKE_TOKEN, "made-up-1-1", "contoso.example", "203.0.113", "Sales Overview"):
@@ -418,9 +456,15 @@ class Settings(unittest.TestCase):
         demo, template = (yaml.safe_load((support.ROOT / "governance" / f).read_text(encoding="utf-8"))["activity_capture"]
                           for f in ("organization.yml", "templates/organization.yml"))
         self.assertEqual(demo, template)
-        self.assertEqual(demo, {"days": 3, "max_calls": 100, "keep_days": 90})
+        self.assertEqual(demo, {"days": 3, "max_calls": 100, "settle_hours": 2, "keep_days": 90})
         for key, bad in (("days", 0), ("days", 29), ("max_calls", 181), ("keep_days", 401)):
             self.assertTrue(value_problems(f"activity_capture.{key}", bad))
+
+    def test_settle_hours_is_a_whole_number_from_1_to_48(self):
+        for good in (1, 2, 48):
+            self.assertFalse(value_problems("activity_capture.settle_hours", good))
+        for bad in (0, 49, -1, 2.5, "2", True, None):
+            self.assertTrue(value_problems("activity_capture.settle_hours", bad), bad)
 
     def test_every_field_in_the_made_up_log_is_a_listed_word(self):
         words = scan_shape.load_vocabulary()
