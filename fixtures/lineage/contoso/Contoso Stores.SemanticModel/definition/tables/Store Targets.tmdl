@@ -1,0 +1,25 @@
+table 'Store Targets'
+	lineageTag: 9c619acc-66b3-50f8-b4f9-a8593a6a3899
+
+	column Store
+		dataType: string
+		lineageTag: 980e8d6d-a257-5a06-9fc7-23648e33103c
+		summarizeBy: none
+		sourceColumn: Store
+
+	column Target
+		dataType: double
+		lineageTag: 9f944d00-bc0f-5c33-ac06-b1d2d4f3fe2a
+		summarizeBy: none
+		sourceColumn: Target
+
+	partition 'Store Targets' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "STORES", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "MART", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "STORE_TARGETS", Kind = "Table"]}[Data]
+				in
+				    Data

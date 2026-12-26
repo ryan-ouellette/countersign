@@ -1,15 +1,16 @@
 # Reading a warehouse's own lineage
 
 A Power BI table often stops at a warehouse table that no dbt model or load record names. The warehouse itself may know more: what each of
-its views reads, and which procedures could change a table. A warehouse reader asks for that, and lineage follows it
+its views reads, what wrote or loaded a table (Snowflake), and which procedures could change one (SQL Server). A warehouse reader asks
+for that, and lineage follows it
 ([lineage](lineage.md), R-051).
 
-**What works today:** SQL Server, on recorded, made-up answers. **Nothing connects to a real warehouse yet.** A live read is a later step
+**What works today:** SQL Server and Snowflake, on recorded, made-up answers. **Nothing connects to a real warehouse yet.** A live read is a later step
 that needs the owner's approval, and only the owner will run it.
 
 ## What a reader may ask for
 
-Names, kinds, flags and counts. **Never** a query's text, the code of a view or procedure, an error message, a person's name or a row
+Names, kinds, flags, times and counts. **Never** a query's text, the code of a view or procedure, an error message, a person's name or a row
 of a table. Every statement is fixed text in `scripts/countersign_core/warehouse_sql.py` that lists its columns by name, and a safety check
 parses each one. To see them all, with the limits:
 
@@ -39,6 +40,49 @@ list useful:
 A view needs no declaration: its sources are followed. A declared source stands in for a view's sources only when the warehouse answered
 in full and still couldn't say what the view reads.
 
+## What Snowflake knows
+
+| Question | Answer |
+|---|---|
+| What does this view or dynamic table read? | Yes, recorded |
+| What wrote this table, and from what? | Yes, for up to 365 days, in the **Enterprise edition or higher** |
+| Which stage was it loaded from? | Yes, for up to 365 days, in any edition |
+| Is this database shared by another account? | Yes. What fills it there can't be seen |
+
+| What Snowflake says about a table | What it becomes |
+|---|---|
+| written from other tables, or a view | its sources are followed |
+| loaded from a named stage or an outside address | **traced**: a recorded load. A declared source that names the stage shows behind it, with its owner |
+| loaded from a user's own stage, or from a user's own database | **broken chain**: a personal location. The person is never named |
+| loaded from the table's own stage | couldn't check, unless the stage is declared |
+| in a database shared from another account | a **declared source** when settings declare it, otherwise couldn't check. Never traced |
+| written, and nothing says from where | **broken chain**: "it was written 14 times, and nothing says from where" |
+| made within the history, and nothing wrote or loaded it | **broken chain** |
+| made or last changed before the history, or changed in the last 2 days | couldn't check: the history can't answer yet |
+
+- **The history has two ends.** Each answer says which days it covers. It stops 3 hours before the read, because Snowflake's own
+  history lags, and a load can take up to 2 days to appear.
+- **A short history never breaks a table.** Snowflake also moves a table's "last changed" time for its own upkeep. So a table made before the
+  history is broken only when a write is on record and nothing says from where.
+- **A write with no source beside a good one changes no status,** because a delete or an update by hand looks the same. A line under the
+  table says how many there were.
+- **On the Standard edition** there is no history of writes. Views, loads and shares still trace, and the rest is couldn't check.
+- **A stage at an address** (`s3://...`) shows its scheme and host only. Its folder is kept as a hash, so two folders can be told apart.
+
+## dbt and the warehouse together
+
+dbt says what should build a table. The warehouse says what did. **The warehouse can add a branch to a dbt table, and never takes one away.**
+
+| Case | What shows |
+|---|---|
+| both name the same sources | one chain |
+| something else filled the table too | a branch is added, with a line such as "also filled outside dbt, from OPS.FIXES (3 times, the last on 2026-04-01)" |
+| dbt names a source that wasn't seen in the history | dbt's branch stays, with a line that says so |
+| the warehouse doesn't list the table | dbt's branch stays: "the manifest may be from another environment, or it hasn't been built" |
+
+One repair by hand inside the history adds a branch too. That is true, but it may surprise an owner: the line gives the number of writes and the
+last date.
+
 ## When the answer isn't there
 
 "Couldn't check", never passed and never broken:
@@ -49,12 +93,14 @@ in full and still couldn't say what the view reads.
 - two objects differ only in capital letters and neither is an exact match
 - a view reads something without its schema, or something the warehouse couldn't find
 - a view reads another database or a linked server that no warehouse in settings matches
+- a table is filled by a function, a procedure or a kind of object Countersign doesn't know
+- the history has lines that name no table, and nothing is recorded for this one
 
 A table that dbt or a load record already explains doesn't need the read.
 
 ## Settings
 
-Each warehouse in `lineage.warehouses` has `reader: none` or `reader: sqlserver`. With a reader it also needs `read`, with every key:
+Each warehouse in `lineage.warehouses` has `reader: none`, `sqlserver` or `snowflake`. With a reader it also needs `read`, with every key:
 
 ```yaml
       reader: sqlserver
@@ -69,6 +115,20 @@ Each warehouse in `lineage.warehouses` has `reader: none` or `reader: sqlserver`
         max_age_hours: 168                 # an older saved read isn't used
 ```
 
+Snowflake has the same keys, except `max_procedures`, and four of its own:
+
+```yaml
+      reader: snowflake
+      read:
+        # from, recorded, address, databases, secret, max_rows and max_age_hours as above
+        through: views                     # views (the admin's own, which hold no query text) or account_usage
+        warehouse: null                    # the small warehouse a live read would run on
+        role: null
+        history_days: 90                   # 1 to 365
+```
+
+- **For Snowflake, leave `database` out of `sources`** when shared databases should match too: one account is one warehouse.
+- **A declared source can match** a `stage`, or a `database` with its `warehouse` (a share).
 - **Load records and dbt belong to the main database** when they name none.
 - **`sources` should hold the exact server,** not only a pattern. A view that reads another database is followed by that server's name.
 - **Saved reads** go to the git-ignored `scans/warehouse/`. `lineage.keep_runs` says how many are kept for each warehouse.
@@ -97,3 +157,22 @@ Each warehouse in `lineage.warehouses` has `reader: none` or `reader: sqlserver`
 
 **Said plainly:** step 2 also lets the account open the code of views and procedures. Countersign never asks for it. These grants come from
 Microsoft's documentation and haven't been tried on a real server yet.
+
+## For the Snowflake admin
+
+`--setup-sql` prints the whole script:
+
+| Step | What to run | Why |
+|---|---|---|
+| 1 | a database and schema, `COUNTERSIGN.LINEAGE` | a place for five views, no data |
+| 2 | five `CREATE SECURE VIEW` statements | each holds only the columns Countersign asks for |
+| 3 | the role `COUNTERSIGN_READER`, with `USAGE` on that place and `SELECT` on the five views | the only things it can read |
+| 4 | the warehouse `COUNTERSIGN_WH`: smallest size, off after a minute | the cost stays small |
+| 5 | a service user with that role | no person's login |
+| 6 | by hand: an access token limited to the role, and a network policy | the token stays out of the script |
+
+**Why views and not Snowflake's own roles:** `GOVERNANCE_VIEWER` would be fewer steps, but it also opens every query's text and every user's
+name. With the views, that text is out of reach and not only unasked for. The views also hide the name in a user's own stage.
+`through: account_usage` asks the system views directly, with the same columns.
+
+This script comes from Snowflake's documentation and hasn't been tried on a real account yet.

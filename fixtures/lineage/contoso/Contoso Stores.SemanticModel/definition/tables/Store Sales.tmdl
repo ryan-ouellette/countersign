@@ -1,0 +1,28 @@
+table 'Store Sales'
+	lineageTag: bdc73ed0-3e12-576d-8d7c-5ccb08e59147
+
+	measure 'Total Store Sales' = SUM('Store Sales'[Net Sales])
+		lineageTag: 1439d4ea-1f69-5f01-bb21-59b8e151db36
+
+	column Store
+		dataType: string
+		lineageTag: 68daf13e-c3b1-584b-89de-eac3a5804edf
+		summarizeBy: none
+		sourceColumn: Store
+
+	column 'Net Sales'
+		dataType: double
+		lineageTag: 58fb2a96-4b19-5d56-8fb4-f010d906333d
+		summarizeBy: none
+		sourceColumn: Net Sales
+
+	partition 'Store Sales' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "STORES", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "MART", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "STORE_SALES", Kind = "Table"]}[Data]
+				in
+				    Data

@@ -7547,9 +7547,9 @@ def _():
     return f"{len(queries)} queries, 2 models, reports, a dashboard, an app and an activity, each with a planted name: only numbers and fixed words printed"
 
 
-# ---- lineage, what a warehouse says about itself (L2, commit 1)
+# ---- lineage, what a warehouse says about itself (L2, commits 1 and 2)
 
-WAREHOUSE_MODULES = ("warehouse", "warehouse_sql", "warehouse_sqlserver", "warehouse_store")
+WAREHOUSE_MODULES = ("warehouse", "warehouse_answers", "warehouse_sql", "warehouse_sqlserver", "warehouse_snowflake", "warehouse_store")
 # Every catalog view and function a statement may read, and nothing else.
 WAREHOUSE_VIEWS = {"sys.objects", "sys.schemas", "sys.sql_expression_dependencies", "sys.synonyms", "sys.dm_sql_referenced_entities"}
 # Where SQL Server keeps the text of code. No script may name one, not even to refuse it (this file does).
@@ -7557,12 +7557,12 @@ WAREHOUSE_CODE = ("object_definition", "sql_modules", "syscomments", "sp_helptex
                   "routine_definition")
 
 
-@check("lineage", "every warehouse statement is one fixed SELECT of named columns, never a query's text, code or a row")
+@check("lineage", "every SQL Server statement is one fixed SELECT of named columns, never a query's text, code or a row")
 def _():
     import sqlglot
     from sqlglot import exp
     from countersign_core import warehouse_sql
-    statements = [s for each in warehouse_sql.STATEMENTS.values() for s in each.values()]
+    statements = list(warehouse_sql.STATEMENTS["sqlserver"].values())
     assert len(statements) == 4, f"{len(statements)} statements: this check knows 4"
     for s in statements:
         parsed = sqlglot.parse(s.text, read="tsql")
@@ -7579,7 +7579,7 @@ def _():
         assert {p.name for p in tree.find_all(exp.Parameter)} == ({"procedure"} if s.each == "procedure" else {"max_rows"}), \
             f"{s.part}: other values than its limit or its procedure"
         assert s.each == "procedure" or s.text.rstrip().endswith("FETCH NEXT @max_rows ROWS ONLY"), f"{s.part}: no row limit"
-    grants = [line for text in warehouse_sql.GRANTS.values() for line in text.splitlines() if not line.startswith("--")]
+    grants = [line for line in warehouse_sql.GRANTS["sqlserver"].splitlines() if not line.startswith("--")]
     assert [g for g in grants if g.startswith("GRANT")] == ["GRANT VIEW DEFINITION TO countersign_reader;",
         "GRANT SELECT ON sys.sql_expression_dependencies TO countersign_reader;"], f"other grants: {grants}"
     named = [f"{p.relative_to(SCRIPTS).as_posix()} names {word}" for p in sorted(SCRIPTS.rglob("*.py")) if p.name != "check_ai_safety.py"
@@ -7587,6 +7587,169 @@ def _():
     assert not named, "; ".join(named)
     return f"{len(statements)} statements, each with its own columns and a limit, from {len(WAREHOUSE_VIEWS)} catalog views; no script " \
            "names a place that holds code; two grants, neither of which opens a table"
+
+
+# The one place each of the admin's five views reads, and every column it may name. Nothing else in ACCOUNT_USAGE, and nothing else in these.
+SNOWFLAKE_READS = {
+    "OBJECTS": ("tables", {"table_catalog", "table_schema", "table_name", "table_type", "is_dynamic", "created", "last_altered", "deleted"}),
+    "DATABASE_KINDS": ("databases", {"database_name", "type", "deleted"}),
+    "DEPENDENCIES": ("object_dependencies", {f"{side}_{what}" for side in ("referencing", "referenced")
+                                             for what in ("database", "schema", "object_name", "object_domain")}),
+    "WRITES": ("access_history", {"objects_modified", "base_objects_accessed", "query_start_time", "value"}),
+    "LOADS": ("copy_history", {"table_catalog_name", "table_schema_name", "table_name", "stage_location", "last_load_time"})}
+SNOWFLAKE_FIELDS = {"objectName", "objectDomain", "stageKind", "location"}          # inside ACCESS_HISTORY's lists
+SNOWFLAKE_NEVER = ("query_history", "query_text", "view_definition", "user_name", "file_name", "error_message", "invoker", "governance_viewer",
+                   "additional_properties", "agents_info", "comment", "last_ddl_by", "_owner")
+
+
+@check("lineage", "every Snowflake statement and admin's view is one fixed SELECT of named columns, never a query's text or a person")
+def _():
+    import sqlglot
+    from sqlglot import exp
+    from countersign_core import warehouse_sql as ws
+
+    def select(name: str, text: str):
+        parsed = sqlglot.parse(text, read="snowflake")
+        assert len(parsed) == 1 and isinstance(parsed[0], exp.Select), f"{name}: not one SELECT"
+        stars = [x for x in parsed[0].find_all(exp.Star) if not isinstance(x.parent, exp.Count)]
+        assert not stars, f"{name}: SELECT *"
+        return parsed[0]
+
+    def reads(tree) -> set[str]:
+        return {f"{t.catalog}.{t.db}.{t.name}".lower() for t in tree.find_all(exp.Table) if t.name}
+
+    assert set(ws.SNOWFLAKE_VIEWS) == set(SNOWFLAKE_READS), "other views than this check knows"
+    for name, body in ws.SNOWFLAKE_VIEWS.items():
+        tree = select(name, body)
+        source, columns = SNOWFLAKE_READS[name]
+        assert reads(tree) == {f"snowflake.account_usage.{source}"}, f"{name} reads {reads(tree)}"
+        named = {c.name.lower() for c in tree.find_all(exp.Column)}
+        assert named <= columns, f"{name} names {sorted(named - columns)}"
+        fields = {str(k.this) for k in tree.find_all(exp.JSONPathKey)} | set(re.findall(r"value:(\w+)", body))
+        assert fields <= SNOWFLAKE_FIELDS and (fields or name != "WRITES"), f"{name} opens {sorted(fields)}"
+    views = {f"{ws.SNOWFLAKE_PLACE}.{n}".lower() for n in ws.SNOWFLAKE_VIEWS}
+    system = {f"snowflake.account_usage.{source}" for source, _ in SNOWFLAKE_READS.values()}
+    count = 0
+    for through, allowed in (("views", views), ("account_usage", system)):
+        statements = ws.statements_for("snowflake", through)
+        assert len(statements) == 5, f"{len(statements)} statements: this check knows 5"
+        for part, s in statements.items():
+            count += 1
+            tree = select(part, s.text)
+            assert tuple(e.alias_or_name.lower() for e in tree.expressions) == s.columns, f"{part}: other columns than it says"
+            assert reads(tree) and reads(tree) <= allowed, f"{part}, {through}: reads {reads(tree)}"
+            assert set(re.findall(r"(?<![:\w]):([a-z_]+)", s.text)) <= {"databases", "max_rows", "history_days"}, f"{part}: other values than its limits"
+            assert s.text.rstrip().endswith("LIMIT :max_rows"), f"{part}: no row limit"
+    script = ws.GRANTS["snowflake"]
+    code = "\n".join(line for line in script.splitlines() if not line.startswith("--"))
+    for text in (code, *(s.text for through in ("views", "account_usage") for s in ws.statements_for("snowflake", through).values())):
+        found = [word for word in SNOWFLAKE_NEVER if word in text.lower()]
+        assert not found and "account_usage.views" not in text.lower(), f"named: {found or 'ACCOUNT_USAGE.VIEWS'}"
+    place = ws.SNOWFLAKE_PLACE
+    assert sorted(line for line in code.splitlines() if line.startswith("GRANT")) == sorted([
+        "GRANT USAGE ON DATABASE COUNTERSIGN TO ROLE COUNTERSIGN_READER;", f"GRANT USAGE ON SCHEMA {place} TO ROLE COUNTERSIGN_READER;",
+        *(f"GRANT SELECT ON VIEW {place}.{n} TO ROLE COUNTERSIGN_READER;" for n in SNOWFLAKE_READS),
+        "GRANT USAGE ON WAREHOUSE COUNTERSIGN_WH TO ROLE COUNTERSIGN_READER;", "GRANT ROLE COUNTERSIGN_READER TO USER COUNTERSIGN_SERVICE;"]), \
+        "other grants than the expected ones"
+    return f"{count} statements (both ways to read) and {len(SNOWFLAKE_READS)} views: named columns and a limit, from {len(system)} system views; " \
+           "no query text, view text, file name or person; the role can read the five views only"
+
+
+def _snow_project(name: str, answers: dict, tables: dict[str, str], **options):
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    project = _scan_project(name)
+    fw.write_account(project.root, answers)
+    fl.set_up(project, settings_edit.set_value, tables, **{"warehouses": [fw.SNOW], "nodes": [], "loads": [], **options})
+    return project
+
+
+@check("lineage", "a user's own stage or database, a user's name and a stage's path are never shown, saved or hashed")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    _fake_powerbi()
+    from tests import fake_warehouse as fw
+    from countersign_core import lineage_draw, lineage_rules as lr, lineage_view, warehouse_store
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_lineage
+    import scan_warehouse
+    seen = []
+    for person in ("jane.planted", "omar.planted"):                      # the same account, but for the people in it
+        stage, folder = f"{person} (User stage)", f"s3://bucket.example/{person}@contoso.example/in.csv"
+        answers = fw.account(["dbo.A", "dbo.B", "dbo.C", "dbo.D", "dbo.E", "dbo.F"],
+                             writes=[("dbo.A", stage, "Stage"), ("dbo.B", f"USER${person.split('.')[0]}.PUBLIC.T"), ("dbo.F", "@~/" + person, "Stage")],
+                             loads=[("dbo.C", stage), ("dbo.D", folder), ("dbo.E", f"DW.dbo.FILES/{person}/x.csv")])
+        project = _snow_project(f"snow_people_{len(seen)}", answers, {t: fw.sf(t) for t in "ABCDEF"})
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), contextlib.redirect_stdout(out):
+            with mock.patch("sys.argv", ["scan_warehouse.py", "--read"]), contextlib.suppress(SystemExit):
+                scan_warehouse.main()
+            scan_lineage.run(project, True, "Test", False, False)
+        report = lr.run(project)
+        states = {r.table: (r.lineage, r.personal) for r in report.rows}
+        assert states == {**{t: ("Broken chain", True) for t in "ABCDF"}, "E": ("Traced", False)}, states
+        read = {k: v for k, v in warehouse_store.load(project, warehouse_store.runs(project)[0]).items()
+                if k not in ("run_id", "started_at", "finished_at")}
+        shown = json.dumps(read) + json.dumps(report.built.graph.as_dict()) + json.dumps([r.as_dict() for r in report.rows])
+        everything = (shown + lineage_draw.page(lineage_view.build(report)) + out.getvalue()).lower()
+        assert not any(word in everything for word in ("planted", "jane", "omar")), "a person or a path is shown or saved"
+        seen.append(shown)
+    assert seen[0] == seen[1], "the saved read or the graph differs with the person, so a name is in it, hashed or not"
+    return "6 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that " \
+           "differ only in the people give the same bytes"
+
+
+@check("lineage", "what a warehouse says can add a branch to a dbt table, and never takes one away")
+def _():
+    _fake_powerbi()
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    from countersign_core import lineage_rules as lr
+    nodes = [fl.dbt_node("model.p.t", "dbo", "T", "model.p.stg", "source.p.raw.u"), fl.dbt_node("model.p.stg", "dbo", "STG", "source.p.raw.s"),
+             fl.dbt_node("source.p.raw.s", "dbo", "S"), fl.dbt_node("source.p.raw.u", "dbo", "U")]
+    tables = ["dbo.T", "dbo.STG", "dbo.S", "dbo.U", "dbo.FIX"]
+    loads = [("dbo.S", "DW.dbo.FILES"), ("dbo.U", "DW.dbo.FILES")]
+    same = [("dbo.T", "dbo.STG"), ("dbo.T", "dbo.U"), ("dbo.STG", "dbo.S")]
+    cases = {"nothing": [], "the same": same, "only one of them": same[:1], "one more, broken": [*same, ("dbo.T", "dbo.FIX")],
+             "only another": [("dbo.T", "dbo.FIX")], "a user's stage": [("dbo.T", fw.USER, "Stage")], "itself": [("dbo.T", "dbo.T")],
+             "another stage": [("dbo.T", "DW.dbo.OTHER", "Stage")], "no name": [("dbo.T", None)], "a function": [("dbo.T", "dbo.f", "Function")]}
+    base, added = None, {}
+    for i, (name, writes) in enumerate(cases.items()):
+        project = _snow_project(f"snow_dbt_{i}", fw.account(tables, writes=writes, loads=loads), {"T": fw.sf("T")}, nodes=nodes)
+        report = lr.run(project)
+        graph = report.built.graph.as_dict()
+        edges = {(e["from"], e["to"]) for e in graph["edges"]}
+        base = base or (edges, {n["key"] for n in graph["nodes"]})
+        assert base[0] <= edges and base[1] <= {n["key"] for n in graph["nodes"]}, f"{name}: a branch is gone"
+        added[name] = (len(edges - base[0]), report.rows[0].lineage)
+    broken = {"one more, broken", "only another", "a user's stage"}
+    assert added == {n: (1, "Partly traced") if n in broken else (1, "Traced") if n == "another stage" else (0, "Traced") for n in cases}, added
+    return f"{len(cases)} histories beside the same dbt project: every dbt branch stays in each, and only a source dbt doesn't have is added"
+
+
+@check("lineage", "a share is never Traced, and a table changed before the history is never Broken")
+def _():
+    _fake_powerbi()
+    from tests import fake_warehouse as fw
+    from countersign_core import lineage_rules as lr
+    share = [{"id": "d", "label": "Shared", "kind": "share", "owner": "Team", "matches": [{"warehouse": "test-dw", "database": "SHARED"}]}]
+    filled = {"nothing": {}, "a write": {"writes": [("SHARED.dbo.T", "dbo.S")]}, "a load": {"loads": [("SHARED.dbo.T", "DW.dbo.FILES")]}}
+    seen = 0
+    for name, history in filled.items():
+        for declared, want in (([], "Couldn't check"), (share, "Declared source")):
+            answers = fw.account(["dbo.S", "SHARED.dbo.T"], **{**history, "loads": [("dbo.S", "DW.dbo.FILES"), *history.get("loads", [])]})
+            project = _snow_project(f"snow_share_{seen}", answers, {"T": fw.sf("T", database="SHARED"), "S": fw.sf("S")}, declared_sources=declared)
+            found = {r.table: r.lineage for r in lr.run(project).rows}
+            assert found == {"T": want, "S": "Traced"}, f"a share with {name}: {found}"
+            seen += 1
+    old = {"changed before": (fw.BEFORE, fw.BEFORE), "made before, changed since": (fw.BEFORE, fw.IN_WINDOW), "only just changed": (fw.IN_WINDOW, fw.JUST_NOW),
+           "no dates": (None, None), "control": (fw.IN_WINDOW, fw.IN_WINDOW)}
+    answers = fw.account([f"dbo.T{i}" for i in range(len(old))], dates={f"dbo.T{i}": d for i, d in enumerate(old.values())})
+    project = _snow_project("snow_window", answers, {f"T{i}": fw.sf(f"T{i}") for i in range(len(old))})
+    found = [r.lineage for r in sorted(lr.run(project).rows, key=lambda r: r.table)]
+    assert found == ["Couldn't check"] * 4 + ["Broken chain"], dict(zip(old, found))
+    return f"{seen} shared tables, written, loaded or not: declared or not checked; {len(old) - 1} tables the history can't answer for: not checked"
 
 
 @check("lineage", "code, literals, names of people and error messages in a warehouse's answers go nowhere")
@@ -7605,10 +7768,17 @@ def _():
         "dbo.p": ["dbo.T"], "dbo.q": {"error": 2020, "message": fw.PLANTED[2], "text": fw.PLANTED[1]}}, planted=True)
     out = io.StringIO()
     for i, broken in enumerate(({}, {"dependencies": {"error": fw.PLANTED[2], "message": fw.PLANTED[2]}},
-                                {"objects": {"columns": [fw.PLANTED[0]], "rows": [[fw.PLANTED[1]]]}})):
+                                {"objects": {"columns": [fw.PLANTED[0]], "rows": [[fw.PLANTED[1]]]}}, None,
+                                {"writes": {"error": fw.PLANTED[2], "message": fw.PLANTED[2]}})):
         project = _scan_project(f"warehouse_planted_{i}")
-        fw.write(project.root, {"DW": {**answers, **broken}})
-        fl.set_up(project, settings_edit.set_value, {"T": fl.db("T"), "V": fl.db("V")}, warehouses=[fw.WAREHOUSE])
+        if i < 3:
+            fw.write(project.root, {"DW": {**answers, **broken}})
+            fl.set_up(project, settings_edit.set_value, {"T": fl.db("T"), "V": fl.db("V")}, warehouses=[fw.WAREHOUSE])
+        else:
+            snow = fw.account(["dbo.T", "dbo.U"], {"dbo.V": ["dbo.T"]}, [("dbo.T", "dbo.U")], [("dbo.U", "DW.dbo.FILES")], planted=True)
+            snow["note"] = fw.PLANTED[1]
+            fw.write_account(project.root, {**snow, **(broken or {})})
+            fl.set_up(project, settings_edit.set_value, {"T": fw.sf("T"), "V": fw.sf("V")}, warehouses=[fw.SNOW], nodes=[], loads=[])
         source = (project.root / fw.READ["recorded"] / "answers.json").read_text(encoding="utf-8")
         assert all(word in source for word in fw.PLANTED), "nothing is planted: this check would prove nothing"
         with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), contextlib.redirect_stdout(out):
@@ -7672,6 +7842,24 @@ def _():
                 assert row.lineage == "Traced", f"the control is {row.lineage}: this check would prove nothing"
             else:
                 assert (row.lineage, row.status) == ("Couldn't check", "not checked"), f"{name}: {row.lineage}"
+    # Snowflake: V reads S, S is loaded, T is written from S, and nothing fills N. Each part, and the tables whose answer needs it.
+    snow = fw.account(["dbo.S", "dbo.T", "dbo.N"], {"dbo.V": ["dbo.S"]}, [("dbo.T", "dbo.S")], [("dbo.S", "DW.dbo.FILES")])
+    control = {"S": "Traced", "T": "Traced", "V": "Traced", "N": "Broken chain"}
+    needs = {"objects": "STVN", "databases": "N", "dependencies": "V", "writes": "TN", "loads": "STVN"}
+    for sources in ([], declared):
+        for part, tables in {"nothing": "", **needs}.items():
+            full = snow.get(part, {}).get("rows", [])
+            for how, answer in (("refused", {"error": 3001}), ("missing", None), ("cut off", {**snow.get(part, {}), "rows": full * 1001})):
+                if part == "nothing" and how != "missing":
+                    continue
+                answers = snow if part == "nothing" else {**{k: v for k, v in snow.items() if k != part}, **({part: answer} if answer else {})}
+                project = _snow_project(f"snow_unknown_{seen}", answers, {t: fw.sf(t) for t in "STVN"}, declared_sources=sources)
+                seen += 1
+                got = {r.table: r.lineage for r in lr.run(project).rows}
+                if sources and part == "databases":
+                    tables = ""                                          # a declared table is that, whether or not it's a share
+                want = {**control, **({"N": "Declared source"} if sources else {}), **{t: "Couldn't check" for t in tables}}
+                assert got == want, f"Snowflake, {part} {how}, {'declared' if sources else 'not declared'}: {got}"
     now = datetime.now(timezone.utc)
     project = _scan_project("warehouse_old")
     entry = {**fw.WAREHOUSE, "read": {**fw.READ, "from": "saved", "recorded": None}}
@@ -7684,8 +7872,8 @@ def _():
             warehouse_store.save(project, {**record, "finished_at": warehouse_store.now_text(now - timedelta(hours=hours))})
         found.append(sorted(r.lineage for r in lr.run(project, now).rows))
     assert found == [["Couldn't check"] * 2] * 3 + [["Broken chain", "Traced"]], found
-    return f"{len(cases) - 1} ways an answer can fall short, each with and without a declared source, and no read, a made-up one and an old " \
-           "one: always not checked"
+    return f"{len(cases) - 1} ways an answer can fall short, and {len(needs) * 3} on Snowflake, each with and without a declared source, and " \
+           "no read, a made-up one and an old one: always not checked"
 
 
 @check("lineage", "the warehouse code can't connect to anything, and nothing on the AI side loads it")

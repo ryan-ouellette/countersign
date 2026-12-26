@@ -397,7 +397,7 @@ class Settings(ScanProject):
             self.refused("declared_sources", [{**FEED, "matches": [m]}], "declared_sources[0].matches[0]")
 
     def test_warehouses(self):
-        for change, words in (({"reader": "snowflake"}, "isn't built yet"), ({"dbt_manifest": "../m.json"}, "relative path"),
+        for change, words in (({"reader": "snowflake"}, "because reader is snowflake"), ({"dbt_manifest": "../m.json"}, "relative path"),
                               ({"dbt_manifest": "scans/x.json"}, "may not be inside"), ({"dbt_manifest": "a.txt"}, "must end in"),
                               ({"sources": [{"type": "Sql"}]}, "at least one of"), ({"name": "Bad Name"}, "short name"),
                               ({"load_records": [{"file": "a.jsonl", "fields": {"file": "f"}}]}, "which field")):
@@ -483,14 +483,19 @@ class Demo(unittest.TestCase):
             "Contoso Supply / Shipments": lg.TRACED, "Contoso Supply / Stock Levels": lg.TRACED,
             "Contoso Supply / Open Orders": lg.TRACED, "Contoso Supply / Supplier Scorecard": lg.PARTLY,
             "Contoso Supply / Exchange Rates": lg.DECLARED, "Contoso Supply / Suppliers": lg.DECLARED,
-            "Contoso Supply / Sales Customers": lg.BROKEN, "Contoso Supply / Old Stock": lg.COULDNT}
+            "Contoso Supply / Sales Customers": lg.BROKEN, "Contoso Supply / Old Stock": lg.COULDNT,
+            "Contoso Stores / Store Sales": lg.TRACED, "Contoso Stores / Store Targets": lg.TRACED,
+            "Contoso Stores / Footfall": lg.PARTLY, "Contoso Stores / Weather by Store": lg.DECLARED,
+            "Contoso Stores / Price List": lg.BROKEN, "Contoso Stores / Staff Uploads": lg.BROKEN,
+            "Contoso Stores / Postcodes": lg.COULDNT, "Contoso Stores / Old Promotions": lg.COULDNT}
 
     def test_the_pinned_rows_are_the_plans(self):
-        """Section 6.3 of docs/plans/lineage.md, written out by hand. Sales and Returns trace since L2 reads the view dbo.Returns."""
+        """Section 6.3 of docs/plans/lineage.md, written out by hand. Sales and Returns trace since L2 reads the view dbo.Returns;
+        Contoso Stores is section 7 of docs/plans/lineage_warehouse.md."""
         rows = ls.expected_rows(Project(ROOT))                  # a committed file
         self.assertEqual({r["subject"]: r["lineage"] for r in rows}, self.PLAN)
-        self.assertEqual([sum(r["status"] == s for r in rows) for s in (rules.PASSED, rules.FAILED, rules.NOT_CHECKED)], [14, 4, 3])
-        self.assertEqual((sum(r["native"] for r in rows), sum(r["personal"] for r in rows)), (4, 1))
+        self.assertEqual([sum(r["status"] == s for r in rows) for s in (rules.PASSED, rules.FAILED, rules.NOT_CHECKED)], [17, 7, 5])
+        self.assertEqual((sum(r["native"] for r in rows), sum(r["personal"] for r in rows)), (4, 2))
 
     @unittest.skipUnless(HAS_MANIFEST, "needs the dbt manifest (dbt parse)")
     def test_the_demo_gives_the_pinned_rows(self):

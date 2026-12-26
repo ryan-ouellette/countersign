@@ -1,5 +1,5 @@
-"""Read what a warehouse says about its own objects (lineage step L2, R-051): what exists, what each view reads, and which procedures
-could change a table. Names, kinds and counts only: never a query's text, a view's or procedure's code, an error message or a row
+"""Read what a warehouse says about its own objects (lineage step L2, R-051): what exists, what each view reads, what wrote or loaded
+each table (Snowflake), and which procedures could change one (SQL Server). Names, kinds and counts only: never a query's text, a view's or procedure's code, an error message or a row
 (R-100). For now it reads made-up, recorded answers only. There is no code here, or anywhere in Countersign, that connects to a
 warehouse: a live read is a later step, which only the owner will run.
 
@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from countersign_core import lineage_readers, scan_store, warehouse, warehouse_sql, warehouse_store  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
+from countersign_core.service_scan import identity_patterns_for  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
 
 HEADER = "Warehouse reads (names, kinds and counts only; no network, nothing sent to AI or the ledger)"
@@ -38,6 +39,16 @@ def _plural(n: int, what: str) -> str:
 
 def summary(label: str, read: warehouse.WarehouseRead) -> list[str]:
     c = read.counts()
+    if read.reader == "snowflake":
+        return [f"{label} ({warehouse.READER_NAMES[read.reader]}, recorded answers of {read.read_at}, {read.window_line()}): "
+                f"{_plural(len(read.databases), 'database')}, of which {_plural(c['shares'], 'share')}, "
+                f"{'complete' if read.complete else 'not complete'}",
+                f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['dynamic_tables'], 'dynamic table')}, "
+                f"{_plural(c['external_tables'], 'external table')}, {_plural(c['others'], 'other')}",
+                f"  What it reads is recorded for {c['views_with_reads']} of {c['views'] + c['dynamic_tables']} views and dynamic tables",
+                f"  In the history: {_plural(c['tables_written'], 'table')} written, {_plural(c['tables_loaded'], 'table')} loaded from "
+                f"{_plural(c['stages'], 'stage')}",
+                *(f"  Not checked: {problem}" for problem in read.problems())]
     return [f"{label} ({warehouse.READER_NAMES[read.reader]}, recorded answers of {read.read_at}): "
             f"{_plural(len(read.databases), 'database')}, {'complete' if read.complete else 'not complete'}",
             f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['functions'], 'function')}, "
@@ -51,13 +62,14 @@ def summary(label: str, read: warehouse.WarehouseRead) -> list[str]:
 def read(project: Project, entries: list[dict], if_configured: bool, keep: int) -> int:
     print(HEADER)
     done = failed = 0
+    person = identity_patterns_for(project).found_in
     for entry in entries:
         if entry["read"]["from"] != "recorded":
             print(f"{entry['label']}: skipped: its settings ask for saved reads of the real warehouse, and a live read isn't built yet")
             continue
         try:
             with warehouse_store.lock(project):
-                found = warehouse.recorded(entry, lambda rel: lineage_readers.read_json(project, rel))
+                found = warehouse.recorded(entry, lambda rel: lineage_readers.read_json(project, rel), person)
                 saved = warehouse_store.save(project, warehouse_store.record_of(entry["name"], found, stand_in=True))
                 warehouse_store.prune(project, keep)
         except (lineage_readers.RecordProblem, ValueError, scan_store.ScanStoreError) as e:
@@ -81,15 +93,22 @@ def dry_run(entries: list[dict]) -> int:
         print(f"  Databases: {', '.join(settings['databases'])}")
         print(f"  Key in .env: {settings['secret'] or 'none in settings, so a live read would be refused'}")
         print(f"  Limits: {settings['max_rows']} rows for each statement (one more is asked for, so that a cut-off answer is noticed), "
-              f"{settings['max_procedures']} procedures")
-        for statement in warehouse_sql.STATEMENTS[entry["reader"]].values():
-            print(f"\n-- {statement.part}: once for each {statement.each}\n{statement.text};")
+              + (f"{settings['max_procedures']} procedures" if entry["reader"] == "sqlserver" else f"{settings['history_days']} days of history"))
+        if entry["reader"] == "snowflake":
+            print(f"  Through: {'the views its admin made' if settings['through'] == 'views' else 'the system views themselves'}")
+            for what in ("warehouse", "role"):
+                print(f"  {what.capitalize()}: {settings[what] or 'none in settings, so a live read would be refused'}")
+        for statement in warehouse_sql.statements_for(entry["reader"], settings.get("through")).values():
+            how = "once" if statement.each == "account" else f"once for each {statement.each}"
+            print(f"\n-- {statement.part}: {how}\n{statement.text};")
     return 0
 
 
 def setup_sql(entries: list[dict]) -> int:
     for entry in entries:
-        print(f"-- {entry['label']}: for its admin, in {', '.join(entry['read']['databases'])}")
+        print(f"-- {entry['label']}: for its admin" + (f", in {', '.join(entry['read']['databases'])}" if entry["reader"] == "sqlserver" else ""))
+        if entry["read"].get("through") == "account_usage":
+            print("-- Settings say through: account_usage. These views are the safer choice: change it to views once they are there")
         print(warehouse_sql.GRANTS[entry["reader"]])
     return 0
 

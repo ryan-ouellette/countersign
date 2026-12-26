@@ -22,7 +22,7 @@ from .project import Project
 from .warehouse import READ_AGAIN, WarehouseRead
 
 WAREHOUSE_DIR = Path("scans") / "warehouse"
-READ_FORMAT = 1
+READ_FORMAT = 2                                      # 2: a Snowflake read's history (L2, commit 2)
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 

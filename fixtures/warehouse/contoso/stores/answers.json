@@ -1,0 +1,60 @@
+{
+ "note": "Made up (contoso.example). Columns Countersign never asks for (query_text, user_name, file_name, comment and the like) and the user in a stage's name are planted, and tests prove they go nowhere.",
+ "reader": "snowflake",
+ "read_at": "2026-12-20T09:00:00Z",
+ "account": {
+  "objects": {
+   "columns": ["table_catalog", "table_schema", "table_name", "table_type", "is_dynamic", "created", "last_altered", "comment", "last_ddl_by"],
+   "rows": [
+    ["STORES", "MART", "FOOTFALL", "VIEW", "NO", "2026-10-05T08:00:00Z", "2026-10-05T08:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "MART", "OLD_PROMOTIONS", "BASE TABLE", "NO", "2025-02-01T08:00:00Z", "2025-03-14T08:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "MART", "PRICE_LIST", "BASE TABLE", "NO", "2026-10-02T08:00:00Z", "2026-12-11T08:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "MART", "STORE_SALES", "BASE TABLE", "NO", "2026-10-01T06:00:00Z", "2026-12-20T05:30:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "MART", "STORE_TARGETS", "BASE TABLE", "NO", "2026-10-01T06:00:00Z", "2026-12-18T04:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "RAW", "DOOR_COUNTS", "BASE TABLE", "NO", "2026-10-20T08:00:00Z", "2026-11-30T08:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "RAW", "POS_SALES", "BASE TABLE", "NO", "2026-10-01T05:00:00Z", "2026-12-20T05:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "RAW", "STAFF_UPLOADS", "BASE TABLE", "NO", "2026-11-02T08:00:00Z", "2026-12-15T08:00:00Z", "planted-literal-4417", "planted.person"],
+    ["STORES", "RAW", "TARGETS", "BASE TABLE", "NO", "2026-10-01T05:00:00Z", "2026-12-18T03:00:00Z", "planted-literal-4417", "planted.person"],
+    ["POSTCODE_SHARE", "PUBLIC", "POSTCODES", "BASE TABLE", "NO", "2024-01-01T00:00:00Z", "2026-06-01T00:00:00Z", "planted-literal-4417", "planted.person"],
+    ["WEATHER_SHARE", "PUBLIC", "DAILY_WEATHER", "BASE TABLE", "NO", "2024-01-01T00:00:00Z", "2026-12-20T02:00:00Z", "planted-literal-4417", "planted.person"]
+   ]
+  },
+  "databases": {
+   "columns": ["database_name", "type", "database_owner"],
+   "rows": [
+    ["COUNTERSIGN", "STANDARD", "planted.person"],
+    ["POSTCODE_SHARE", "IMPORTED DATABASE", "planted.person"],
+    ["STORES", "STANDARD", "planted.person"],
+    ["WEATHER_SHARE", "IMPORTED DATABASE", "planted.person"]
+   ]
+  },
+  "dependencies": {
+   "columns": ["referencing_database", "referencing_schema", "referencing_object_name", "referencing_object_domain", "referenced_database", "referenced_schema", "referenced_object_name", "referenced_object_domain", "view_definition"],
+   "rows": [
+    ["STORES", "MART", "FOOTFALL", "VIEW", "STORES", "MART", "STORE_SALES", "TABLE", "INSERT INTO planted_code SELECT 'planted-literal-4417'"],
+    ["STORES", "MART", "FOOTFALL", "VIEW", "STORES", "RAW", "DOOR_COUNTS", "TABLE", "INSERT INTO planted_code SELECT 'planted-literal-4417'"]
+   ]
+  },
+  "writes": {
+   "columns": ["target_name", "target_domain", "source_name", "source_domain", "writes", "last_written", "query_text", "user_name"],
+   "rows": [
+    ["STORES.MART.PRICE_LIST", "Table", null, null, 14, "2026-12-11T08:00:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.MART.STORE_SALES", "Table", "STORES.MART.STORE_SALES", "Table", 80, "2026-12-20T05:30:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.MART.STORE_SALES", "Table", "STORES.MART.STORE_SALES__dbt_tmp", "Table", 80, "2026-12-20T05:30:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.MART.STORE_SALES__dbt_tmp", "Table", "STORES.MART.STORE_SALES", "Table", 80, "2026-12-20T05:29:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.MART.STORE_SALES__dbt_tmp", "Table", "STORES.RAW.POS_SALES", "Table", 80, "2026-12-20T05:29:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.MART.STORE_TARGETS", "Table", "STORES.RAW.TARGETS", "Table", 11, "2026-12-18T04:00:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.RAW.POS_SALES", "Table", "STORES.RAW.POS_FILES", "Stage", 80, "2026-12-20T05:00:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"],
+    ["STORES.RAW.STAFF_UPLOADS", "Table", "planted.person (User stage)", "Stage", 6, "2026-12-15T08:00:00Z", "INSERT INTO planted_code SELECT 'planted-literal-4417'", "planted.person"]
+   ]
+  },
+  "loads": {
+   "columns": ["table_catalog_name", "table_schema_name", "table_name", "stage", "files", "last_loaded", "file_name", "first_error_message"],
+   "rows": [
+    ["STORES", "RAW", "POS_SALES", "STORES.RAW.POS_FILES", 160, "2026-12-20T05:00:00Z", "planted.person.csv", "planted-message-4417"],
+    ["STORES", "RAW", "STAFF_UPLOADS", "(a user's own stage)", 6, "2026-12-15T08:00:00Z", "planted.person.csv", "planted-message-4417"],
+    ["STORES", "RAW", "TARGETS", "s3://contoso-stores.example/targets/monthly/", 11, "2026-12-18T03:00:00Z", "planted.person.csv", "planted-message-4417"]
+   ]
+  }
+ }
+}

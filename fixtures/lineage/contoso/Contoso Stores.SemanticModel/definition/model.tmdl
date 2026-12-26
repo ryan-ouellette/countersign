@@ -1,0 +1,12 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+
+ref table 'Store Sales'
+ref table 'Store Targets'
+ref table Footfall
+ref table 'Weather by Store'
+ref table Postcodes
+ref table 'Price List'
+ref table 'Staff Uploads'
+ref table 'Old Promotions'

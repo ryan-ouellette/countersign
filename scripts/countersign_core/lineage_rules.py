@@ -41,7 +41,7 @@ WHOLE_MODEL = "(the whole model)"
 UNREAD_FILES = "(tables in files that weren't read)"
 NO_OWNER = "No owner set"
 IN_CATALOG = "An owner is set in the catalog (not named here)"
-FORMAT = 3
+FORMAT = 4
 
 
 @dataclass
@@ -61,6 +61,7 @@ class Row:
     todo: list[str] = field(default_factory=list)
     ends: tuple = ()                    # how its branches end (End), for the counts
     builders: list[str] = field(default_factory=list)     # what could fill a table nothing builds: notes, never evidence
+    remarks: list[str] = field(default_factory=list)      # what the warehouse says beside the branches (dbt and the warehouse differ)
 
     @property
     def subject(self) -> str:
@@ -69,7 +70,7 @@ class Row:
     def as_dict(self) -> dict[str, Any]:
         return {"rule": RULE, "subject": self.subject, "lineage": self.lineage, "status": self.status,
                 "reasons": self.reasons, "notes": self.notes, "sources": self.sources, "owner": self.owner,
-                "native": self.native, "personal": self.personal, "possible_builders": self.builders}
+                "native": self.native, "personal": self.personal, "possible_builders": self.builders, "remarks": self.remarks}
 
     def line(self) -> str:
         shown = {rules.PASSED: "OK", rules.FAILED: "FAIL", rules.NOT_CHECKED: "NOT CHECKED"}[self.status]
@@ -213,6 +214,10 @@ def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) 
         elif gap == "read":
             out.append(f"Look again at {name}: {READ_AGAIN}. If a part was refused, its admin can check the grants: "
                        "python scripts/scan_warehouse.py --setup-sql")
+        elif gap == "share":
+            out.append(f"Say what the share is: add {name} under lineage.declared_sources in governance/organization.yml:\n"
+                       "    - id: <short-name>\n      label: <what people call it>\n      kind: share from another company\n"
+                       "      owner: <a team or role>\n      matches: [{warehouse: <its name>, database: <the shared database>}]")
         elif gap == "model":
             out.append("Add the other model's folder to model_source.folders or lineage.extra_folders, so it can be followed")
     if any(r.end.state == BROKEN_END for r in ends):
@@ -247,12 +252,14 @@ def _row(built: Built, model: str, model_key: str, table: str, key: str, block: 
     if status == rules.FAILED and not bad:
         bad = ["a personal location isn't a governed source"]
     owner = owner_of(key, traced, block["owners"], owners)
-    above = {n.source for n in _behind(built, key) if n.source}
+    behind = _behind(built, key)
+    above = {n.source for n in behind if n.source}
     row = Row(model, model_key, table, key, lineage, status, list(dict.fromkeys(bad)),
               list(dict.fromkeys(g for g in good if g not in bad)), sorted(above), owner, node.native, traced.personal)
     possible = built.builder.possible
     row.builders = list(dict.fromkeys(possible[r.node.key].line for r in traced.ends if r.end.state == BROKEN_END
                                       and r.node.key in possible))
+    row.remarks = [line for n in behind for line in built.builder.remarks.get(n.key, ())]
     row.todo = cards(traced.ends, owner, possible)
     row.ends = tuple(ends)
     if owner == NO_OWNER and lineage != NO_SOURCE and not row.todo:
@@ -345,7 +352,10 @@ def _named(model, wanted: str) -> bool:
 # ---------------------------------------------------------------- numbers only, for a scan of a real tenant
 
 # A reason's beginning or a word inside it -> the fixed words that stand for it. Never any part of the reason itself.
-_REASON_WORDS = (("unknown function", "unknown function"), ("no reader for that warehouse", "no reader for the warehouse"),
+_REASON_WORDS = (("before the history", "a table older than the history"), ("2 days before", "a table that just changed"),
+                 ("line of the history", "a history that names no table"), ("lines of the history", "a history that names no table"),
+                 ("uses a ", "a function or procedure"), ("a kind Countersign", "a kind of object nobody knows"),
+                 ("own stage", "a table's own stage"), ("when it was made", "a table with no dates"), ("unknown function", "unknown function"), ("no reader for that warehouse", "no reader for the warehouse"),
                  ("couldn't find", "a view's source that can't be pinned down"), ("how it is run", "a view's source that can't be pinned "
                  "down"), ("names an object without", "a view's source that can't be pinned down"), ("records nothing this", "a view with "
                  "nothing recorded"), ("isn't recorded", "a procedure"), ("in a loop", "a loop"), ("queries deep", "too many steps"), ("steps back", "too many steps"),
@@ -354,7 +364,8 @@ _REASON_WORDS = (("unknown function", "unknown function"), ("no reader for that 
                  ("built from parts", "an address or name built from parts"), ("names no table", "a database with no table named"),
                  ("gives no query", "no query in the scan"), ("isn't a query", "a name that is no query"),
                  ("no known source function", "no known source function"))
-_GAP_WORDS = {"reader": "no reader for the warehouse", "read": "an answer a warehouse didn't give", "model": "another model"}
+_GAP_WORDS = {"reader": "no reader for the warehouse", "read": "an answer a warehouse didn't give", "model": "another model",
+              "share": "a share nobody declared"}
 _BROKEN_WORDS = {"table": "a warehouse table nothing builds", "file": "a file nobody declared", "web": "a web address nobody "
                  "declared", "personal": "a personal location"}
 

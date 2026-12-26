@@ -15,6 +15,25 @@ planned. What differs from the plan:
 - **Possible builders** are printed by `scan_lineage.py` and saved with the graph. The view shows them as a to-do card for now, and on the gap box
   from commit 3.
 
+**Commit 2 is built** (Snowflake on recorded answers): 2,195 tests, 210 safety checks, and the rows of section 8 for commit 2 as planned. What
+differs from the plan:
+
+- **"Broken" needs more than section 3.5 said.** `LAST_ALTERED` also moves with Snowflake's own upkeep, so it doesn't prove that data changed. A table
+  with no write on record is broken only when it was *made* inside the history. One made or changed in the 2 days before the read is couldn't
+  check, because a load can take that long to appear.
+- **Lines of the history that name no table** also stop "broken" for a table with nothing recorded: one of them could be about it.
+- **`COPY_HISTORY` calls its stage column `STAGE_LOCATION`,** and how it writes a user's own stage isn't documented. The admin's views mask both
+  known forms, and the parser refuses them again. The views also drop the file name from an outside address. The SQL in section 3 is the plan's; the
+  current text is in `scripts/countersign_core/warehouse_sql.py`.
+- **A user's own database (`USER$...`) is a personal location too.** The plan didn't know that kind.
+- **The made-up account's `sources` name no database** (section 9 did), so its shared databases match the same warehouse.
+- **A source that is a function, procedure, sequence or stream** makes that branch couldn't check. On a dbt table it is only a remark, because it may
+  be part of the model's own SQL.
+- **With writes or loads not read, a declaration alone isn't enough,** as in commit 1.
+- **A table's own stage** is couldn't check unless it is declared: nothing says who puts files there.
+- **Remarks about dbt and the warehouse** (section 5.2) are printed by `scan_lineage.py --checks --where` and saved with the graph. The view gets them in
+  commit 3.
+
 L1 stops at the warehouse's door: without a dbt manifest or a load record, a table is "couldn't check". L2 reads what the warehouse itself
 records about its views, writes and loads, so that Countersign can answer: *which warehouse tables are built by something we can see, and
 which ones can nobody explain?*
@@ -48,7 +67,7 @@ view's drawing code, and the safety-check group `lineage`. **Extended:** `lineag
 
 | | Now | Commit 1 | Commit 2 | Commit 3 | Commit 4 (only if chosen) |
 |---|---|---|---|---|---|
-| Unit tests (as the runner counts them) | 2,079 | 2,145 | about 2,205 | about 2,235 | about 2,275 |
+| Unit tests (as the runner counts them) | 2,079 | 2,145 | 2,195 | about 2,235 | about 2,275 |
 | Safety checks | 201 | 206 | 210 | 211 | 214 |
 | Lineage rows, model files (passed / failed / not checked) | 12 / 6 / 3 | **14 / 4 / 3** | **17 / 7 / 5** | same | same |
 | Lineage rows, scanned models | 3 / 1 / 5 | **5 / 3 / 1** | same | same | same |

@@ -31,9 +31,9 @@ TABLES = (PBI_TABLE, SCAN_TABLE)
 QUERY = "query on another model"
 MODEL = "Power BI model"
 CONSUMERS = ("report", "report page", "dashboard", "app", "catalog metric", "declared consumer")
-WAREHOUSE_BUILT = ("warehouse view", "warehouse function", "warehouse synonym")       # built from what they read, so never a source
-SOURCES = ("declared source", "loaded file", "file", "web", "warehouse table", "dbt source", "dbt seed", "personal location")
-FOLDED = ("loaded file", "exported file", "dbt source", "dbt model", "dbt snapshot", "warehouse table", *WAREHOUSE_BUILT)
+WAREHOUSE_BUILT = ("warehouse view", "warehouse function", "warehouse synonym", "warehouse dynamic table")       # built from what they read, so never a source
+SOURCES = ("declared source", "loaded file", "stage", "file", "web", "warehouse table", "dbt source", "dbt seed", "personal location")
+FOLDED = ("loaded file", "stage", "exported file", "dbt source", "dbt model", "dbt snapshot", "warehouse table", *WAREHOUSE_BUILT)
 DOWNSTREAM = ("measure", "calculated column", MODEL) + CONSUMERS          # never drawn as if data came from them
 MAP_ORDER = (TRACED, DECLARED, PARTLY, BROKEN, NO_SOURCE, COULDNT)
 STEPS, GAP = "steps", "gap"
@@ -582,8 +582,13 @@ def build(report: LineageReport, only: str | None = None) -> View:
         left_out.append(f"Pictures of {drawn - MAX_PICTURES} tables: only the first {MAX_PICTURES} are in this file. Their words are "
                         "all here. For one model's: --view --where MODEL")
 
+    def written(key: str) -> bool:
+        """A warehouse table filled from other tables is a step on the way, not a source."""
+        return graph.nodes[key].kind == "warehouse table" and any(
+            graph.nodes[s].kind.startswith(("warehouse ", "dbt ")) for s in graph.upstream(key))
+
     def pictures(kinds: tuple[str, ...], draw, what: str) -> list[tuple[str, Picture]]:
-        keys = sorted((k for k, n in graph.nodes.items() if n.kind in kinds), key=lambda k: (graph.nodes[k].label.lower(), k))
+        keys = sorted((k for k, n in graph.nodes.items() if n.kind in kinds and not written(k)), key=lambda k: (graph.nodes[k].label.lower(), k))
         found = []
         for k in keys:
             p = draw(k)
@@ -624,7 +629,7 @@ def _stages(p: Picture) -> dict[str, int]:
             reads_dbt = any(kind(s) in ("dbt model", "dbt snapshot") for s in into.get(k, ()))
             stage[k] = MART if not read_by_dbt else BETWEEN if reads_dbt else STAGING
         else:
-            stage[k] = TABLE if k in p.zero else {"loaded file": LOADED, "dbt source": RAW, "warehouse table": RAW, "dbt snapshot": BETWEEN,
+            stage[k] = TABLE if k in p.zero else {"loaded file": LOADED, "stage": LOADED, "dbt source": RAW, "warehouse table": RAW, "dbt snapshot": BETWEEN,
                                                   "dbt seed": BETWEEN, **dict.fromkeys(WAREHOUSE_BUILT, BETWEEN), "exported file": EXPORT, QUERY: EXPORT, MODEL: EXPORT, PBI_TABLE: EXPORT,
                                                   }.get(kind(k), SOURCE)
     for k in p.boxes:                                    # a seed joins just above what reads it

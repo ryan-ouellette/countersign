@@ -97,12 +97,14 @@ The review app's Status screen shows the counts and where the newest view is.
    a broken chain, and two or more can't be told.
 4. With a warehouse reader, what a view reads is followed too, and a table is a broken chain only when the warehouse answered in full. A
    procedure that could change it is shown as a possible builder, with how many procedures were read. It never counts as a trace.
+5. With the Snowflake reader, what wrote or loaded a table is followed as well. It can add a branch to a dbt table, and never takes
+   one away.
 
 A dbt model that only has the same name is never a match here. A file is matched with an export record by the end of its path. A
 calculated table follows the tables its formula uses, and a table that reads another Power BI model is followed into it when that
 model's folder is in the settings.
 
-**What it can't see:** a warehouse with no reader (only SQL Server has one so far, on recorded answers), a table a dbt model reads without `ref` or `source`, and
+**What it can't see:** a warehouse with no reader (SQL Server and Snowflake have one, on recorded answers), a table a dbt model reads without `ref` or `source`, and
 functions it doesn't know. The last one shows as couldn't check.
 
 ## Models in the Service

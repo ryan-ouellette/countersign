@@ -1,0 +1,25 @@
+table 'Price List'
+	lineageTag: 8ba05ed0-9d2b-57a8-94b2-bb5a8bc05463
+
+	column Product
+		dataType: string
+		lineageTag: a2fee918-90a2-5572-bdda-c9bb5238d1de
+		summarizeBy: none
+		sourceColumn: Product
+
+	column Price
+		dataType: double
+		lineageTag: 058a4318-7fcb-5fb7-b4a1-456c3df0e429
+		summarizeBy: none
+		sourceColumn: Price
+
+	partition 'Price List' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "STORES", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "MART", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "PRICE_LIST", Kind = "Table"]}[Data]
+				in
+				    Data

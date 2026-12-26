@@ -126,7 +126,7 @@ A working personal project in active development, not yet in production.
 **Not built yet**
 
 - The full web app. Today there is a read-only status screen, and signing is by command line.
-- Connections to other catalogs, connecting to a live warehouse, a Snowflake reader, and enterprise hosting with company sign-in.
+- Connections to other catalogs, connecting to a live warehouse, and enterprise hosting with company sign-in.
 
 ## License
 

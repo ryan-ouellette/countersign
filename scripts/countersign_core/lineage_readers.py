@@ -10,7 +10,8 @@ The readers, all of files on disk:
     load records       JSON Lines files that say which file was loaded into which table; field names come from settings
     export records     which mart an exported file holds (scripts/export_marts.py writes data/export_record.json)
     a warehouse read   what a warehouse says about its own objects (L2, warehouse.py): recorded answers, or the newest saved read.
-                       Which objects a view reads is followed. A procedure that could change a table is only ever a note
+                       What a view reads is followed, and with Snowflake what wrote or loaded a table. A SQL Server procedure that
+                       could change a table is only ever a note
 
 Matching goes by the configured warehouse (type, server and database, as in source_key.py), then schema and name, ignoring
 case. One match links; none is a broken chain; two or more can't be told. The database name dbt gives a table isn't used: it
@@ -23,6 +24,9 @@ is never shown: only a warehouse's label, a schema and table, a file's name, or 
 
 With a warehouse reader, a declared source counts only for something the warehouse says is a table (or a view it can't pin down): when
 the warehouse couldn't be read, nobody knows whether a view with a broken source sits there, so the table is "couldn't check".
+
+dbt says what should build a table; the warehouse says what did. What the warehouse shows can add a branch to a dbt item (settle), and
+never takes one away.
 
 Reads only the JSON files named in settings, through read_record, and saved warehouse reads, through their store. No data file, no network, nothing from the AI side.
 """
@@ -47,7 +51,8 @@ from .service_rules import DaxUnreadable, dax_tokens
 from .settings import lineage_pattern, load_setting
 from .source_key import SourceRef, matches, source_of
 from . import warehouse, warehouse_store
-from .warehouse import BUILT_FROM, READER_NAMES, Found, Name, Source, WarehouseRead
+from .warehouse import (BUILT_FROM, EXTERNAL, PERSONAL_DATABASE, READER_NAMES, SHARE, TABLE, Found, Name, Source, Stage, WarehouseRead, moment)
+from .warehouse_sql import OBJECTS, WRITES
 
 MAX_RECORD_BYTES = 200 * 1024 * 1024                 # a big dbt project's manifest is tens of megabytes
 PBI_TABLE = "Power BI table"
@@ -57,7 +62,7 @@ PERSONAL = "a personal location (not shown: it holds a person's name, or is on a
 MAX_SHOWN = 120
 
 
-PLATFORMS = {"sqlserver": "Sql"}                     # a reader -> the source type Power BI gives that platform
+PLATFORMS = {"sqlserver": "Sql", "snowflake": "Snowflake"}          # a reader -> the source type Power BI gives that platform
 MAX_BUILDERS = 3                                     # possible builders named beside one table
 
 
@@ -214,12 +219,12 @@ def _read_exports(project: Project, wh: Warehouse, rel: str) -> None:
         wh.export_problem = f"export record: {rel} isn't in the form export_marts.py writes"
 
 
-def _read_itself(project: Project, wh: Warehouse, entry: dict, now: dt.datetime | None) -> None:
+def _read_itself(project: Project, wh: Warehouse, entry: dict, now: dt.datetime | None, patterns) -> None:
     settings = entry["read"]
     wh.reader, wh.databases = entry["reader"], list(settings["databases"])
     if settings["from"] == "recorded":                                   # made-up answers, judged as of their own time
         try:
-            wh.read = warehouse.recorded(entry, lambda rel: read_json(project, rel))
+            wh.read = warehouse.recorded(entry, lambda rel: read_json(project, rel), patterns.found_in)
         except (RecordProblem, ValueError) as e:
             wh.read_problem = str(e)
     else:
@@ -236,7 +241,7 @@ def _read_itself(project: Project, wh: Warehouse, entry: dict, now: dt.datetime 
         wh.notes.append(f"{wh.label}: {problem}")
 
 
-def read_warehouse(project: Project, entry: dict, now: dt.datetime | None = None) -> Warehouse:
+def read_warehouse(project: Project, entry: dict, patterns, now: dt.datetime | None = None) -> Warehouse:
     wh = Warehouse(entry["name"], entry["label"], [lineage_pattern(s) for s in entry["sources"]])
     wh.has_dbt, wh.has_loads = bool(entry["dbt_manifest"]), bool(entry["load_records"])
     wh.has_records = wh.has_dbt or wh.has_loads
@@ -247,7 +252,7 @@ def read_warehouse(project: Project, entry: dict, now: dt.datetime | None = None
     for rel in entry["export_records"]:
         _read_exports(project, wh, rel)
     if entry["reader"] != "none":
-        _read_itself(project, wh, entry, now)
+        _read_itself(project, wh, entry, now, patterns)
     return wh
 
 
@@ -273,7 +278,7 @@ class _Builder:
                  now: dt.datetime | None = None):
         self.block, self.patterns, self.models, self.max_depth = block, patterns, models, max_depth
         self.graph = Graph()
-        self.warehouses = [read_warehouse(project, w, now) for w in block["warehouses"]]
+        self.warehouses = [read_warehouse(project, w, patterns, now) for w in block["warehouses"]]
         self.declared = [{**d, "matches": [lineage_pattern(m) for m in d["matches"]]} for d in block["declared_sources"]]
         self.labels = [{**lineage_pattern({k: v for k, v in e.items() if k not in ("label", "type")}), "label": e["label"],
                         **({"type": e["type"]} if "type" in e else {})} for e in block["labels"]]
@@ -292,7 +297,10 @@ class _Builder:
         self.looked: dict[str, list[tuple[str, str, str]]] = {}          # a warehouse table -> what_built's answers
         self.possible: dict[str, Possible] = {}                          # a table nothing builds -> what could fill it
         self._followed: set[tuple[str, str]] = set()
-        self._waiting: list[tuple[Warehouse, str, Source]] = []          # what a view reads, still to be followed
+        self._waiting: list[tuple[Warehouse, str, Source, str]] = []     # what a view or a write reads, still to be followed
+        self.remarks: dict[str, list[str]] = {}                          # a node -> what the warehouse says beside its branches
+        self._dbt_built: dict[str, tuple[Warehouse, str]] = {}           # dbt items to compare with what the warehouse says
+        self._compared: set[str] = set()
 
     def table_key(self, t: Table) -> str:
         """The table's own key; a number in its place when a person is inside its name."""
@@ -429,22 +437,36 @@ class _Builder:
         self.looked[key] = self._what_built(wh, record is not None, dbt_source, found)
         if record is not None:
             self.graph.link(self._loaded_file(wh, record[1], at.schema, at.name), key, "loads", BY_RECORD, "load records")
-        entry = self.declared_for(ref, warehouse=wh.name, schema=at.schema, table=at.name)
-        if found.kind in BUILT_FROM:
+        entry = self.declared_for(ref, warehouse=wh.name, database=at.database, schema=at.schema, table=at.name)
+        origin = wh.read.origin(at.database) if wh.read is not None else None
+        if origin == PERSONAL_DATABASE:
+            self.graph.link(self._personal(key), key, "reads", BY_RECORD, READER_NAMES[wh.reader])
+        elif origin == SHARE:                                            # whatever it holds, what fills it is out of sight
+            if entry is not None:
+                self.declare(entry, key)
+            else:
+                self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; it is shared from another account, which can't be seen, and "
+                                                     "nobody declared it", "share"))
+        elif found.kind in BUILT_FROM:
             sources, why, looked = wh.read.reads_of(found)
-            self._waiting += [(wh, key, s) for s in sources if not s.problem]
+            self._follow(wh, key, [s for s in sources if not s.problem], "reads")
             problems = [why] if why else sorted({s.problem for s in sources if s.problem})
             if problems and looked and entry is not None:                # nobody can pin it down, and somebody answers for it
                 self.declare(entry, key)
                 return
             for problem in problems:
                 self.graph.end(key, End(UNKNOWN_END, f"reached {shown}, a {found.kind}; {problem}", "" if looked else "read"))
+        elif found.kind == TABLE and wh.reader == "snowflake":
+            self._from_history(wh, key, found.name, shown, entry, record is not None, dbt_source)
         elif record is not None:
             return                                                       # the load record is evidence on its own
         elif found.kind is None:
             self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; {found.why}", "read"))
-        elif found.kind != warehouse.TABLE:
-            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; it's a {found.kind}, and what one returns isn't recorded"))
+        elif found.kind == EXTERNAL and entry is not None:
+            self.declare(entry, key)
+        elif found.kind != TABLE:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; it's a{'n' if found.kind[0] in 'aeiou' else ''} {found.kind}, and what "
+                                                 "one returns isn't recorded"))
         elif entry is not None:
             self.declare(entry, key)
         elif wh.dbt_problem or wh.load_problem:
@@ -457,6 +479,169 @@ class _Builder:
             self.graph.end(key, End(BROKEN_END, f"reached {shown}; {'dbt reads it as a source, and ' if dbt_source else ''}no {nothing} "
                                                 f"builds it, and {READER_NAMES[wh.reader]} doesn't record what fills a table", "table"))
 
+    def _follow(self, wh: Warehouse, key: str, sources: list[Source], kind: str) -> None:
+        for s in sources:
+            if s.personal:
+                self.graph.link(self._personal(key), key, kind, BY_RECORD, READER_NAMES[wh.reader])
+            else:
+                self._waiting.append((wh, key, s, kind))
+
+    def _from_history(self, wh: Warehouse, key: str, table: Name, shown: str, entry: dict | None, recorded: bool,
+                      dbt_source: bool) -> None:
+        """What filled a Snowflake table, by the account's own history: other tables, a stage, or nothing it can name. Only a
+        history that was read in full, and that reaches far enough back, can call a table broken."""
+        read = wh.read
+        lines, problems = read.filled_by(table)
+        sources = list(dict.fromkeys(w.source for w in lines if w.source and not read.itself(w.source, table)))
+        stages = sorted({w.stage for w in lines if w.stage}, key=str)
+        if stages:
+            self.looked[key][-1] = (self.looked[key][-1][0], "Yes", "Snowflake's own history has a load from a stage")
+        if sources or stages:
+            self._follow(wh, key, [s for s in sources if not s.problem], "writes")
+            for problem in sorted({s.problem for s in sources if s.problem}):
+                self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; {problem}"))
+            for stage in stages:
+                self.graph.link(self._stage(wh, key, stage), key, "loads", BY_RECORD, READER_NAMES[wh.reader])
+            nameless = sum(w.times for w in lines if w.source is None and w.stage is None)
+            if nameless:
+                self.remark(key, f"{shown} was also written {nameless} time{'' if nameless == 1 else 's'}, and nothing says from where")
+            if problems:
+                self.remark(key, f"What else filled {shown} isn't known: {'; '.join(problems)}")
+        elif recorded:
+            return
+        elif problems:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; {'; '.join(problems)}", "read"))
+        elif entry is not None:
+            self.declare(entry, key)
+        elif wh.dbt_problem or wh.load_problem:
+            self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; "
+                                                 + "; ".join(p for p in (wh.dbt_problem, wh.load_problem) if p)))
+        else:
+            why = read.unexplained(table, bool(lines))
+            times = sum(w.times for w in lines)
+            if why:
+                self.graph.end(key, End(UNKNOWN_END, f"reached {shown}; {why}", "read" if read.origin(table.database) is None else ""))
+            else:
+                said = f"it was written {times} time{'' if times == 1 else 's'}, and nothing says from where" if lines else \
+                    "nothing wrote or loaded it"
+                self.graph.end(key, End(BROKEN_END, f"reached {shown}; {'dbt reads it as a source, and ' if dbt_source else ''}{said} "
+                                                    f"({read.window_line()})", "table"))
+
+    def _stage(self, wh: Warehouse, key: str, stage: Stage) -> str:
+        """Where files were loaded from. A named stage or an outside address is where the trail ends well."""
+        if stage.personal or self.patterns.found_in(stage.label):
+            return self._personal(key)
+        label = self.safe(stage.label)
+        entry = self.declared_for(None, warehouse=wh.name, stage=stage.label)
+        end = () if stage.of_table and entry is not None else (
+            End(UNKNOWN_END, f"loaded from {label}, a table's own stage, and nothing says who puts files there"),) if stage.of_table else (
+            End(RECORDED, f"Snowflake recorded a load from the stage {label}"),)
+        node = self.graph.add(Node(f"stage:{wh.name}:{stage.key}", "stage", f"{label} in {wh.label}", end,
+                                   fingerprint(["stage", wh.name, stage.key])))
+        if entry is not None:
+            self.declare(entry, node)                                    # shown behind the stage; the load is the evidence
+        return node
+
+    def remark(self, key: str, line: str) -> None:
+        if line not in self.remarks.setdefault(key, []):
+            self.remarks[key].append(line)
+
+    # ---- dbt beside the warehouse
+    def settle(self) -> None:
+        """Compare each dbt item with what the warehouse says built it, once the whole graph is there. A source that isn't anywhere
+        behind the dbt item is a branch of its own. Nothing is ever taken away. Called again after more tables were added."""
+        found: list[tuple[str, str | None, End | None, str, str]] = []
+        while left := sorted(set(self._dbt_built) - self._compared):
+            for key in left:
+                self._compared.add(key)
+                found += self._outside_dbt(key, *self._dbt_built[key])
+        behind = {key: self._behind(key) for key in {f[0] for f in found}}
+        for key, above, end, kind, line in found:                        # judged before any of them is added, so order can't matter
+            if above is not None and above not in behind[key]:
+                self.graph.link(above, key, kind, BY_RECORD, READER_NAMES[self._dbt_built[key][0].reader])
+                self.remark(key, line)
+            elif end is not None:
+                self.graph.end(key, end)
+                self.remark(key, line)
+
+    def _behind(self, key: str) -> set[str]:
+        seen, waiting = {key}, [key]
+        while waiting:
+            for up in self.graph.upstream(waiting.pop()):
+                if up not in seen:
+                    seen.add(up)
+                    waiting.append(up)
+        return seen
+
+    def _names(self, wh: Warehouse, uid: str) -> set[tuple[str, str, str]]:
+        """One dbt item's table, with the database the manifest gives and the one it is taken for."""
+        node = wh.nodes[uid]
+        schema, name = str(node.get("schema") or ""), str(node.get("identifier") or node.get("alias") or node.get("name"))
+        return {Name(d, schema, name).low for d in (str(node.get("database") or ""), self._database_of(wh, node))}
+
+    def _outside_dbt(self, key: str, wh: Warehouse, uid: str) -> list[tuple[str, str | None, End | None, str, str]]:
+        """(dbt item, a source the warehouse shows, or how that branch ends, the edge's kind, what to say) for each source the manifest
+        doesn't have behind it."""
+        read, node, shown = wh.read, wh.nodes[uid], self.graph.nodes[key].label
+        at = Name(self._database_of(wh, node), str(node.get("schema") or ""), str(node.get("alias") or node.get("name")))
+        found = read.find(at.database, at.schema, at.name)
+        if found.kind is None:
+            if read.part(at.database, OBJECTS).state == warehouse.PRESENT and not read.spellings(at.database, at.schema, at.name):
+                self.remark(key, f"The warehouse doesn't list {shown}: the manifest may be from another environment, or it hasn't been built")
+            return []
+        lines = []
+        if found.kind in BUILT_FROM:
+            sources, why, _ = read.reads_of(found)
+            lines = [(s, None, "reads", "") for s in sources] if why is None else []
+        elif found.kind == TABLE and read.reader == "snowflake":
+            lines = [(w.source, w.stage, "loads" if w.stage else "writes", w) for w in read.filled_by(found.name)[0]
+                     if (w.source and not read.itself(w.source, found.name)) or (w.stage and node["resource_type"] != "seed")]
+        known, waiting, ancestors = set(), [uid], {uid}
+        while waiting:
+            for up in (wh.nodes[waiting.pop()].get("depends_on") or {}).get("nodes") or []:
+                if up in wh.nodes and up not in ancestors:
+                    ancestors.add(up)
+                    waiting.append(up)
+                    known |= self._names(wh, up)
+        out = []
+        for source, stage, kind, w in lines:
+            if source is not None and source.problem:
+                self.remark(key, f"Beside dbt, {shown}: {source.problem}")
+                continue
+            if source is not None and Name(source.database or "", source.schema or "", source.name).low in known:
+                continue
+            if stage is not None:
+                above, end = self._stage(wh, key, stage), None
+            elif source.personal:
+                above, end = self._personal(key), None
+            else:
+                above, end = self._resolve(wh, source, key)
+                self._drain()
+            if above == key:
+                continue
+            last = moment(w.last) if w else None
+            often = f" ({w.times} time{'' if w.times == 1 else 's'}{f', the last on {last:%Y-%m-%d}' if last else ''})" if w else ""
+            name = self.graph.nodes[above].label if above is not None else self.safe(f"{source.schema}.{source.name}")
+            out.append((key, above, end, kind, f"{shown} is also {'loaded' if stage else 'filled'} outside dbt, from {name}{often}"))
+        if found.kind == TABLE and read.reader == "snowflake" and read.part(at.database, WRITES).state == warehouse.PRESENT:
+            seen = {Name(s.database or "", s.schema or "", s.name).low for s, *_ in lines if s is not None}
+            for up in sorted(set((node.get("depends_on") or {}).get("nodes") or [])):
+                if up in wh.nodes and (wh.nodes[up].get("config") or {}).get("materialized") != "ephemeral" \
+                        and not self._names(wh, up) & seen and self._listed_table(wh, up):
+                    self.remark(key, f"dbt builds {shown} from {self.safe(self._shown_name(wh, up))}, which wasn't seen in the "
+                                     f"{read.window_line()}")
+        return out
+
+    def _listed_table(self, wh: Warehouse, uid: str) -> bool:
+        """Whether the warehouse lists a dbt item as a table. Snowflake's history names the tables under a view, not always the view."""
+        return any(wh.read.find(*name).kind == TABLE for name in self._names(wh, uid) if wh.read.covers(name[0]))
+
+    @staticmethod
+    def _shown_name(wh: Warehouse, uid: str) -> str:
+        node = wh.nodes[uid]
+        return f"{node.get('schema')}.{node.get('identifier') or node.get('alias') or node.get('name')}"
+
+    # ---- possible builders
     def _possible(self, wh: Warehouse, table: Name) -> Possible:
         """The procedures whose code changes a table, and how many were read, so a partial read is visible at a glance."""
         read = wh.read.procedures_line()
@@ -472,27 +657,29 @@ class _Builder:
                         f"that changes it. Nothing shows that {'it' if one else 'any of them'} ran ({read}{more})", tuple(names))
 
     def _drain(self) -> None:
-        """Follow what the views read, one at a time, so a long chain of views can't run out of stack."""
+        """Follow what the views and writes read, one at a time, so a long chain can't run out of stack."""
         while self._waiting:
-            wh, key, s = self._waiting.pop()
-            if s.server is None and wh.read.covers(s.database):
-                above, end = self._relation(wh, s.schema, s.name, None, None, s.database), None
-            else:
-                own = self._ref_in(wh, s.database or "")
-                server = s.server or (own.server if own else None)
-                ref = source_of({"datasourceType": PLATFORMS[wh.reader], "connectionDetails": {
-                    k: v for k, v in (("server", server), ("database", s.database)) if v}}, self.patterns)
-                if ref.restricted:
-                    above, end = self._personal(key), None
-                elif server is None:
-                    above, end = None, End(UNKNOWN_END, f"it reads {self.safe(f'{s.schema}.{s.name}')} in another database, and settings "
-                                                        "give no exact server for this warehouse")
-                else:
-                    above, end = self._by_address(ref, PLATFORMS[wh.reader], s.schema, s.name, s.database)
+            wh, key, s, kind = self._waiting.pop()
+            above, end = self._resolve(wh, s, key)
             if above is not None and above != key:
-                self.graph.link(above, key, "reads", BY_RECORD, READER_NAMES[wh.reader])
+                self.graph.link(above, key, kind, BY_RECORD, READER_NAMES[wh.reader])
             if end is not None:
                 self.graph.end(key, end)
+
+    def _resolve(self, wh: Warehouse, s: Source, key: str = "") -> tuple[str | None, End | None]:
+        """The node of something a warehouse names, wherever it is, or how that branch ends. key: what reads it."""
+        if s.server is None and wh.read.covers(s.database):
+            return self._relation(wh, s.schema, s.name, None, None, s.database), None
+        own = self._ref_in(wh, s.database or "")
+        server = s.server or (own.server if own else None)
+        ref = source_of({"datasourceType": PLATFORMS[wh.reader], "connectionDetails": {
+            k: v for k, v in (("server", server), ("database", s.database)) if v}}, self.patterns)
+        if ref.restricted:
+            return self._personal(key), None
+        if server is None:
+            return None, End(UNKNOWN_END, f"it reads {self.safe(f'{s.schema}.{s.name}')} in another database, and settings "
+                                          "give no exact server for this warehouse")
+        return self._by_address(ref, PLATFORMS[wh.reader], s.schema, s.name, s.database)
 
     @staticmethod
     def _what_built(wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False,
@@ -555,6 +742,8 @@ class _Builder:
             checksum = (node.get("checksum") or {}).get("checksum") if isinstance(node.get("checksum"), dict) else None
             self.graph.add(Node(key, DBT_KINDS[kind], shown, fingerprint=fingerprint(["dbt", one, checksum]),
                                 source=source if one == uid else None))
+            if wh.read is not None and kind != "source" and (node.get("config") or {}).get("materialized") != "ephemeral":
+                self._dbt_built[key] = (wh, one)
             above = [u for u in ((node.get("depends_on") or {}).get("nodes") or []) if isinstance(u, str)]
             if kind == "source":
                 self._loaded(wh, key, schema, name, shown, None, "dbt reads it as a source, and no load record fills it",
@@ -799,6 +988,7 @@ def build(project: Project, now: dt.datetime | None = None) -> Built:
         else:
             for t in model.tables:
                 builder.table(model, t)
+    builder.settle()
     inputs = {f"{w.name}: {rel}": at for w in builder.warehouses for rel, at in w.inputs.items()}
     notes = sorted(n for w in builder.warehouses for n in w.notes)
     return Built(builder.graph, [(builder.model_name(m), m) for m in models],

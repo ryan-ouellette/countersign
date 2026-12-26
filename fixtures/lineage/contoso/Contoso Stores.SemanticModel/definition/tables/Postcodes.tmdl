@@ -1,0 +1,25 @@
+table Postcodes
+	lineageTag: ae31fdab-6af2-5891-a6c9-6b648d87a183
+
+	column Postcode
+		dataType: string
+		lineageTag: ab5885a7-b0c4-57eb-9b78-71f4da6e2abe
+		summarizeBy: none
+		sourceColumn: Postcode
+
+	column Region
+		dataType: string
+		lineageTag: 3e5629e6-33c0-54f6-9251-41f11cc47596
+		summarizeBy: none
+		sourceColumn: Region
+
+	partition Postcodes = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "POSTCODE_SHARE", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "PUBLIC", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "POSTCODES", Kind = "Table"]}[Data]
+				in
+				    Data

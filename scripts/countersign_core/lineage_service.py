@@ -160,6 +160,7 @@ def read(project: Project, builder, now: dt.datetime, run_id: str | None = None)
     ctx = Context(saved, book, at)
     workspaces = _dicts((saved.get("result") or {}).get("workspaces"))
     _Scan(builder, ctx, out).read(workspaces)
+    builder.settle()
     if load_setting(project, "service_scan.exclude_personal_workspaces"):
         out.unseen.append("Personal workspaces: not scanned (service_scan.exclude_personal_workspaces is on)")
     stale = sum(1 for w in workspaces if ctx._stale_reason(w.get("id")))

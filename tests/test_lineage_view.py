@@ -538,7 +538,7 @@ class Demo(unittest.TestCase):
     def test_the_counts_are_the_checks_counts(self):
         files = [m for m in self.view.models if not m.scanned]
         self.assertEqual({s: sum(m.count(s) for m in files) for s in lg.STATUSES},
-                         {lg.TRACED: 8, lg.PARTLY: 1, lg.DECLARED: 2, lg.BROKEN: 3, lg.NO_SOURCE: 4, lg.COULDNT: 3})
+                         {lg.TRACED: 10, lg.PARTLY: 2, lg.DECLARED: 3, lg.BROKEN: 5, lg.NO_SOURCE: 4, lg.COULDNT: 5})
         self.assertEqual(sum(m.native for m in files), 4)
 
     def test_every_table_has_a_picture_and_the_page_is_whole(self):

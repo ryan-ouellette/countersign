@@ -1,0 +1,25 @@
+table 'Staff Uploads'
+	lineageTag: 7e39955b-7982-5d24-9235-a91fc0301f86
+
+	column Store
+		dataType: string
+		lineageTag: 714a08b9-7398-516a-9982-289d39591a3e
+		summarizeBy: none
+		sourceColumn: Store
+
+	column Hours
+		dataType: double
+		lineageTag: 6413f8d6-05d3-5d7f-83b4-d46c8bcf9e9f
+		summarizeBy: none
+		sourceColumn: Hours
+
+	partition 'Staff Uploads' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "STORES", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "RAW", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "STAFF_UPLOADS", Kind = "Table"]}[Data]
+				in
+				    Data

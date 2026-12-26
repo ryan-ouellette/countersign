@@ -1,0 +1,25 @@
+table 'Old Promotions'
+	lineageTag: 86dbfe82-ed59-53f4-aec6-b6bbe4c0c1d7
+
+	column Promotion
+		dataType: string
+		lineageTag: 7ffbffde-0202-5a56-a01c-999d041e54ec
+		summarizeBy: none
+		sourceColumn: Promotion
+
+	column Discount
+		dataType: double
+		lineageTag: 126fe81d-1589-593e-8ab7-916ab9858f8f
+		summarizeBy: none
+		sourceColumn: Discount
+
+	partition 'Old Promotions' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "STORES", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "MART", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "OLD_PROMOTIONS", Kind = "Table"]}[Data]
+				in
+				    Data

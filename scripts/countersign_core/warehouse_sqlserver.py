@@ -16,61 +16,14 @@ number is kept, never its message. A reference that can't be pinned to one objec
 
 from __future__ import annotations
 
-from typing import Any, Iterator, Mapping
+from typing import Any, Mapping
 
 from .warehouse import (FUNCTION, MISSING, PARTIAL, PRESENT, PROCEDURE, SYNONYM, TABLE, VIEW, Name, Part, Source, WarehouseRead,
                         split_name)
+from .warehouse_answers import Unreadable, maybe as _maybe, rows_of, text as _text, whole, yes as _yes
 from .warehouse_sql import BUILDERS, DEPENDENCIES, OBJECTS, SQLSERVER, SYNONYMS
 
 KINDS = {"U": TABLE, "V": VIEW, "P": PROCEDURE, "FN": FUNCTION, "IF": FUNCTION, "TF": FUNCTION, "SN": SYNONYM}
-
-
-class Unreadable(Exception):
-    pass
-
-
-def _rows(part: str, answer: Any) -> Iterator[dict[str, Any]]:
-    """Each row as {column: value}, for the columns the statement asks for. Raises Unreadable with words that are safe to show."""
-    if answer is None:
-        raise Unreadable("no answer")
-    if isinstance(answer, dict) and "error" in answer:
-        number = answer["error"]
-        raise Unreadable(f"refused or failed (error {number})" if type(number) is int else "refused or failed")
-    columns, rows = (answer.get("columns"), answer.get("rows")) if isinstance(answer, dict) else (None, None)
-    wanted = SQLSERVER[part].columns
-    if not isinstance(columns, list) or not isinstance(rows, list) or not set(wanted) <= {c for c in columns if isinstance(c, str)} \
-            or not all(isinstance(r, list) and len(r) == len(columns) for r in rows):
-        raise Unreadable("an answer in a form Countersign doesn't know")
-    places = [(c, columns.index(c)) for c in wanted]
-    for row in rows:
-        yield {c: row[i] for c, i in places}
-
-
-def _text(value: Any) -> str:
-    if not isinstance(value, str) or not value:
-        raise Unreadable("an answer in a form Countersign doesn't know")
-    return value
-
-
-def _maybe(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _yes(value: Any) -> bool:
-    """A flag. One that is neither yes nor no can't be read, so it is never taken for a no."""
-    if value in (0, 1):
-        return bool(value)
-    raise Unreadable("an answer in a form Countersign doesn't know")
-
-
-def _whole(part: str, answer: Any, max_rows: int) -> tuple[list[dict[str, Any]], Part]:
-    try:
-        rows = list(_rows(part, answer))
-    except Unreadable as e:
-        return [], Part(MISSING, str(e))
-    if len(rows) > max_rows:
-        return rows[:max_rows], Part(PARTIAL, f"cut off at {max_rows} rows (max_rows)")
-    return rows, Part(PRESENT)
 
 
 def _source(row: Mapping[str, Any], database: str) -> Source:
@@ -89,14 +42,14 @@ def _source(row: Mapping[str, Any], database: str) -> Source:
 
 def _database(out: WarehouseRead, database: str, answers: Mapping[str, Any], max_rows: int, max_procedures: int) -> None:
     parts = out.parts.setdefault(database, {})
-    rows, parts[OBJECTS] = _whole(OBJECTS, answers.get(OBJECTS), max_rows)
+    rows, parts[OBJECTS] = whole(SQLSERVER, OBJECTS, answers.get(OBJECTS), max_rows)
     try:
         listed = {Name(database, _text(r["schema_name"]), _text(r["object_name"])): KINDS[_text(r["object_type"]).strip()] for r in rows}
     except (Unreadable, KeyError):
         listed, parts[OBJECTS] = {}, Part(MISSING, "an answer in a form Countersign doesn't know")
     out.objects.update(listed)
 
-    rows, parts[DEPENDENCIES] = _whole(DEPENDENCIES, answers.get(DEPENDENCIES), max_rows)
+    rows, parts[DEPENDENCIES] = whole(SQLSERVER, DEPENDENCIES, answers.get(DEPENDENCIES), max_rows)
     reads: dict[Name, list[Source]] = {}
     try:
         for r in rows:
@@ -104,7 +57,7 @@ def _database(out: WarehouseRead, database: str, answers: Mapping[str, Any], max
     except Unreadable as e:
         reads, parts[DEPENDENCIES] = {}, Part(MISSING, str(e))
 
-    rows, parts[SYNONYMS] = _whole(SYNONYMS, answers.get(SYNONYMS), max_rows)
+    rows, parts[SYNONYMS] = whole(SQLSERVER, SYNONYMS, answers.get(SYNONYMS), max_rows)
     synonyms: dict[Name, list[Source]] = {}
     try:
         for r in rows:
@@ -126,20 +79,20 @@ def _procedures(out: WarehouseRead, database: str, listed: list[Name], answers: 
     for procedure in listed[:most]:
         def quoted(text: str) -> str:
             return "[" + text.replace("]", "]]") + "]"
-        whole = True
+        in_full = True
         try:
-            for r in _rows(BUILDERS, answers.get(f"{quoted(procedure.schema)}.{quoted(procedure.name)}")):
+            for r in rows_of(SQLSERVER[BUILDERS], answers.get(f"{quoted(procedure.schema)}.{quoted(procedure.name)}")):
                 if not _yes(r["is_updated"]):
                     continue
                 schema = _maybe(r["referenced_schema_name"])
                 if schema is None:
-                    whole = False                                        # which table it changes can't be told
+                    in_full = False                                        # which table it changes can't be told
                     continue
                 table = Name(_maybe(r["referenced_database_name"]) or database, schema, _text(r["referenced_entity_name"]))
                 out.builders.setdefault(table, []).append(procedure)
         except Unreadable:
-            whole = False
-        done += whole
+            in_full = False
+        done += in_full
     out.procedures[database] = (len(listed), done)
     if out.parts[database][OBJECTS].state != PRESENT:
         out.parts[database][BUILDERS] = Part(MISSING, "which procedures there are isn't known")

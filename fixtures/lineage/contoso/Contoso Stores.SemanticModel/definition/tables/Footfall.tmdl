@@ -1,0 +1,25 @@
+table Footfall
+	lineageTag: c3ba44a0-503b-571f-987a-3472166ccd18
+
+	column Store
+		dataType: string
+		lineageTag: 9fd948fd-1e75-5598-b5a1-b62b3908940a
+		summarizeBy: none
+		sourceColumn: Store
+
+	column Visitors
+		dataType: int64
+		lineageTag: b7460ebd-10ec-53fa-a8f2-5918e50378fc
+		summarizeBy: none
+		sourceColumn: Visitors
+
+	partition Footfall = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "STORES", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "MART", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "FOOTFALL", Kind = "View"]}[Data]
+				in
+				    Data

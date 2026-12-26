@@ -464,7 +464,7 @@ class Demo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             built = lr.run(demo_copy(Path(tmp) / "demo")).built.builder
         counted = {w.name: sum(k in wh.COUNTED for k in w.read.objects.values()) for w in built.warehouses if w.read}
-        self.assertEqual(counted, {"contoso-sales-dw": 16, "contoso-finance-dw": 4, "contoso-orders-dw": 3})
+        self.assertEqual(counted, {"contoso-sales-dw": 16, "contoso-finance-dw": 4, "contoso-orders-dw": 3, "contoso-stores-cloud": 11})
 
     def test_the_second_organization_can_turn_the_reader_on_from_settings_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

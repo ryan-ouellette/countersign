@@ -143,13 +143,14 @@ lineage:                                   # model.table.lineage (R-051): each P
   keep_runs: 30                            # saved graphs kept, and saved reads of each warehouse; 1 to 1000
   extra_folders:                           # model folders traced here but left out of the other model checks
     - "fixtures/lineage/contoso/Contoso Supply.SemanticModel"        # made up
+    - "fixtures/lineage/contoso/Contoso Stores.SemanticModel"        # made up, on Snowflake
   report_folders:                          # report files on disk: which fields each page uses. A filter's value is never kept
     - powerbi/FEC.Report
     - "fixtures/lineage/contoso/Supply Overview.Report"              # made up
   same_model: []                           # a model folder and the Service model it is published as ({folder, model_id}).
                                            # Never joined by name
-  warehouses:                              # reader: none, or sqlserver (what the warehouse says about its own views and
-                                           # tables, never query text, code or rows; scan_warehouse.py). sources: how a
+  warehouses:                              # reader: none, sqlserver or snowflake (what the warehouse says about its own
+                                           # objects, never query text, code or rows; scan_warehouse.py). sources: how a
                                            # source is recognized as this warehouse (type, server, database; [] when it is
                                            # only reached through records). Records: a dbt manifest, load records (JSON
                                            # Lines; fields says which field holds what) and export records
@@ -214,6 +215,25 @@ lineage:                                   # model.table.lineage (R-051): each P
         max_rows: 100000                   # for each statement; a cut-off answer is not checked
         max_procedures: 2000
         max_age_hours: 168                 # an older saved read isn't used
+    - name: contoso-stores-cloud         # made up; Contoso Stores reads it
+      label: Stores cloud
+      reader: snowflake
+      sources: [{type: Snowflake, server: stores.snowflake.example}]     # no database: one account is one warehouse
+      dbt_manifest: fixtures/lineage/contoso/stores_manifest.json
+      load_records: []
+      export_records: []
+      read:                                # made-up answers; how a reader is set up: docs/lineage_warehouse.md
+        from: recorded                     # recorded (a folder of made-up answers) or saved (the newest real read)
+        recorded: fixtures/warehouse/contoso/stores
+        address: null                      # the exact host, for a live read (not built yet)
+        databases: [STORES, WEATHER_SHARE, POSTCODE_SHARE]               # the main one first
+        secret: null                       # the NAME of a key in .env, never the secret
+        through: views                     # views (the admin's own, which hold no query text) or account_usage
+        warehouse: null                    # the small warehouse a live read would run on
+        role: null
+        history_days: 90                   # 1 to 365: how far back writes and loads are read
+        max_rows: 100000                   # for each statement; a cut-off answer is not checked
+        max_age_hours: 168                 # an older saved read isn't used
   declared_sources:                        # sources with no record behind them, each with an owning team or role, never a
                                            # person. A personal location can't be declared
     - id: fec-bulk
@@ -241,6 +261,11 @@ lineage:                                   # model.table.lineage (R-051): each P
       kind: database
       owner: ERP team
       matches: [{type: Sql, server: sql02.contoso.example, database: SalesDW, schema: erp}]
+    - id: contoso-weather-share            # made up; a database another company shares
+      label: Weather data share
+      kind: share from another company
+      owner: Stores team
+      matches: [{warehouse: contoso-stores-cloud, database: WEATHER_SHARE}]
   labels:                                  # your words for kinds of source; the first match wins; none: Power BI's own word
     - {label: Shared file area (SFA), path: '\\files.contoso.example\supply\*'}
     - {label: Database, type: [Sql, Snowflake, Oracle, PostgreSql]}
@@ -248,6 +273,7 @@ lineage:                                   # model.table.lineage (R-051): each P
   owners:                                  # who to ask about a model or table when no declared source says; first match wins
     - {match: "pbi:fec", owner: Data team}
     - {match: "pbi:contoso-supply", owner: Supply team}      # made up
+    - {match: "pbi:contoso-stores", owner: Stores team}      # made up
   consumers:                               # what uses a model that Countersign can't see, each with an owning team or role.
                                            # uses: data or metadata
     - {id: metric-catalog, name: Metric catalog, kind: catalog, uses: metadata, owner: Data team, models: ["pbi:fec"]}

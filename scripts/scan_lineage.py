@@ -229,7 +229,7 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
         for row in report.rows + report.scan_rows:
             if where or row.status != rules.PASSED:
                 print(row.line())
-                for line in row.builders:
+                for line in row.builders + row.remarks:
                     print(f"    {line}")
             if where:
                 print(f"    Owner: {row.owner}" + (f". Comes from: {', '.join(row.sources)}" if row.sources else ""))

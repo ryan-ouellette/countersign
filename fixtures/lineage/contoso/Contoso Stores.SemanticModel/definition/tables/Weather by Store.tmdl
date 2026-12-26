@@ -1,0 +1,25 @@
+table 'Weather by Store'
+	lineageTag: 789f2535-3008-5263-ab75-8b181f145e59
+
+	column Store
+		dataType: string
+		lineageTag: 483ac1d9-3361-5b1c-a240-547b075f5205
+		summarizeBy: none
+		sourceColumn: Store
+
+	column Rainfall
+		dataType: double
+		lineageTag: 41a62cf5-b530-549f-bcc4-48e23b5dd70d
+		summarizeBy: none
+		sourceColumn: Rainfall
+
+	partition 'Weather by Store' = m
+		mode: import
+		source =
+				let
+				    Source = Snowflake.Databases("stores.snowflake.example", "REPORTING_WH"),
+				    Database = Source{[Name = "WEATHER_SHARE", Kind = "Database"]}[Data],
+				    Schema = Database{[Name = "PUBLIC", Kind = "Schema"]}[Data],
+				    Data = Schema{[Name = "DAILY_WEATHER", Kind = "Table"]}[Data]
+				in
+				    Data

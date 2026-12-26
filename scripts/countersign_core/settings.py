@@ -1149,12 +1149,14 @@ BLOCK_RULES: dict[str, Callable[[str, dict, Project | None], list[str]]] = {}
 
 # ---------------------------------------------------------------- lineage (lineage step L1, R-051)
 
-LINEAGE_READERS = ("none", "sqlserver")                     # warehouse readers; next: snowflake (L2, commit 2)
-READ_KEYS = {"sqlserver": {"from", "recorded", "address", "databases", "secret", "max_rows", "max_procedures", "max_age_hours"}}
+LINEAGE_READERS = ("none", "sqlserver", "snowflake")        # warehouse readers (L2)
+_READ_KEYS = {"from", "recorded", "address", "databases", "secret", "max_rows", "max_age_hours"}
+READ_KEYS = {"sqlserver": _READ_KEYS | {"max_procedures"}, "snowflake": _READ_KEYS | {"through", "warehouse", "role", "history_days"}}
+_SNOWFLAKE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]{0,127}")
 _ENV_NAME = re.compile(r"COUNTERSIGN_WH_[A-Z0-9_]{1,40}")
 _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
 ADDRESS_PATTERN_FIELDS = ("type", "server", "database", "host", "path")
-DECLARED_FIELDS = ADDRESS_PATTERN_FIELDS + ("warehouse", "schema", "table", "loaded_file")
+DECLARED_FIELDS = ADDRESS_PATTERN_FIELDS + ("warehouse", "schema", "table", "stage", "loaded_file")
 _SHORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _UNC = re.compile(r"^(?:\\\\|//)([^\\/]+)(.*)$", re.S)
 MAX_LINEAGE_ENTRIES = 500
@@ -1274,7 +1276,16 @@ def _warehouse_read(where: str, reader: str, value: Any) -> list[str]:
     if secret is not None and (not isinstance(secret, str) or not _ENV_NAME.fullmatch(secret)):
         problems.append(f"{where}.secret: must be null or the NAME of a key in .env that starts with COUNTERSIGN_WH_, never the "
                         "secret itself")
-    for name, low, high in (("max_rows", 1000, 1_000_000), ("max_procedures", 1, 100_000), ("max_age_hours", 1, 8760)):
+    if reader == "snowflake":
+        if value["through"] not in ("views", "account_usage"):
+            problems.append(f"{where}.through: must be views (the admin's own, which hold no query text) or account_usage")
+        for name in ("warehouse", "role"):
+            if value[name] is not None and (not isinstance(value[name], str) or not _SNOWFLAKE_NAME.fullmatch(value[name])):
+                problems.append(f"{where}.{name}: must be null or one plain Snowflake name")
+    for name, low, high in (("max_rows", 1000, 1_000_000), ("max_procedures", 1, 100_000), ("max_age_hours", 1, 8760),
+                            ("history_days", 1, 365)):
+        if name not in value:
+            continue
         problems += _whole_number(low, high)(f"{where}.{name}", value[name], None)
     return problems
 
@@ -1333,7 +1344,7 @@ def _declared_sources(key: str, value: Any, _: Project | None) -> list[str]:
             continue
         for j, m in enumerate(d["matches"]):
             problems += _pattern_map(f"{where}.matches[{j}]", m, DECLARED_FIELDS,
-                                     ("server", "database", "host", "path", "warehouse", "loaded_file"))
+                                     ("server", "database", "host", "path", "warehouse", "stage", "loaded_file"))
     return problems
 
 
@@ -1428,6 +1439,8 @@ def _lineage_block(key: str, value: dict, project: Project | None) -> list[str]:
         names = read.get("databases") if isinstance(read, dict) else None
         texts += [(f"{key}.warehouses[{i}].read.databases[{j}]", n) for j, n in enumerate(names if isinstance(names, list) else [])
                   if isinstance(n, str)]
+        texts += [(f"{key}.warehouses[{i}].read.{name}", read[name]) for name in ("warehouse", "role")
+                  if isinstance(read, dict) and isinstance(read.get(name), str)]
     try:
         patterns = identity_patterns_for(project)
     except SettingsError:

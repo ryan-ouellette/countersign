@@ -1,0 +1,38 @@
+{
+ "metadata": {
+  "project_name": "contoso_stores",
+  "generated_at": "2026-12-20T05:00:00Z"
+ },
+ "nodes": {
+  "model.contoso_stores.store_sales": {
+   "unique_id": "model.contoso_stores.store_sales",
+   "resource_type": "model",
+   "database": "STORES",
+   "schema": "MART",
+   "name": "store_sales",
+   "alias": "STORE_SALES",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "e3a697d03be84d7c5b9a90673a7e2a9f27803c60e3ac8c43dd677c81fd427dea"
+   },
+   "config": {
+    "materialized": "incremental"
+   },
+   "depends_on": {
+    "nodes": [
+     "source.contoso_stores.raw.pos_sales"
+    ]
+   }
+  }
+ },
+ "sources": {
+  "source.contoso_stores.raw.pos_sales": {
+   "unique_id": "source.contoso_stores.raw.pos_sales",
+   "resource_type": "source",
+   "database": "STORES",
+   "schema": "RAW",
+   "name": "pos_sales",
+   "identifier": "POS_SALES"
+  }
+ }
+}

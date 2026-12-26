@@ -143,6 +143,128 @@
    "personal": false
   },
   {
+   "subject": "Contoso Stores / Footfall",
+   "lineage": "Partly traced",
+   "status": "failed",
+   "reasons": [
+    "reached RAW.DOOR_COUNTS in Stores cloud; nothing wrote or loaded it (history from 2026-09-21 to 2026-12-20 06:00 UTC)"
+   ],
+   "notes": [
+    "Snowflake recorded a load from the stage RAW.POS_FILES"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Stores / Old Promotions",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached MART.OLD_PROMOTIONS in Stores cloud; it was last changed before the history Countersign read (history from 2026-09-21 to 2026-12-20 06:00 UTC)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Stores / Postcodes",
+   "lineage": "Couldn't check",
+   "status": "not checked",
+   "reasons": [
+    "reached POSTCODE_SHARE.PUBLIC.POSTCODES in Stores cloud; it is shared from another account, which can't be seen, and nobody declared it"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Stores / Price List",
+   "lineage": "Broken chain",
+   "status": "failed",
+   "reasons": [
+    "reached MART.PRICE_LIST in Stores cloud; it was written 14 times, and nothing says from where (history from 2026-09-21 to 2026-12-20 06:00 UTC)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Stores / Staff Uploads",
+   "lineage": "Broken chain",
+   "status": "failed",
+   "reasons": [
+    "it comes from a personal location (not shown: it holds a person's name, or is on a local drive)"
+   ],
+   "notes": [],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": true
+  },
+  {
+   "subject": "Contoso Stores / Store Sales",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "Snowflake recorded a load from the stage RAW.POS_FILES"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Stores / Store Targets",
+   "lineage": "Traced",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "Snowflake recorded a load from the stage s3://contoso-stores.example"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
+   "subject": "Contoso Stores / Weather by Store",
+   "lineage": "Declared source",
+   "status": "passed",
+   "reasons": [],
+   "notes": [
+    "declared in settings as Weather data share (share from another company)"
+   ],
+   "sources": [
+    "Database"
+   ],
+   "owner": "Stores team",
+   "native": false,
+   "personal": false
+  },
+  {
    "subject": "Contoso Supply / Exchange Rates",
    "lineage": "Declared source",
    "status": "passed",
@@ -578,6 +700,20 @@
      "owner": "Supply team"
     }
    ],
+   "not_listed": [
+    "Reports in the Service: this model file isn't matched with a scanned model (lineage.same_model)"
+   ]
+  },
+  "pbi:contoso-stores": {
+   "model": "Contoso Stores",
+   "built_on_it": [
+    {
+     "kind": "measure",
+     "name": "Total Store Sales",
+     "risk": "No known risk"
+    }
+   ],
+   "declared": [],
    "not_listed": [
     "Reports in the Service: this model file isn't matched with a scanned model (lineage.same_model)"
    ]

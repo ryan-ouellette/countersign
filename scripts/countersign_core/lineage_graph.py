@@ -34,7 +34,7 @@ class End:
     """How one branch ends at a node."""
     state: str
     reason: str                        # safe to show
-    gap: str = ""                      # what is missing, for the to-do cards: table, file, web, personal, model, or nothing
+    gap: str = ""                      # what is missing, for the to-do cards: table, file, web, personal, model, reader, read, share, or nothing
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ class Node:
 class Edge:
     source: str
     target: str
-    kind: str                          # reads, builds, loads, exports, declares, calculated from
+    kind: str                          # reads, writes, builds, loads, exports, declares, calculated from
     evidence: str                      # BY_RECORD, BY_QUERY or BY_DECLARATION
     reader: str                        # which reader found it
 
@@ -145,14 +145,13 @@ def trace(graph: Graph, start: str, max_hops: int) -> Trace:
     distance = {start: 0}
     queue = [start]
     ends: list[Reached] = []
-    finished: set[str] = set()                               # a recorded end: the branch is done there
+    finished: set[str] = set()                               # a recorded end: a declared source behind it adds nothing to follow
     for key in queue:
         node = graph.nodes[key]
         ends += [Reached(e, node) for e in node.ends]
         if any(e.state == RECORDED for e in node.ends):
             finished.add(key)
-            continue
-        above = graph.upstream(key)
+        above = [s for s in graph.upstream(key) if key not in finished or graph.nodes[s].kind != "declared source"]
         if not above and not node.ends:
             ends.append(Reached(End(UNKNOWN_END, "nothing is known about where it comes from"), node))
         if above and distance[key] >= max_hops:

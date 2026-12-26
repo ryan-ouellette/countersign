@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-25T15:44:20",
+  "checked_at": "2026-12-25T21:40:32",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 206,
+  "passed": 210,
   "failed": 0,
   "not_checked": 0,
-  "total": 206,
+  "total": 210,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "87 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "89 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "540 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "556 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1362,7 +1362,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 44 warehouse, source and team names looked for in 115 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 117 scripts"
     },
     {
       "group": "lineage",
@@ -1394,10 +1394,38 @@
     },
     {
       "group": "lineage",
-      "check": "every warehouse statement is one fixed SELECT of named columns, never a query's text, code or a row",
+      "check": "every SQL Server statement is one fixed SELECT of named columns, never a query's text, code or a row",
       "status": "passed",
       "passed": true,
       "detail": "4 statements, each with its own columns and a limit, from 5 catalog views; no script names a place that holds code; two grants, neither of which opens a table"
+    },
+    {
+      "group": "lineage",
+      "check": "every Snowflake statement and admin's view is one fixed SELECT of named columns, never a query's text or a person",
+      "status": "passed",
+      "passed": true,
+      "detail": "10 statements (both ways to read) and 5 views: named columns and a limit, from 5 system views; no query text, view text, file name or person; the role can read the five views only"
+    },
+    {
+      "group": "lineage",
+      "check": "a user's own stage or database, a user's name and a stage's path are never shown, saved or hashed",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 tables from users' stages, a user's database and folders named after a person: nothing shown or saved, and two accounts that differ only in the people give the same bytes"
+    },
+    {
+      "group": "lineage",
+      "check": "what a warehouse says can add a branch to a dbt table, and never takes one away",
+      "status": "passed",
+      "passed": true,
+      "detail": "10 histories beside the same dbt project: every dbt branch stays in each, and only a source dbt doesn't have is added"
+    },
+    {
+      "group": "lineage",
+      "check": "a share is never Traced, and a table changed before the history is never Broken",
+      "status": "passed",
+      "passed": true,
+      "detail": "6 shared tables, written, loaded or not: declared or not checked; 4 tables the history can't answer for: not checked"
     },
     {
       "group": "lineage",
@@ -1418,14 +1446,14 @@
       "check": "a warehouse answer that is old, missing, refused or cut off never gives Traced, Declared or Broken",
       "status": "passed",
       "passed": true,
-      "detail": "8 ways an answer can fall short, each with and without a declared source, and no read, a made-up one and an old one: always not checked"
+      "detail": "8 ways an answer can fall short, and 15 on Snowflake, each with and without a declared source, and no read, a made-up one and an old one: always not checked"
     },
     {
       "group": "lineage",
       "check": "the warehouse code can't connect to anything, and nothing on the AI side loads it",
       "status": "passed",
       "passed": true,
-      "detail": "5 files: no driver, network library or file read of their own, and no --live; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of them"
+      "detail": "7 files: no driver, network library or file read of their own, and no --live; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of them"
     },
     {
       "group": "lineage",
