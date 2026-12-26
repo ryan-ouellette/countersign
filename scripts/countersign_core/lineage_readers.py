@@ -51,8 +51,9 @@ from .service_rules import DaxUnreadable, dax_tokens
 from .settings import lineage_pattern, load_setting
 from .source_key import SourceRef, matches, source_of
 from . import warehouse, warehouse_store
-from .warehouse import (BUILT_FROM, EXTERNAL, PERSONAL_DATABASE, READER_NAMES, SHARE, TABLE, Found, Name, Source, Stage, WarehouseRead, moment)
-from .warehouse_sql import OBJECTS, WRITES
+from .warehouse import (BUILT_FROM, DYNAMIC, EXTERNAL, OWN, PERSONAL_DATABASE, READER_NAMES, SHARE, TABLE, Found, Name, Source, Stage,
+                        WarehouseRead, moment)
+from .warehouse_sql import LOADS, OBJECTS, WRITES
 
 MAX_RECORD_BYTES = 200 * 1024 * 1024                 # a big dbt project's manifest is tens of megabytes
 PBI_TABLE = "Power BI table"
@@ -362,17 +363,44 @@ class _Builder:
             return exact
         return [uid for uid in found if at[uid] not in {d.lower() for d in wh.databases[1:]}]
 
+    @staticmethod
+    def _elsewhere(wh: Warehouse, database: str) -> str:
+        """The database's name when it isn't the main one."""
+        return database if database and database.lower() != wh.databases[0].lower() else ""
+
+    def shown_name(self, wh: Warehouse, database: str, schema: str, name: str) -> str:
+        elsewhere = self._elsewhere(wh, database)
+        return self.safe(f"{elsewhere}.{schema}.{name}" if elsewhere else f"{schema}.{name}")
+
+    def _parts(self, wh: Warehouse, database: str, schema: str, name: str) -> list[str]:
+        parts = [schema, name] if wh.read and len(wh.read.spellings(database, schema, name)) > 1 else [schema.lower(), name.lower()]
+        elsewhere = self._elsewhere(wh, database)
+        return [elsewhere.lower(), *parts] if elsewhere else parts
+
+    def node_key(self, wh: Warehouse, at: Name) -> str:
+        """The node one table of a warehouse has, or would have if something reached it."""
+        found = self.dbt_ids(wh, at)
+        return self._dbt_key(wh, found[0]) if len(found) == 1 else f"wh:{wh.name}:{'.'.join(self._parts(wh, at.database, at.schema, at.name))}"
+
+    def dbt_ids(self, wh: Warehouse, at: Name) -> list[str]:
+        return self._dbt_ids(wh, at.database, at.schema, at.name)
+
+    def ref_in(self, wh: Warehouse, database: str) -> SourceRef | None:
+        return self._ref_in(wh, database) if wh.databases else None
+
+    def _dbt_key(self, wh: Warehouse, uid: str) -> str:
+        shown = self.hidden_ids.get(uid, uid)
+        return f"dbt:{shown}@{wh.name}" if uid in self.shared_ids else f"dbt:{shown}"
+
     def _relation(self, wh: Warehouse, schema: str, name: str, ref: SourceRef | None, source: str | None,
                   database: str | None) -> str:
         database = (database or wh.databases[0]) if wh.databases else ""
         found = self._dbt_ids(wh, database, schema, name)
         if len(found) == 1:
             return self.dbt(wh, found[0], source)
-        elsewhere = f"{database}." if database and database.lower() != wh.databases[0].lower() else ""
-        shown = f"{self.safe(elsewhere + schema + '.' + name)} in {wh.label}"
-        parts = [schema, name] if wh.read and len(wh.read.spellings(database, schema, name)) > 1 else [schema.lower(), name.lower()]
-        parts = [elsewhere.rstrip(".").lower(), *parts] if elsewhere else parts
+        shown = f"{self.shown_name(wh, database, schema, name)} in {wh.label}"
         kind = self._found(wh, database, schema, name).kind if wh.databases else None
+        parts = self._parts(wh, database, schema, name)
         key = f"wh:{wh.name}:{'.'.join(parts)}"
         node = Node(key, f"warehouse {kind}" if kind in BUILT_FROM else "warehouse table", shown,
                     fingerprint=fingerprint([wh.name, *parts]), source=source)
@@ -434,7 +462,7 @@ class _Builder:
         self._followed.add((key, ref.key if ref else ""))
         found = self._found(wh, at.database, at.schema, at.name)
         dbt_source = self.graph.nodes[key].kind == DBT_KINDS["source"]
-        self.looked[key] = self._what_built(wh, record is not None, dbt_source, found)
+        self.looked[key] = self._what_built(wh, record is not None, dbt_source, found, at)
         if record is not None:
             self.graph.link(self._loaded_file(wh, record[1], at.schema, at.name), key, "loads", BY_RECORD, "load records")
         entry = self.declared_for(ref, warehouse=wh.name, database=at.database, schema=at.schema, table=at.name)
@@ -494,8 +522,6 @@ class _Builder:
         lines, problems = read.filled_by(table)
         sources = list(dict.fromkeys(w.source for w in lines if w.source and not read.itself(w.source, table)))
         stages = sorted({w.stage for w in lines if w.stage}, key=str)
-        if stages:
-            self.looked[key][-1] = (self.looked[key][-1][0], "Yes", "Snowflake's own history has a load from a stage")
         if sources or stages:
             self._follow(wh, key, [s for s in sources if not s.problem], "writes")
             for problem in sorted({s.problem for s in sources if s.problem}):
@@ -681,24 +707,70 @@ class _Builder:
                                           "give no exact server for this warehouse")
         return self._by_address(ref, PLATFORMS[wh.reader], s.schema, s.name, s.database)
 
-    @staticmethod
-    def _what_built(wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False,
-                    found: Found | None = None) -> list[tuple[str, str, str]]:
+    def _what_built(self, wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False, found: Found | None = None,
+                    at: Name | None = None) -> list[tuple[str, str, str]]:
         """(question, Yes, No or Not checked, why) about one warehouse table no dbt model builds. No is said only where
-        Countersign looked. found: what the warehouse's reader says it is; without a reader, a view is never a No."""
-        def asked(question: str, there: bool, problem: str | None, what: str, found: bool, yes: str, no: str):
-            if found:
-                return question, "Yes", yes
+        Countersign looked. found, at: what the warehouse's reader says it is, and its name; without a reader, only what the records say."""
+        def asked(question: str, there: bool, problem: str | None, what: str, no: str) -> tuple[str, str, str]:
             return (question, "No", no) if there and not problem else (question, "Not checked", problem or f"no {what} in settings")
-        dbt = asked("Built by a dbt model?", bool(wh and wh.has_dbt), wh.dbt_problem if wh else None, "dbt manifest", False, "",
+        dbt = asked("Built by a dbt model?", bool(wh and wh.has_dbt), wh.dbt_problem if wh else None, "dbt manifest",
                     "dbt only reads it, as a source" if dbt_source else "no match in the dbt manifest")
-        load = asked("Loaded by a recorded load?", bool(wh and wh.has_loads), wh.load_problem if wh else None, "load records", loaded,
-                     "a load record names it", "no load record names it")
-        view = ("A view?", "Not checked", "no reader for the warehouse itself yet") if found is None else \
-            ("A view?", "Not checked", found.why or "") if found.kind is None else \
-            ("A view?", "Yes", "the warehouse lists it as a view") if found.kind == warehouse.VIEW else \
-            ("A view?", "No", f"the warehouse lists it as a {found.kind}")
-        return [dbt, view, load]
+        load = ("Loaded from files?", "Yes", "a load record names it") if loaded else \
+            asked("Loaded from files?", bool(wh and wh.has_loads), wh.load_problem if wh else None, "load records", "no load record names it")
+        view, written, share = "A view?", "Written by recorded SQL?", "From a share?"
+        if found is None or found.kind is None:
+            why = (found.why or "") if found is not None else "no reader for the warehouse itself"
+            if wh is not None and wh.reader == "snowflake" and load[1] != "Yes":       # its history could hold a load too
+                load = (load[0], "Not checked", why)
+            out = [dbt, (view, "Not checked", why), (written, "Not checked", why), load]
+            return out + ([(share, *self._shared(wh, at))] if at is not None and wh.reader == "snowflake" else [])
+        seen = (view, "Yes", "the warehouse lists it as a view") if found.kind == warehouse.VIEW else \
+            (view, "No", f"the warehouse lists it as a{'n' if found.kind[0] in 'aeiou' else ''} {found.kind}")
+        if found.kind == DYNAMIC:
+            wrote = ("Yes", "a dynamic table is kept up to date by its own query")
+        elif found.kind in BUILT_FROM:
+            wrote = ("No", f"a {found.kind} holds no rows of its own")
+        elif wh.reader != "snowflake":
+            wrote = ("Not checked", f"{READER_NAMES[wh.reader]} doesn't record it")
+        elif found.kind != TABLE or wh.read.origin(at.database) == SHARE:
+            wrote = ("Not checked", f"it's {'in a share' if found.kind == TABLE else 'no plain table'}, so this account's history doesn't show it")
+            load = load if load[1] == "Yes" else (load[0], *wrote)
+        else:
+            wrote, load = self._in_history(wh, found.name, load)
+        return [dbt, seen, (written, *wrote), load] + ([(share, *self._shared(wh, at))] if wh.reader == "snowflake" else [])
+
+    @staticmethod
+    def _shared(wh: Warehouse, at: Name) -> tuple[str, str]:
+        origin = wh.read.origin(at.database) if wh.read is not None else None
+        return ("Yes", "its database comes from another account") if origin == SHARE else \
+            ("No", "its database is this account's own") if origin == OWN else \
+            ("No", "its database is one person's own") if origin == PERSONAL_DATABASE else \
+            ("Not checked", "the warehouse didn't say what kind of database it is in")
+
+    def _in_history(self, wh: Warehouse, table: Name, load: tuple[str, str, str]) -> tuple[tuple[str, str], tuple[str, str, str]]:
+        """(whether recorded SQL wrote a Snowflake table, whether files were loaded into it), each with why."""
+        read, window = wh.read, wh.read.window_line()
+        lines, _ = read.filled_by(table)
+        problems = {p: read.part(table.database, p) for p in (WRITES, LOADS)}
+        missing = {p: f"the history of {'writes' if p == WRITES else 'loads'} wasn't read in full: {x.why}"
+                   for p, x in problems.items() if x.state != warehouse.PRESENT}
+        unplaced = "some lines of the history name no table Countersign can read" if read.unplaced else None
+        sources = [w for w in lines if w.source is not None and not read.itself(w.source, table)]
+        nameless = sum(w.times for w in lines if w.source is None and w.stage is None)
+        why = missing.get(WRITES) or unplaced
+        wrote = ("Yes", f"from other tables, {window}") if sources else \
+            ("Yes", f"{nameless} time{'' if nameless == 1 else 's'}, and nothing says from where") if nameless else \
+            ("Not checked", why) if why else ("No", window)
+        stages = sorted({"a personal location" if w.stage.personal or self.patterns.found_in(w.stage.label) else self.safe(w.stage.label)
+                         for w in lines if w.stage is not None})
+        question, answer, said = load
+        why = missing.get(LOADS) or missing.get(WRITES) or unplaced or wh.load_problem
+        if stages:
+            more = f" and {len(stages) - MAX_BUILDERS} more" if len(stages) > MAX_BUILDERS else ""
+            load = (question, "Yes", f"stage {', '.join(stages[:MAX_BUILDERS])}{more}")
+        elif answer != "Yes":
+            load = (question, "Not checked", why) if why else (question, "No", window)
+        return wrote, load
 
     def _loaded_file(self, wh: Warehouse, file: str, schema: str, name: str) -> str:
         if self.patterns.found_in(file):
@@ -721,8 +793,7 @@ class _Builder:
     def dbt(self, wh: Warehouse, uid: str, source: str | None = None) -> str:
         """One dbt item and everything it is built from."""
         def key_of(u: str) -> str:
-            shown = self.hidden_ids.get(u, u)
-            return f"dbt:{shown}@{wh.name}" if u in self.shared_ids else f"dbt:{shown}"
+            return self._dbt_key(wh, u)
         waiting, start = [uid], key_of(uid)
         done: set[str] = set()
         while waiting:

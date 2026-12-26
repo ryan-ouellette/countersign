@@ -34,6 +34,18 @@ differs from the plan:
 - **Remarks about dbt and the warehouse** (section 5.2) are printed by `scan_lineage.py --checks --where` and saved with the graph. The view gets them in
   commit 3.
 
+**Commit 3 is built** (the view and the counts): 2,225 tests, 211 safety checks, the rows of section 8 unchanged, and section 7's counts as planned.
+What differs from the plan:
+
+- **Shares are counted first,** before dbt and views. A view inside a share is the other account's work, not "other recorded SQL".
+- **Without a usable dbt manifest, every table outside a share is "not checked",** views and loaded tables too: dbt could have built any of them. A
+  warehouse with no manifest *in settings* shows "Built by dbt 0 (no dbt manifest in settings)".
+- **"Used by Power BI: at least 2"** when a model or the scan couldn't be read. The demo always has one such model.
+- **"From a share?" is asked for Snowflake only,** so SQL Server gets four questions, as in section 12's example.
+- **"What built it?" is also answered for branches that end well,** not only where one stops, and it is on the table's page too.
+- **`--counts` calls a warehouse by its place in settings** ("Warehouse 2"), because its label is a name.
+- **The view's panel is on Coverage with every model shown.** A file made for one model (`--where`) has no panel.
+
 L1 stops at the warehouse's door: without a dbt manifest or a load record, a table is "couldn't check". L2 reads what the warehouse itself
 records about its views, writes and loads, so that Countersign can answer: *which warehouse tables are built by something we can see, and
 which ones can nobody explain?*
@@ -67,7 +79,7 @@ view's drawing code, and the safety-check group `lineage`. **Extended:** `lineag
 
 | | Now | Commit 1 | Commit 2 | Commit 3 | Commit 4 (only if chosen) |
 |---|---|---|---|---|---|
-| Unit tests (as the runner counts them) | 2,079 | 2,145 | 2,195 | about 2,235 | about 2,275 |
+| Unit tests (as the runner counts them) | 2,079 | 2,145 | 2,195 | 2,225 | about 2,265 |
 | Safety checks | 201 | 206 | 210 | 211 | 214 |
 | Lineage rows, model files (passed / failed / not checked) | 12 / 6 / 3 | **14 / 4 / 3** | **17 / 7 / 5** | same | same |
 | Lineage rows, scanned models | 3 / 1 / 5 | **5 / 3 / 1** | same | same | same |
@@ -391,7 +403,8 @@ what built it.
 
 ## 7. "Tables built outside dbt"
 
-A count for each warehouse. Every table and view in the configured databases is counted once, by the first line that fits:
+A count for each warehouse. Every table and view in the configured databases is counted once, by the first line that fits
+(as built, a share comes first):
 
 | Line | Meaning |
 |---|---|

@@ -50,8 +50,13 @@ This writes `scans/lineage/view.html`. Open it in a browser. Add `--where MODEL`
 - **Zoom and move:** every map has **-**, **+**, **Fit** and **100%** (25% to 300%). Ctrl with the mouse wheel, or a trackpad pinch, zooms where
   you point, and dragging the background moves the map. With the map selected, `+`, `-` and `0` (fit) and the arrow keys work too. The
   plain wheel still scrolls the page, and each map keeps its own zoom.
-- **"What built it?"** says No only where Countersign looked. For a warehouse with no
-  reader, "A view?" is always "Not checked".
+- **"What built it?"** is asked about the warehouse table each branch stops at or starts from: built by a dbt model, a view, written by
+  recorded SQL, loaded from files and, for Snowflake, from a share. It says No only where Countersign looked. SQL Server never records
+  what writes a table, so that answer is always "Not checked" there, and so is most of it for a warehouse with no reader.
+- **A possible builder** is only words, on the gap box and under "What built it?", with how many procedures were read. It is never a box or a line.
+- **"What the warehouse adds"** says what the warehouse shows beside dbt, such as a table that is also filled by hand.
+- **"Built outside dbt"** (Coverage, with every model shown) has the counts for each warehouse
+  ([what each line means](lineage_warehouse.md#tables-built-outside-dbt)).
 - **It loads nothing.** The page's content policy refuses every network request, and names are always shown as text.
 - **It can name your organization's tables.** Git ignores it, but it is one file and easy to email. It says so at the top.
 - **Very large tenants:** one file holds at most 300 pictures of each kind. The page and the command say what was left out.
@@ -69,7 +74,7 @@ the picture is the same on every computer. A model without the level public in
 `model_source.folders` is refused, and so is one that reads such a model. The pipeline and CI compare the committed picture with a
 fresh one, so draw it again after changing the model, its report, its sources or a signed link.
 
-The review app's Status screen shows the counts and where the newest view is.
+The review app's Status screen shows the counts, one line for each warehouse with a reader, and where the newest view is.
 
 ## The six statuses
 

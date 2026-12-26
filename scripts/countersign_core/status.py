@@ -27,7 +27,8 @@ Sections, each of which carries a `problem` instead of failing when its source i
                 saved from here); findings name tables, columns and measures, never a description, expression or path
     lineage     where each Power BI table comes from (L1): the counts for the model files and, apart, for the scanned models,
                 the R-051 line, and the path of the newest view (scan_lineage.py --view). Worked out from files on disk each
-                time the screen is read; nothing is saved from here, and tables are counted, not named
+                time the screen is read; nothing is saved from here, and tables are counted, not named. One line for each
+                warehouse with a reader (L2): when it was read, and how many of its tables are built outside dbt
     catalog     the governance catalog (C8a): adapter, the newest saved read of it (when, complete or not, too old
                 or not), counts, people counted (never named), and what changed since the read before it; then the
                 catalog checks (catalog_rules), worked out on read: one line per check and group, failed and not
@@ -77,7 +78,7 @@ def _without_title(markdown: str) -> str:
         lines = lines[1:]
     return "\n".join(lines).lstrip("\n")
 
-from . import ledger, lineage_rules, lineage_store
+from . import ledger, lineage_outside, lineage_rules, lineage_store
 from . import rules
 from . import scan_changed
 from . import scan_store
@@ -277,6 +278,7 @@ class LineageSection:
     overall: str = rules.NOT_CHECKED
     rollup_line: str = ""
     scan_line: str = ""                   # the scanned models, counted apart
+    warehouses: list[str] = field(default_factory=list)      # each warehouse with a reader: when it was read, and its counts
     view: str | None = None               # the newest view's path and when it was made
 
 
@@ -545,6 +547,7 @@ def _lineage(project: Project) -> LineageSection:
         section.problem = report.problem
         return section
     section.models = [lineage_rules.model_line(name, automatic, report.rows) for name, automatic in report.models]
+    section.warehouses = [f"{c.title()}. {c.short()}" for c in lineage_outside.count(report.built, report.scanned) if c.reader != "none"]
     section.rollup_line = report.rollup_line()
     counts = report.counts(report.rows)
     section.overall = next((s for s in (rules.FAILED, rules.NOT_CHECKED) if counts[s]), rules.PASSED if report.rows else rules.NOT_CHECKED)

@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from countersign_core import lineage_draw, lineage_rules, lineage_store, lineage_view, model_levels, rules, scan_store  # noqa: E402
+from countersign_core import lineage_draw, lineage_outside, lineage_rules, lineage_store, lineage_view, model_levels, rules, scan_store  # noqa: E402
 from countersign_core.pbip_model import models_from_settings  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.quiet_write import write_text_if_changed  # noqa: E402
@@ -132,7 +132,7 @@ def view(project: Project, where: str | None) -> int:
     if not drawn.models:
         print(f"No configured model folder or scanned model is named {where}")
         return 1
-    public = not report.scan_rows and {r.model_key for r in report.rows} <= public_models(project, report)
+    public = not report.scan_rows and all(c.known_only for c in drawn.built) and {r.model_key for r in report.rows} <= public_models(project, report)
     try:
         saved = lineage_store.save_view(project, lineage_draw.page(drawn, public))
     except lineage_store.LineageStoreError as e:
@@ -225,6 +225,10 @@ def run(project: Project, checks: bool, where: str | None, if_configured: bool, 
             print(f"  {usage.line()}")
         for line in scanned.unseen:
             print(f"  Not in these lists: {line}")
+        print("Tables built outside dbt, for each warehouse")
+        for one in lineage_outside.count(report.built, scanned):
+            for line in one.lines():
+                print(f"  {line}")
     if checks:
         for row in report.rows + report.scan_rows:
             if where or row.status != rules.PASSED:

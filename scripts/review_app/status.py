@@ -237,6 +237,8 @@ def _lineage(status) -> None:
         (st.success if section.overall == "passed" else st.error if section.overall == "failed" else st.warning)(
             section.rollup_line)
         st.write(section.scan_line)
+        for line in section.warehouses:
+            st.write(line)
     st.write(f"Newest view: {section.view}. Open it in a browser" if section.view else
              "No view yet: python scripts/scan_lineage.py --view")
     st.caption("Worked out from files on disk each time this screen is read. A view shows what was true when it was made. "

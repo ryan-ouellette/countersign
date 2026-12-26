@@ -25,7 +25,8 @@ from .lineage_graph import (BROKEN, BROKEN_END, BY_DECLARATION, COULDNT, DECLARE
 from .lineage_rules import LineageReport, Row
 from .lineage_service import SCAN_TABLE
 from .lineage_usage import MODEL_ONLY, NO_PAGE, NO_VISUALS, ON_DISK, Use, Usage
-from .lineage_readers import PBI_TABLE
+from .lineage_outside import Counted, count
+from .lineage_readers import MAX_BUILDERS, PBI_TABLE, Possible
 
 TABLES = (PBI_TABLE, SCAN_TABLE)
 QUERY = "query on another model"
@@ -82,7 +83,8 @@ class TableView:
     detail: str
     query: str
     branches: list[list[tuple[str, str, str]]] = field(default_factory=list)      # (name, what it is, look), upstream first
-    asked: list[tuple[str, list[tuple[str, str, str]]]] = field(default_factory=list)      # what built it?
+    asked: list[tuple[str, list[tuple[str, str, str]]]] = field(default_factory=list)      # what built it? Where a branch stops comes first
+    maybe: dict[str, str] = field(default_factory=dict)  # one of those names -> what could fill it: a note, never evidence
     picture: Picture | None = None
     good: int = 0                                        # branches that end well
     users: dict[str, int] = field(default_factory=dict)  # kind -> how many are known to use this table
@@ -120,6 +122,7 @@ class View:
     left_out: list[str]                                  # what isn't in this file, and how to see it
     notes: list[str]
     checked_at: str
+    built: list[Counted]                                 # tables built outside dbt, for each warehouse; none in one model's file
     scan: str                                            # which Service scan it was built from, or why there is none
 
 
@@ -190,9 +193,18 @@ def _name(kind: str, label: str) -> str:
     return label
 
 
-def _gap(end: End) -> tuple[str, str]:
+def _gap(end: End, possible: Possible | None = None) -> tuple[str, str]:
+    """A gap box's words. A possible builder is only ever a word here: never a box, never a line."""
     if end.state == TYPED:
         return "No source", end.reason
+    if end.state == BROKEN_END and end.gap == "table" and possible is not None and possible.names:
+        more = len(possible.names) - MAX_BUILDERS
+        return "Origin unknown", (f"nothing recorded builds it. Possible builder: {', '.join(possible.names[:MAX_BUILDERS])}"
+                                  + (f" and {more} more" if more > 0 else "") + " (code only)")
+    if end.gap == "share":
+        return "From a share", "another account fills it, and nobody declared it"
+    if end.gap == "read":
+        return "Couldn't be looked up", "the warehouse didn't give the answer"
     if end.state == BROKEN_END:
         return "Origin unknown", {"table": "nothing recorded builds it", "file": "nobody declared the file",
                                   "web": "nobody declared the address"}.get(end.gap, end.reason)
@@ -202,8 +214,9 @@ def _gap(end: End) -> tuple[str, str]:
 # ---------------------------------------------------------------- pictures
 
 class _Maker:
-    def __init__(self, graph: Graph, rows: dict[str, Row], ids: dict[str, str], usage: dict[str, Usage] | None = None):
-        self.g, self.rows, self.ids = graph, rows, ids
+    def __init__(self, graph: Graph, rows: dict[str, Row], ids: dict[str, str], usage: dict[str, Usage] | None = None,
+                 possible: dict[str, Possible] | None = None):
+        self.g, self.rows, self.ids, self.possible = graph, rows, ids, possible or {}
         self.up: dict[str, list[str]] = {}
         self.out: dict[str, list[str]] = {}
         self.evidence: dict[tuple[str, str], set[str]] = {}
@@ -269,9 +282,8 @@ class _Maker:
             if end.state in GAPS:
                 self.gap(p, key, end, f"gap:{i}:{key}")
 
-    @staticmethod
-    def gap(p: Picture, key: str, end: End, gap_key: str) -> None:
-        name, sub = _gap(end)
+    def gap(self, p: Picture, key: str, end: End, gap_key: str) -> None:
+        name, sub = _gap(end, self.possible.get(key))
         p.boxes[gap_key] = Box(gap_key, [name], sub, GAPS[end.state], end.reason, kind=GAP)
         p.lines[(gap_key, key)] = DASHED
 
@@ -501,10 +513,13 @@ def _table(maker: _Maker, table_id: str, row: Row, usage: Usage | None, looked: 
                      "Native SQL" if row.native else "Typed in or generated" if typed else
                      "Formula (DAX)" if readers == {"formula"} else "Power Query",
                      [[(b.lines[0], b.sub or "Power BI table", b.look) for b in w] for w in ways], picture=fold(p), good=len(ways) - len(bad))
-    for w in bad:
-        at = w[1] if len(w) > 1 else w[0]
-        if at.key in looked and at.lines[0] not in [name for name, _ in view.asked]:
-            view.asked.append((at.lines[0], looked[at.key]))
+    stops = [w[1] if len(w) > 1 else w[0] for w in bad]
+    found = [b for w in ways if w not in bad for b in [next((b for b in w if b.key in looked), None)] if b is not None]
+    for at in {b.key: b for b in stops + found if b.key in looked}.values():
+        name = at.lines[0] if at.lines[0] not in [n for n, _ in view.asked] else maker.g.nodes[at.key].label
+        view.asked.append((name, looked[at.key]))
+        if at.key in maker.possible:
+            view.maybe[name] = maker.possible[at.key].line
     exact = maker.known_users(row.key)
     for k in sorted(exact, key=lambda k: (maker.g.nodes[k].kind, k)):
         kind = maker.g.nodes[k].kind
@@ -559,7 +574,7 @@ def build(report: LineageReport, only: str | None = None) -> View:
     looked = report.built.builder.looked if report.built and report.built.builder else {}
     every = [(r, False) for r in report.rows] + [(r, True) for r in report.scan_rows]
     ids = {r.key: f"t{i}" for i, (r, _) in enumerate(every) if r.key}
-    maker = _Maker(graph, {r.key: r for r, _ in every if r.key}, ids, report.usage)
+    maker = _Maker(graph, {r.key: r for r, _ in every if r.key}, ids, report.usage, report.built.builder.possible if looked else None)
     groups: dict[tuple[bool, str, str], list[tuple[str, Row]]] = {}
     for i, (r, scanned) in enumerate(every):
         if only and not named(r, only):
@@ -604,7 +619,8 @@ def build(report: LineageReport, only: str | None = None) -> View:
     s = report.scanned
     scan = "no Service scan was looked for" if s is None else f"Service models: not checked: {s.problem}" if s.problem else \
  f"Service scan of {str(s.as_of)[:16].replace('T', ' ')} UTC" + (" (made up)" if s.stand_in else "")
-    return View(models, sources, consumers, left_out, list(report.notes), report.checked_at, scan)
+    return View(models, sources, consumers, left_out, list(report.notes), report.checked_at,
+                [] if only or report.built is None else count(report.built, report.scanned), scan)
 
 
 # ---------------------------------------------------------------- the picture that may be committed

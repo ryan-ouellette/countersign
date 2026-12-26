@@ -83,6 +83,37 @@ dbt says what should build a table. The warehouse says what did. **The warehouse
 One repair by hand inside the history adds a branch too. That is true, but it may surprise an owner: the line gives the number of writes and the
 last date.
 
+## Tables built outside dbt
+
+Which warehouse tables are built by something you can see, and which ones can nobody explain? Every table and view a warehouse lists is counted
+once, by the first line that fits:
+
+| Line | Meaning |
+|---|---|
+| From a share | its database comes from another account. This comes first, because nothing in it can be your own work |
+| Built by dbt | a dbt model, seed or snapshot. A table that dbt only reads, as a source, isn't one |
+| Other recorded SQL | a view, a dynamic table, or a table that Snowflake's history shows was written from something |
+| Files | a load record, or a load from a stage |
+| **Nothing recorded** | we looked, and nothing says what fills it. How many are declared, and how many have a possible builder, is beside it |
+| Not checked | an answer it needs is missing, refused, cut off or too short. Never part of "nothing recorded" |
+
+```text
+Stores cloud (Snowflake, history from 2026-09-21 to 2026-12-20 06:00 UTC): 11 tables and views
+  Built by dbt 1. Built outside dbt: other recorded SQL 2, files 3, shares 2
+  Nothing recorded 2: MART.PRICE_LIST (written, and nothing says from where), RAW.DOOR_COUNTS (nothing wrote or loaded it). Used by Power BI: at least 2
+  Not checked 1
+```
+
+- **Start with "Used by Power BI".** Those tables are named first. "At least" means that a model or the Service scan couldn't be read, so there may be more.
+- **For SQL Server** the block also says how many procedures were read, so a partial read is visible beside the possible builders.
+- **On SQL Server, expect a long "nothing recorded".** It never records what fills a table. Load records and declared sources shorten the list.
+- **With no reader,** or a read that can't be used, only the tables that dbt and the load records name are counted, and it says so.
+- **Without a usable dbt manifest,** every table that dbt could have built is "not checked", since nobody can say it is outside dbt.
+
+`scan_lineage.py` prints these blocks, the view shows them under Coverage, and the review app's Status screen has a line for each warehouse with a reader.
+`scan_warehouse.py --counts` prints the same in numbers, dates and fixed words only. A warehouse is "Warehouse 2" there, by its place in settings, so you can
+pass it on without naming a table, a database or a system.
+
 ## When the answer isn't there
 
 "Couldn't check", never passed and never broken:
@@ -140,6 +171,7 @@ Snowflake has the same keys, except `max_procedures`, and four of its own:
 | `scan_warehouse.py --read` | reads the recorded answers, saves the read and prints counts, never a table's name |
 | `scan_warehouse.py --dry-run` | prints the exact statements, the host and the limits. Connects to nothing, and doesn't open `.env` |
 | `scan_warehouse.py --setup-sql` | prints what the warehouse's admin runs once |
+| `scan_warehouse.py --counts` | tables built outside dbt, in numbers, dates and fixed words only: never a name. Saves nothing |
 | `scan_warehouse.py --list` | lists the saved reads |
 
 `--where NAME` picks one warehouse. A made-up read is marked as one and is never used for a warehouse with `from: saved`.

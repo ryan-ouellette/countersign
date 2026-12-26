@@ -229,11 +229,11 @@ class Words(Viewed):
     def test_what_built_it_says_no_only_where_it_looked(self):
         self.set_up({"T": BAD})
         (name, answers), = self.table("T").asked
-        self.assertEqual((name, [a for _, a, _ in answers]), ("dbo.Nowhere", ["No", "Not checked", "No"]))
+        self.assertEqual((name, [a for _, a, _ in answers]), ("dbo.Nowhere", ["No", "Not checked", "Not checked", "No"]))
         self.set("lineage.warehouses", [{**fl.WAREHOUSE, "load_records": []}])
-        self.assertEqual([a for _, a, _ in self.table("T").asked[0][1]], ["No", "Not checked", "Not checked"])
+        self.assertEqual([a for _, a, _ in self.table("T").asked[0][1]], ["No"] + ["Not checked"] * 3)
         self.set("lineage.warehouses", [])
-        self.assertEqual([a for _, a, _ in self.table("T").asked[0][1]], ["Not checked"] * 3)
+        self.assertEqual([a for _, a, _ in self.table("T").asked[0][1]], ["Not checked"] * 4)
 
     def test_a_missing_manifest_is_not_checked_never_no(self):
         self.set_up({"T": BAD})

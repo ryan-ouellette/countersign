@@ -678,6 +678,25 @@ def _owner(row) -> str:
     return f'<p class="owner"><b>Owner:</b> {esc(said)}</p>'
 
 
+def _asked(t: TableView, most: int | None = None) -> str:
+    """What built each warehouse table a branch stops at or starts from: Yes, No or Not checked, each with why."""
+    out = []
+    for name, answers in t.asked[:most]:
+        out.append(f'<h3>What built {esc(name)}?</h3><dl class="asked">' + "".join(
+            f'<dt class="{answer.split()[0]}">{answer}</dt><dd>{esc(question)}<br><span class="muted small">{esc(why)}</span></dd>'
+            for question, answer, why in answers) + "</dl>")
+        if name in t.maybe:
+            out.append(f'<p class="muted small">{esc(t.maybe[name])}</p>')
+    if most is not None and len(t.asked) > most:
+        out.append(f'<p class="muted small">{len(t.asked) - most} more: open the table\'s page.</p>')
+    return "".join(out)
+
+
+def _remarks(t: TableView) -> str:
+    """What the warehouse says beside the branches, such as a write that dbt doesn't have."""
+    return "".join(f'<p class="muted small">{esc(line)}</p>' for line in t.row.remarks)
+
+
 def _side(t: TableView, first: bool) -> str:
     out = [f'<aside class="card side" data-side="{t.id}"{"" if first else " hidden"}><p class="eyebrow">Selected table</p>'
            f'<h2>{esc(t.row.table)}</h2>{_html_pill(t.row.lineage)}']
@@ -688,10 +707,9 @@ def _side(t: TableView, first: bool) -> str:
                 f'<li class="{look}">{esc(name)}<small>{esc(what)}</small></li>' for name, what, look in way) + "</ol>")
         if len(t.branches) > 6:
             out.append(f"<p>{len(t.branches) - 6} more branches: open the table's page.</p>")
-    for name, answers in t.asked[:3]:
-        out.append(f'<h3>What built {esc(name)}?</h3><dl class="asked">' + "".join(
-            f'<dt class="{answer.split()[0]}">{answer}</dt><dd>{esc(question)}<br><span class="muted small">{esc(why)}</span></dd>'
-            for question, answer, why in answers) + "</dl>")
+    out.append(_asked(t, 3))
+    if t.row.remarks:
+        out.append(f"<h3>What the warehouse adds</h3>{_remarks(t)}")
     out.append(f"{_owner(t.row)}<h3>To do</h3>{_todo(t.row)}")
     if t.row.key:
         out.append(f'<button type="button" data-open="{t.id}">Open this table\'s page</button>')
@@ -743,7 +761,17 @@ def _overview(view: View) -> str:
         out += [f'<tr><td><button type="button" data-model="{m.id}">{esc(m.name)}</button></td><td>{len(m.tables)}</td><td>{m.attention}</td>'
                 + "".join(f"<td>{m.count(s)}</td>" for s in STATUSES) + f"<td>{m.native}</td></tr>" for m in models]
         out.append("</tbody></table></div>")
-    return "".join(out) + "</section>"
+    return "".join(out) + _outside(view) + "</section>"
+
+
+def _outside(view: View) -> str:
+    """Tables built outside dbt, for each warehouse, as the plain lines the commands print."""
+    if not view.built:
+        return ""
+    return ("<h3>Built outside dbt</h3><p class=\"muted\">Every table and view a warehouse lists, counted once. Not checked is never part of "
+            'nothing recorded, and a possible builder is only a note.</p><div class="cards">' + "".join(
+                f'<div class="card"><h3>{esc(c.title())}</h3>' + "".join(f"<p>{esc(line.strip())}</p>" for line in c.lines()[1:]) + "</div>"
+                for c in view.built) + "</div>")
 
 
 def _uses(usage: Usage | None, t: TableView) -> str:
@@ -791,7 +819,8 @@ def _table_page(m: ModelView, t: TableView) -> str:
             + _picture_card(t.picture, "No picture in this file. " + ("The model couldn't be read." if r.key is None else
                                                                       "See the note at the top of the page."))
             + _legend() + f'<div class="cards"><div class="card"><h3>Status</h3>{_html_pill(r.lineage)}<ul>{reasons}</ul>'
-            + (f"<p>Comes from: {esc(', '.join(r.sources))}</p>" if r.sources else "") + f'</div><div class="card"><h3>Why it matters</h3>'
+            + (f"<p>Comes from: {esc(', '.join(r.sources))}</p>" if r.sources else "") + _remarks(t) + "</div>"
+            + (f'<div class="card">{_asked(t)}</div>' if t.asked else "") + f'<div class="card"><h3>Why it matters</h3>'
             f'<p>{esc(t.why)}</p>{_uses(m.usage, t)}</div><div class="card">{_owner(r)}<h3>To do</h3>'
             + _todo(r) + ('<p class="muted small">These are words only. Nothing here signs, accepts or changes anything.</p>' if mine else "")
             + "</div></div></section>")

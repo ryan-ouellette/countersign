@@ -10,6 +10,9 @@ Usage (from the project root):
                                                        Connects to nothing, and .env isn't opened
     python scripts/scan_warehouse.py --setup-sql       what the warehouse's admin runs once, so that Countersign's account can see
                                                        names and never rows
+    python scripts/scan_warehouse.py --counts          tables built by dbt, by other recorded SQL, from files and from shares, and those
+                                                       with nothing recorded, for each warehouse. Numbers, dates and fixed words only,
+                                                       never a name, so it can be passed on. Saves nothing
     python scripts/scan_warehouse.py --list            saved reads, newest first
         --where NAME                                   one warehouse, by its name in settings (not with --list)
         --if-configured                                for the pipeline: nothing to read exits 0
@@ -25,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from countersign_core import lineage_readers, scan_store, warehouse, warehouse_sql, warehouse_store  # noqa: E402
+from countersign_core import lineage_outside, lineage_readers, lineage_rules, scan_store, warehouse, warehouse_sql, warehouse_store  # noqa: E402
 from countersign_core.project import Project  # noqa: E402
 from countersign_core.service_scan import identity_patterns_for  # noqa: E402
 from countersign_core.settings import SettingsError, load_setting  # noqa: E402
@@ -38,25 +41,28 @@ def _plural(n: int, what: str) -> str:
 
 
 def summary(label: str, read: warehouse.WarehouseRead) -> list[str]:
+    """What one read holds. The middle lines, facts(), name nothing."""
+    snow = read.reader == "snowflake"
+    shares = f", of which {_plural(read.counts()['shares'], 'share')}" if snow else ""
+    return [f"{label} ({warehouse.READER_NAMES[read.reader]}, recorded answers of {read.read_at}{f', {read.window_line()}' if snow else ''}): "
+            f"{_plural(len(read.databases), 'database')}{shares}, {'complete' if read.complete else 'not complete'}",
+            *facts(read), *(f"  Not checked: {problem}" for problem in read.problems())]
+
+
+def facts(read: warehouse.WarehouseRead) -> list[str]:
+    """Numbers and fixed words only."""
     c = read.counts()
     if read.reader == "snowflake":
-        return [f"{label} ({warehouse.READER_NAMES[read.reader]}, recorded answers of {read.read_at}, {read.window_line()}): "
-                f"{_plural(len(read.databases), 'database')}, of which {_plural(c['shares'], 'share')}, "
-                f"{'complete' if read.complete else 'not complete'}",
-                f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['dynamic_tables'], 'dynamic table')}, "
+        return [f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['dynamic_tables'], 'dynamic table')}, "
                 f"{_plural(c['external_tables'], 'external table')}, {_plural(c['others'], 'other')}",
                 f"  What it reads is recorded for {c['views_with_reads']} of {c['views'] + c['dynamic_tables']} views and dynamic tables",
                 f"  In the history: {_plural(c['tables_written'], 'table')} written, {_plural(c['tables_loaded'], 'table')} loaded from "
-                f"{_plural(c['stages'], 'stage')}",
-                *(f"  Not checked: {problem}" for problem in read.problems())]
-    return [f"{label} ({warehouse.READER_NAMES[read.reader]}, recorded answers of {read.read_at}): "
-            f"{_plural(len(read.databases), 'database')}, {'complete' if read.complete else 'not complete'}",
-            f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['functions'], 'function')}, "
+                f"{_plural(c['stages'], 'stage')}"]
+    return [f"  Objects: {_plural(c['tables'], 'table')}, {_plural(c['views'], 'view')}, {_plural(c['functions'], 'function')}, "
             f"{_plural(c['synonyms'], 'synonym')}",
             f"  What it reads is recorded for {c['views_and_functions_with_reads']} of {c['views'] + c['functions']} views and functions",
             f"  Possible builders: {read.procedures_line()}. Tables a procedure's code changes: "
-            f"{c['tables_a_procedure_changes']}. That one ran isn't recorded",
-            *(f"  Not checked: {problem}" for problem in read.problems())]
+            f"{c['tables_a_procedure_changes']}. That one ran isn't recorded"]
 
 
 def read(project: Project, entries: list[dict], if_configured: bool, keep: int) -> int:
@@ -82,6 +88,25 @@ def read(project: Project, entries: list[dict], if_configured: bool, keep: int) 
     if not done and not failed:
         print("Nothing to read")
     return 1 if failed or not (done or if_configured) else 0
+
+
+def counts(project: Project, where: str | None) -> int:
+    """Every warehouse in settings, with a reader or not. A warehouse is called by its place in settings, never by its name."""
+    try:
+        report = lineage_rules.run(project)
+        built = report.built or lineage_readers.build(project)
+    except SettingsError:                            # its text can quote a setting
+        print("Settings problem, nothing counted: python scripts/check_settings.py says what")
+        return 1
+    if built.builder is None:
+        print("Not checked: lineage.enabled is false")
+        return 1
+    print("Tables built outside dbt (numbers, dates and fixed words only)")
+    for one, wh in zip(lineage_outside.count(built, report.scanned), built.builder.warehouses):
+        if where in (None, wh.name):
+            print("\n".join(one.lines(names=False) + [line for line in (facts(wh.read) if wh.read is not None else [])
+                                                           if not (one.procedures and one.procedures in line)]))
+    return 0
 
 
 def dry_run(entries: list[dict]) -> int:
@@ -119,6 +144,7 @@ def main() -> None:
     what.add_argument("--read", action="store_true", help="read the recorded answers, save them and print counts")
     what.add_argument("--dry-run", action="store_true", help="print the exact statements, host and limits; connect to nothing")
     what.add_argument("--setup-sql", action="store_true", help="print what the warehouse's admin runs once")
+    what.add_argument("--counts", action="store_true", help="tables built outside dbt, in numbers and fixed words only")
     what.add_argument("--list", action="store_true", help="saved reads, newest first")
     parser.add_argument("--where", metavar="NAME", help="only the warehouse with this name in settings")
     parser.add_argument("--if-configured", action="store_true", help="for the pipeline: nothing to read exits 0")
@@ -126,15 +152,18 @@ def main() -> None:
     project = Project()
     if args.list:
         if args.where:
-            parser.error("--where goes with --read, --dry-run or --setup-sql")
+            parser.error("--where goes with --read, --dry-run, --setup-sql or --counts")
         found = warehouse_store.runs(project)
         print("\n".join(found) if found else "No saved warehouse reads yet: python scripts/scan_warehouse.py --read")
         sys.exit(0)
     try:
         listed, keep = load_setting(project, "lineage.warehouses"), load_setting(project, "lineage.keep_runs")
     except SettingsError as e:
-        print(f"Settings problem, nothing read:\n{e}")
+        print("Settings problem, nothing counted: python scripts/check_settings.py says what" if args.counts else
+              f"Settings problem, nothing read:\n{e}")
         sys.exit(1)
+    if args.counts and any(args.where in (None, w["name"]) for w in listed):
+        sys.exit(counts(project, args.where))
     entries = [w for w in listed if w["reader"] != "none" and args.where in (None, w["name"])]
     if not entries:
         print(f"No warehouse named {args.where} has a reader in lineage.warehouses" if args.where else

@@ -7164,7 +7164,7 @@ def _():
 
 LINEAGE_MODULES = ("countersign_core/lineage_graph.py", "countersign_core/lineage_readers.py", "countersign_core/lineage_rules.py",
                    "countersign_core/lineage_store.py", "countersign_core/lineage_service.py", "countersign_core/lineage_usage.py",
-                   "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
+                   "countersign_core/lineage_outside.py", "countersign_core/report_files.py", "countersign_core/lineage_layout.py", "countersign_core/lineage_view.py",
                    "countersign_core/lineage_draw.py", "scan_lineage.py")
 
 
@@ -7815,6 +7815,77 @@ def _():
     assert len(notes) == 2 and all("Nothing shows that" in n and "(read 2 of 2 procedures)" in n for n in notes), notes
     return "two tables, one behind a view, that procedures change: still a broken chain, the same graph with and without them, and each " \
            "note says that nothing shows they ran and how many procedures were read"
+
+
+@check("lineage", "each warehouse table is counted once, not checked is never inside nothing recorded, and --counts prints no name")
+def _():
+    import contextlib
+    import io
+    import os
+    from unittest import mock
+    _fake_powerbi()
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    from countersign_core import lineage_outside as lo, lineage_rules as lr
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_warehouse
+    mark = "ZQPLANT"                                 # inside every name there is
+    names = [f"{mark}_S.{mark}_{c}" for c in "ABCDE"]
+    a, b, c, d, e = names
+    view = f"{mark}_S.{mark}_V"
+    sql = fw.database(names, {view: [a]}, {f"{mark}_S.{mark}_P": [c, d]})
+    snow = fw.account(names, {view: [a]}, [(b, a), (d, None)], [(a, f"DW.{mark}_S.{mark}_FILES")], dates={e: (fw.BEFORE, fw.BEFORE)})
+    nodes = [fl.dbt_node("model.p.b", f"{mark}_S", f"{mark}_B", "source.p.raw.a"), fl.dbt_node("source.p.raw.a", f"{mark}_S", f"{mark}_A")]
+    log = [{"table": f"DW.{a}", "file": f"{mark}.csv", "at": "2026-01-01"}]
+    refused = {"error": 1, "message": mark}
+    said = {"id": "d", "label": mark, "kind": mark, "owner": mark, "matches": [{"warehouse": mark.lower(), "table": f"{mark}_C"}]}
+    cases = {}                                       # name -> (warehouse, answers, the counts expected in KINDS' order)
+    for name, answers, want in (("whole", sql, (1, 1, 1, 0, 3, 0)), ("objects refused", {**sql, "objects": refused}, None),
+                                ("builders refused", {**sql, "possible_builders": {k: refused for k in sql["possible_builders"]}}, (1, 1, 1, 0, 3, 0)),
+                                ("reads refused", {**sql, "dependencies": refused}, (1, 1, 1, 0, 3, 0))):
+        cases[f"SQL Server, {name}"] = (fw.WAREHOUSE, answers, want)
+    for name, answers, want in (("whole", snow, (1, 1, 1, 0, 2, 1)), ("objects refused", {**snow, "objects": refused}, None),
+                                ("writes refused", {**snow, "writes": refused}, (1, 1, 1, 0, 0, 3)),
+                                ("loads refused", {**snow, "loads": refused}, (1, 1, 1, 0, 0, 3)),
+                                ("databases refused", {**snow, "databases": refused}, (1, 1, 1, 0, 0, 3))):
+        cases[f"Snowflake, {name}"] = (fw.SNOW, answers, want)
+    cases["no reader"] = (fl.WAREHOUSE, {}, None)
+    cases["no manifest"] = (fw.WAREHOUSE, sql, (0, 0, 0, 0, 0, 6))
+    text = ""
+    for i, (case, (warehouse, answers, want)) in enumerate(cases.items()):
+        project = _scan_project(f"warehouse_counts_{i}")
+        snowflake = warehouse["reader"] == "snowflake"
+        (fw.write_account(project.root, answers) if snowflake else fw.write(project.root, {"DW": answers}))
+        warehouse = {**warehouse, "name": mark.lower(), "label": mark}
+        query = fw.sf if snowflake else fl.db
+        fl.set_up(project, settings_edit.set_value, {f"{mark}{n}": query(f"{mark}_{n}", f"{mark}_S") for n in "CD"},
+                  warehouses=[warehouse], nodes=nodes, loads=log, declared_sources=[said])
+        if case == "no manifest":
+            (project.root / "records" / "manifest.json").unlink()
+        report = lr.run(project)
+        one, = lo.count(report.built, report.scanned)
+        read = report.built.builder.warehouses[0].read
+        if read is not None:
+            listed = sum(k in ("table", "view") for k in read.objects.values())
+            assert one.total == listed, f"{case}: {one.total} counted, {listed} listed"
+        assert len(one.unexplained) == one.kinds[lo.NOTHING], f"{case}: the names and the number differ"
+        if want is not None:
+            assert tuple(one.kinds[k] for k in lo.KINDS) == want, f"{case}: {dict(one.kinds)}"
+        else:
+            assert one.kinds[lo.NOTHING] == 0, f"{case}: something with no answer is called nothing recorded"
+        assert mark in "".join(one.lines()), f"{case}: nothing is planted, so this check would prove nothing"
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root)}), contextlib.redirect_stdout(out), \
+                mock.patch("sys.argv", ["scan_warehouse.py", "--counts"]):
+            try:
+                scan_warehouse.main()
+            except SystemExit as stop:
+                assert stop.code == 0, f"{case}: exit code {stop.code}"
+        printed = out.getvalue()
+        assert "Warehouse 1" in printed and "Built by dbt" in printed, f"{case}: no counts"
+        text += printed + one.short()
+    assert mark.lower() not in text.lower(), "a name is printed"
+    return f"{len(cases)} sets of answers, whole, refused and with no reader: every listed table counted once, none without an answer called " \
+           "nothing recorded, and no planted name in --counts or on the Status screen"
 
 
 @check("lineage", "a warehouse answer that is old, missing, refused or cut off never gives Traced, Declared or Broken")
