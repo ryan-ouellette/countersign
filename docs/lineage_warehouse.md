@@ -5,8 +5,9 @@ its views reads, what wrote or loaded a table (Snowflake), and which procedures 
 for that, and lineage follows it
 ([lineage](lineage.md), R-051).
 
-**What works today:** SQL Server and Snowflake, on recorded, made-up answers. **Nothing connects to a real warehouse yet.** A live read is a later step
-that needs the owner's approval, and only the owner will run it.
+**What works today:** SQL Server and Snowflake, on recorded, made-up answers, and on
+[files that a warehouse's own admin exported](#answers-exported-by-an-admin). **Nothing connects to a real warehouse.** A live read is a later
+step that needs the owner's approval, and only the owner will run it.
 
 ## What a reader may ask for
 
@@ -98,7 +99,7 @@ once, by the first line that fits:
 | Not checked | an answer it needs is missing, refused, cut off or too short. Never part of "nothing recorded" |
 
 ```text
-Stores cloud (Snowflake, history from 2026-09-21 to 2026-12-20 06:00 UTC): 11 tables and views
+Stores cloud (Snowflake, made up, as of 2026-12-20 09:00 UTC, history from 2026-09-21 to 2026-12-20 06:00 UTC): 11 tables and views
   Built by dbt 1. Built outside dbt: other recorded SQL 2, files 3, shares 2
   Nothing recorded 2: MART.PRICE_LIST (written, and nothing says from where), RAW.DOOR_COUNTS (nothing wrote or loaded it). Used by Power BI: at least 2
   Not checked 1
@@ -118,7 +119,7 @@ pass it on without naming a table, a database or a system.
 
 "Couldn't check", never passed and never broken:
 
-- the warehouse hasn't been read, or its newest read is older than `max_age_hours`
+- the warehouse hasn't been read, or its newest answers are older than `max_age_hours`
 - a part was refused, is missing, or was cut off at `max_rows`
 - the object isn't listed: the account can't see it, or it isn't there
 - two objects differ only in capital letters and neither is an exact match
@@ -136,14 +137,14 @@ Each warehouse in `lineage.warehouses` has `reader: none`, `sqlserver` or `snowf
 ```yaml
       reader: sqlserver
       read:
-        from: recorded                     # recorded: a folder of made-up answers. saved: the newest real read
+        from: recorded                     # recorded: a folder of made-up answers. saved: the newest import
         recorded: fixtures/warehouse/contoso/sales
         address: null                      # the exact host, for a live read (not built yet)
         databases: [SalesDW]               # the main one first
         secret: null                       # the NAME of a key in .env, starting COUNTERSIGN_WH_. Never the secret
         max_rows: 100000                   # for each statement
         max_procedures: 2000
-        max_age_hours: 168                 # an older saved read isn't used
+        max_age_hours: 168                 # older answers aren't used. Monthly exports: 744
 ```
 
 Snowflake has the same keys, except `max_procedures`, and four of its own:
@@ -171,12 +172,60 @@ Snowflake has the same keys, except `max_procedures`, and four of its own:
 | `scan_warehouse.py --read` | reads the recorded answers, saves the read and prints counts, never a table's name |
 | `scan_warehouse.py --dry-run` | prints the exact statements, the host and the limits. Connects to nothing, and doesn't open `.env` |
 | `scan_warehouse.py --setup-sql` | prints what the warehouse's admin runs once |
+| `scan_warehouse.py --export-sql` | prints the SQL an admin can run by hand, with a note for them. Connects to nothing |
+| `scan_warehouse.py --import --where NAME` | checks the files the admin sent, and saves them as one dated read. Run it by hand; it refuses in CI |
 | `scan_warehouse.py --counts` | tables built outside dbt, in numbers, dates and fixed words only: never a name. Saves nothing |
 | `scan_warehouse.py --list` | lists the saved reads |
 
 `--where NAME` picks one warehouse. A made-up read is marked as one and is never used for a warehouse with `from: saved`.
 
+## Answers exported by an admin
+
+The warehouse's own admin runs the SQL and sends the results as files. Countersign then needs no login, no driver and no network address.
+
+1. In settings, give the warehouse a `reader` and set `read.from: saved`.
+2. `scan_warehouse.py --export-sql --where NAME` prints what to send the admin. It starts with a plain note: what each statement reads (names, kinds,
+   times and counts), what none of them reads (rows, query text, code, error messages, people), and that every file can be opened and checked first.
+3. The admin runs each statement, saves each result as CSV, and sends the files the way their company allows. That is three files for each SQL Server
+   database, and five for a Snowflake account.
+4. Put the files in `scans/warehouse_files/NAME/` (git-ignored). File names don't matter.
+5. `scan_warehouse.py --import --where NAME` checks and saves them. Then delete the files: Countersign never does.
+
+**For SQL Server there are two ways to save the files.** PowerShell (`Invoke-Sqlcmd` piped to `Export-Csv`) quotes every value and saves UTF-8, so
+it is the safer one. Management Studio works too, once its option to include column headers is on. **(To confirm:** the whole PowerShell command
+hasn't been run on a real server. Its `Export-Csv` half was tested on Windows PowerShell 5.1.)
+
+**The SQL hasn't been run on a real warehouse yet.** Try it in your own Snowflake trial or a local SQL Server before you send it to anyone.
+
+### What is checked
+
+The first problem stops the import, and nothing is saved.
+
+| Check | Refused when |
+|---|---|
+| The file | it isn't a `.csv` directly in the folder, it is a link, or it is larger than its rows could need |
+| The header | the columns aren't exactly the ones asked for. One extra column refuses the file before any row is read |
+| The question | it answers other SQL than Countersign prints now, another warehouse, or the same question as another file |
+| The rows | there are more or fewer than the file itself says. This catches a tool that cuts a result off |
+| Each value | a yes or no, count, time or kind isn't in its form, or a name is too long or has a line break |
+
+- **A message never repeats what a file holds.** It gives the file's place in the list, in order of name, and what to do.
+- **A missing file isn't an error.** That part is "not checked".
+- **Changed settings need a new export:** a file belongs to the exact SQL, limits and databases it was printed with.
+- **Procedures aren't included,** so there are no possible builders from an export: "not checked: an export doesn't include procedures".
+
+### How it is dated and marked
+
+- **The date is the warehouse's own clock,** written by the SQL into every row. It is never the file's date or the day of the import, so an old export
+  never looks fresh. Past `max_age_hours` it isn't used.
+- **The oldest file gives the date.** Files more than 24 hours apart are refused.
+- **An older export never replaces newer answers.**
+- **The view, the commands and the Status screen say "exported by an admin on ...",** and that Countersign didn't run the SQL and can't tell whether
+  a file was edited. Made-up answers say "made up". A table can still be Traced from an export, as it can from a dbt manifest or a load record.
+
 ## For the SQL Server admin
+
+This is for a login of Countersign's own, which a live read would need. An export doesn't.
 
 `--setup-sql` prints this for each database:
 
@@ -191,6 +240,8 @@ Snowflake has the same keys, except `max_procedures`, and four of its own:
 Microsoft's documentation and haven't been tried on a real server yet.
 
 ## For the Snowflake admin
+
+This too is for a login of Countersign's own. An export doesn't need it, and creates nothing.
 
 `--setup-sql` prints the whole script:
 

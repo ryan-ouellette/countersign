@@ -257,7 +257,7 @@ class Shown(Base):
         self.sql(fw.database(["dbo.T"], procedures={"dbo.p": ["dbo.T"]}))
         code, out = command(self.project, "--counts")
         self.assertEqual(code, 0)
-        self.assertIn("Warehouse 1 (SQL Server, read 2026-01-02 00:00 UTC): 1 table and view", out)
+        self.assertIn("Warehouse 1 (SQL Server, made up, as of 2026-01-02 00:00 UTC): 1 table and view", out)
         self.assertEqual(out.count("read 1 of 1 procedure"), 1, "said once")
         for name in ("dbo", "Test", "test-dw"):
             self.assertNotIn(name, out)

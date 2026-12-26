@@ -7,8 +7,11 @@
     SNOWFLAKE_VIEWS    what each of the admin's views holds: only the columns the five reads use
     SNOWFLAKE_GRANTS   what a Snowflake admin runs once
     statements_for(reader, through)   the statements one warehouse in settings would get
+    exports_for(entry)                the same reads for a warehouse's own admin to run by hand, limits filled in, each in one fixed
+                                      wrapper that makes a result file say what it is, when it was true and how many rows it should have
+    export_script(entry)              what scan_warehouse.py --export-sql prints: a note for the admin, how to save the files, the SQL
 
-Nothing sends these yet: a live client is a later step. Hard rule (R-100): no statement asks for the text of a query, a view or a
+Countersign sends none of these: a live client is a later step. Hard rule (R-100): no statement asks for the text of a query, a view or a
 procedure, for an error message, for a person's name or for a row of a table. So every statement lists its columns by name, reads
 catalog views only, and stops at a row limit. The limit asked for is one more than the setting, so that a cut-off answer is
 noticed. A safety check parses each statement and compares it with these rules.
@@ -18,7 +21,11 @@ Text only: no file, no network, nothing from the AI side.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from typing import Any, Mapping
+
+from .fingerprint import sha256_text
 
 OBJECTS, DEPENDENCIES, SYNONYMS, BUILDERS = "objects", "dependencies", "synonyms", "possible_builders"
 DATABASES, WRITES, LOADS = "databases", "writes", "loads"
@@ -104,7 +111,7 @@ ORDER BY 1, 2, 3 LIMIT :max_rows""",
     Statement(DATABASES, """\
 SELECT database_name, type
 FROM COUNTERSIGN.LINEAGE.DATABASE_KINDS
-WHERE deleted IS NULL
+WHERE database_name IN (:databases) AND deleted IS NULL
 ORDER BY 1 LIMIT :max_rows""", ("database_name", "type"), "account"),
     Statement(DEPENDENCIES, """\
 SELECT referencing_database, referencing_schema, referencing_object_name, referencing_object_domain,
@@ -179,3 +186,122 @@ GRANT SELECT ON sys.sql_expression_dependencies TO countersign_reader;
 -- Nothing else: no db_datareader, and no SELECT on a schema or a table."""
 
 GRANTS = {"sqlserver": SQLSERVER_GRANTS, "snowflake": SNOWFLAKE_GRANTS}
+
+
+# ---------------------------------------------------------------- for an admin to run by hand
+
+FLAGS = ("is_caller_dependent", "is_ambiguous", "found")
+COUNTS = ("writes", "files")
+TIMES = ("created", "last_altered", "last_written", "last_loaded")
+ABOUT = ("asked", "asked_in", "exported_at", "total_rows")               # what the wrapper adds, in front of the statement's own columns
+EXPORTED_PARTS = {"sqlserver": (OBJECTS, DEPENDENCIES, SYNONYMS), "snowflake": (OBJECTS, DATABASES, DEPENDENCIES, WRITES, LOADS)}
+_VALUE = re.compile(r"(?<![:\w])[:@](databases|max_rows|history_days)\b")
+
+
+@dataclass(frozen=True)
+class Export:
+    part: str
+    asked: str                         # the part, and a hash of the exact SQL and the warehouse's name in settings
+    text: str
+    columns: tuple[str, ...]           # the file's columns, in order
+
+
+def _wrapped(reader: str, column: str) -> str:
+    """One column as a file should hold it: never NULL, and a time as fixed text, because each tool writes those its own way."""
+    if column in FLAGS:
+        value = f"COALESCE(CAST(r.{column} AS int), 0)"
+    elif column in COUNTS:
+        value = f"COALESCE(r.{column}, 0)"
+    elif column in TIMES:
+        value = f"""COALESCE(TO_VARCHAR(CONVERT_TIMEZONE('UTC', r.{column}), 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')"""
+    else:
+        value = f"COALESCE(r.{column}, '')"
+    return f"{value} AS {column}"
+
+
+def exports_for(entry: Mapping[str, Any]) -> dict[str, Export]:
+    """The reads one warehouse's admin runs by hand. For Snowflake straight from its system views, so that nothing has to be made.
+    An empty answer still gives one row, with total_rows 0. Procedures are left out: they need one call each."""
+    reader, settings = entry["reader"], entry["read"]
+    given = {"max_rows": str(int(settings["max_rows"]) + 1), "history_days": str(int(settings.get("history_days") or 0)),
+             "databases": ", ".join("'" + d.replace("\\", "\\\\").replace("'", "''") + "'" for d in settings["databases"])}
+    where, clock = ("DB_NAME()", "CONVERT(varchar(19), SYSUTCDATETIME(), 126) + 'Z'") if reader == "sqlserver" else \
+        ("''", """TO_VARCHAR(CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP()), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')""")
+    out = {}
+    for part in EXPORTED_PARTS[reader]:
+        statement = statements_for(reader, "account_usage")[part]
+        inner = _VALUE.sub(lambda m: given[m.group(1)], statement.text).replace(
+            "\nFROM ", ",\n       COUNT(*) OVER () AS total_rows\nFROM ", 1)
+        rest = (f"{where} AS asked_in,\n       {clock} AS exported_at,\n       COALESCE(r.total_rows, 0) AS total_rows,\n       "
+                + ",\n       ".join(_wrapped(reader, c) for c in statement.columns)
+                + f"\nFROM (SELECT 1 AS one) AS always_one_row LEFT JOIN (\n{inner}\n) AS r ON 1 = 1;")
+        asked = f"{part}:{sha256_text(chr(10).join((reader, entry['name'], part, rest)))[len('sha256:'):][:12]}"
+        out[part] = Export(part, asked, f"SELECT '{asked}' AS asked, {rest}", (*ABOUT, *statement.columns))
+    return out
+
+
+_READS = {
+    "sqlserver": {OBJECTS: "the names and kinds of tables, views, procedures, functions and synonyms",
+                  DEPENDENCIES: "which objects each view and function reads, by name",
+                  SYNONYMS: "each synonym, and the name of the object it stands for"},
+    "snowflake": {OBJECTS: "the names and kinds of tables and views, and when each was made and last changed",
+                  DATABASES: "of the databases in settings, whether each is this account's own or a share",
+                  DEPENDENCIES: "which objects each view reads, by name",
+                  WRITES: "which table was written from which, how many times, and when last ({days} days, the whole account)",
+                  LOADS: "which stage each table was loaded from, how many files, and when last ({days} days)"}}
+
+
+def _plain(text: str) -> str:
+    """One line of a comment: nothing that could end it and start a statement."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def _saving_sqlserver(databases: list[str]) -> list[str]:
+    def quoted(text: str) -> str:
+        return "'" + _plain(text).replace("'", "''") + "'"
+    return [
+        f"Run each statement in {'this database' if len(databases) == 1 else 'each of these databases'}: {', '.join(databases)}",
+        f"That makes {len(databases) * len(EXPORTED_PARTS['sqlserver'])} files. Pick one way:", "",
+        "A. PowerShell, with Microsoft's SqlServer module (to confirm: this command hasn't been run on a real server yet).",
+        "   It quotes every value and saves UTF-8, so it is the safer way. Save each statement in C:\\export as UTF-8:",
+        "   " + ", ".join(f"{p}.sql" for p in EXPORTED_PARTS["sqlserver"]) + ". Put your server's name in, and run:", "",
+        f"     foreach ($database in {', '.join(map(quoted, databases))}) {{",
+        f"       foreach ($part in {', '.join(map(quoted, EXPORTED_PARTS['sqlserver']))}) {{",
+        "         Invoke-Sqlcmd -ServerInstance 'YOUR-SERVER' -Database $database -InputFile \"C:\\export\\$part.sql\" |",
+        "           Export-Csv -Path \"C:\\export\\$database-$part.csv\" -NoTypeInformation -Encoding UTF8",
+        "       }", "     }", "",
+        "   It signs in with your Windows account. Version 22 and later of the module also checks the server's certificate.", "",
+        "B. SQL Server Management Studio. First turn on Tools > Options > Query Results > SQL Server > Results to Grid >",
+        "   \"Include column headers when copying or saving the results\", and open a new query window. Run one statement,",
+        "   right-click the result, and choose \"Save Results As\" (CSV)."]
+
+
+def export_script(entry: Mapping[str, Any]) -> str:
+    """Everything the admin gets, as one text. Every line that isn't SQL is a comment."""
+    reader, settings, exports = entry["reader"], entry["read"], exports_for(entry)
+    databases = [_plain(d) for d in settings["databases"]]
+    note = [f"For the admin of: {_plain(entry['label'])}", "",
+            "WHAT THIS IS", f"{len(exports)} SELECT statements that show where tables come from. They change nothing and create nothing.", "",
+            "WHAT EACH ONE READS: names, kinds, times and counts",
+            *(f"  {i}. {part}: {_READS[reader][part].format(days=settings.get('history_days'))}" for i, part in enumerate(exports, 1)), "",
+            "WHAT NONE OF THEM READS",
+            "  - rows of your tables",
+            "  - the text of queries",
+            "  - the code of views, procedures or functions",
+            "  - error messages",
+            "  - people: no user names and no owners. But names are kept as they are, so a table, a folder or a personal database that is",
+            "    itself named after a person shows that name. Look for it when you check the files", "",
+            "CHECK BEFORE YOU SEND",
+            "  The results are plain CSV files. Open them in a text editor and read everything in them before you send them.",
+            "  Leave out a whole file if you'd rather not share it: what it would have shown is then \"not checked\".",
+            "  Please don't change a file or save it from Excel, which can turn a name into a date: it would be refused.", "",
+            "HOW TO SAVE THE RESULTS",
+            *(_saving_sqlserver(databases) if reader == "sqlserver" else [
+                "Run each statement in a Snowflake worksheet, with a role that can read SNOWFLAKE.ACCOUNT_USAGE, and download each result as CSV.",
+                f"That makes {len(exports)} files. The history needs Enterprise edition: on Standard, leave out {WRITES}.",
+                "Some accounts save only the first 10,000 rows. Such a file is noticed and refused."]),
+            "File names don't matter: each file says what it is."]
+    out = "\n".join(f"-- {line}".rstrip() for line in note)
+    for i, (part, export) in enumerate(exports.items(), 1):
+        out += f"\n\n-- {i} of {len(exports)}: {part}\n{export.text}"
+    return out

@@ -424,7 +424,8 @@ class SnowflakeCommand(Lineage):
         read = parsed(fw.account(["dbo.T"], loads=[("dbo.T", "DW.dbo.FILES")]))
         for hours, lineage in ((25, lg.COULDNT), (1, lg.TRACED)):
             record = store.record_of("test-dw", read, stand_in=False)
-            store.save(self.project, {**record, "finished_at": store.now_text(dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours))})
+            record["read"]["read_at"] = store.now_text(dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours))
+            store.save(self.project, record)
             self.assertEqual(self.rows()["T"].lineage, lineage)
 
     def test_the_second_organization_turns_it_on_from_settings_alone(self):

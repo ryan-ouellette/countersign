@@ -5,7 +5,9 @@ as the Service scans (scan_store, where=WAREHOUSE_DIR).
     save(project, record)          refused unless git ignores the file, or when a secret or token is in the text
     latest_for(project, reader, name)   the newest real read of one warehouse. A made-up one is never taken for a real one
     prune(project, keep)           keeps `keep` reads per warehouse, and each one's newest complete read
-    usable(saved, max_age_hours, now)   the read, or why lineage can't use it ("not checked", never a guess)
+    usable(saved, max_age_hours, now)   the read, or why lineage can't use it ("not checked", never a guess). Its age is counted
+                                   from when the answers were true, not from when they were saved: an old export stays old
+    newer_than(saved, read)        whether a saved read holds newer answers than this one
 
 Never the ledger and never AI: a read names an organization's tables, so it stays on this machine.
 """
@@ -19,10 +21,10 @@ from typing import Any, Iterable, Mapping
 from . import scan_store
 from .fingerprint import fingerprint
 from .project import Project
-from .warehouse import READ_AGAIN, WarehouseRead
+from .warehouse import EXPORT_AGAIN, WarehouseRead, moment
 
 WAREHOUSE_DIR = Path("scans") / "warehouse"
-READ_FORMAT = 2                                      # 2: a Snowflake read's history (L2, commit 2)
+READ_FORMAT = 3                                      # 2: a Snowflake read's history (L2, commit 2). 3: how it was made
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -67,18 +69,28 @@ def lock(project: Project):
     return scan_store.run_lock(project, WAREHOUSE_DIR, "warehouse read")
 
 
+def newer_than(saved: Mapping[str, Any] | None, read: WarehouseRead) -> bool:
+    """A saved read whose date can't be told is no reason to refuse a new one."""
+    held = saved.get("read") if saved else None
+    at = moment(held.get("newest") or held.get("read_at")) if isinstance(held, dict) else None
+    new = moment(read.newest or read.read_at)
+    return at is not None and new is not None and at > new
+
+
 def usable(saved: Mapping[str, Any] | None, max_age_hours: int, databases: list[str],
            now: dt.datetime | None = None) -> tuple[WarehouseRead | None, str | None]:
     if saved is None:
-        return None, f"it hasn't been read yet: {READ_AGAIN}"
+        return None, f"it hasn't been read yet: {EXPORT_AGAIN}"
     try:
-        finished = dt.datetime.strptime(str(saved["finished_at"]), _TIME).replace(tzinfo=dt.timezone.utc)
         if saved["read_format"] != READ_FORMAT:
             raise ValueError
         read = WarehouseRead.from_dict(saved["read"])
+        at = moment(read.read_at)
+        if at is None:
+            raise ValueError
     except (KeyError, TypeError, ValueError, AttributeError):
-        return None, f"its newest read isn't in a form Countersign knows: {READ_AGAIN}"
-    if (now or dt.datetime.now(dt.timezone.utc)) - finished > dt.timedelta(hours=max_age_hours):
-        return None, f"it was last read more than {max_age_hours} hours ago (max_age_hours): {READ_AGAIN}"
+        return None, f"its newest read isn't in a form Countersign knows: {EXPORT_AGAIN}"
+    if (now or dt.datetime.now(dt.timezone.utc)) - at > dt.timedelta(hours=max_age_hours):
+        return None, f"its newest answers are from more than {max_age_hours} hours ago (max_age_hours): {EXPORT_AGAIN}"
     read.databases = list(databases)                 # what settings ask for now: one that wasn't read then is not known
     return read, None

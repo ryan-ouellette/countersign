@@ -685,7 +685,7 @@ commit stages named files only: never your note in `service_scan.md`, never `Req
   dbt projects needs a list there: a small change that I'd put in that step.
 - **Answers exported by an admin.** The client's admin could run the printed SQL and hand over the result files, so Countersign would need no login. It
   reuses the same parsers, and may be the easiest way into a careful company. **A candidate for the step right after commit 3,** because a careful client
-  may prefer it to giving Countersign a login.
+  may prefer it to giving Countersign a login. **Built:** `lineage_warehouse_files.md`.
 
 ### 13.7 Risks
 

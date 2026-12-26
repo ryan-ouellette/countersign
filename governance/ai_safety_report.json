@@ -1,10 +1,10 @@
 {
-  "checked_at": "2026-12-25T23:50:41",
+  "checked_at": "2026-12-26T01:14:12",
   "policy_sha256": "6b3e75fe035a4aeb",
-  "passed": 211,
+  "passed": 213,
   "failed": 0,
   "not_checked": 0,
-  "total": 211,
+  "total": 213,
   "results": [
     {
       "group": "leaks",
@@ -130,7 +130,7 @@
       "check": "countersign_core imports nothing from the AI gateway",
       "status": "passed",
       "passed": true,
-      "detail": "90 core modules import cleanly without loading the gateway or the drafting script"
+      "detail": "91 core modules import cleanly without loading the gateway or the drafting script"
     },
     {
       "group": "structure",
@@ -389,7 +389,7 @@
       "check": "email addresses in the repo: listed signers anywhere, reserved example domains only in fixtures/ and tests/",
       "status": "passed",
       "passed": true,
-      "detail": "558 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
+      "detail": "561 files: no address except listed signers', and reserved example domains only under fixtures/ and tests/; 7 planted cases behave"
     },
     {
       "group": "connectors",
@@ -1362,7 +1362,7 @@
       "check": "a second organization works from settings alone, and no organization's names are in the code",
       "status": "passed",
       "passed": true,
-      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 118 scripts"
+      "detail": "4 tables, 4 statuses from its own settings; 50 warehouse, source and team names looked for in 119 scripts"
     },
     {
       "group": "lineage",
@@ -1460,7 +1460,21 @@
       "check": "the warehouse code can't connect to anything, and nothing on the AI side loads it",
       "status": "passed",
       "passed": true,
-      "detail": "7 files: no driver, network library or file read of their own, and no --live; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of them"
+      "detail": "8 files: no driver or network library, no --live, and one place that opens a file: an admin's export, read only; ai_gateway, draft_catalog, draft_metric, draft_model, mcp_server load none of them"
+    },
+    {
+      "group": "lineage",
+      "check": "the SQL an admin runs by hand is the same fixed statements in one fixed wrapper, and its note says what they never read",
+      "status": "passed",
+      "passed": true,
+      "detail": "8 printed statements: each the fixed one with its limits filled in, a total and four columns that say what it is; the note is comments only"
+    },
+    {
+      "group": "lineage",
+      "check": "an exported file that holds more than was asked for is refused, and nothing in it is saved or shown",
+      "status": "passed",
+      "passed": true,
+      "detail": "12 files with code, literals or a person planted in them: each refused, nothing saved, and no message, graph or page repeats any of it"
     },
     {
       "group": "lineage",

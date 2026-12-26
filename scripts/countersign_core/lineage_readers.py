@@ -232,7 +232,7 @@ def _read_itself(project: Project, wh: Warehouse, entry: dict, now: dt.datetime 
         try:
             saved = warehouse_store.latest_for(project, wh.reader, wh.name)
         except warehouse_store.scan_store.ScanStoreError:
-            wh.read_problem = f"its newest read can't be opened: {warehouse.READ_AGAIN}"
+            wh.read_problem = f"its newest read can't be opened: {warehouse.EXPORT_AGAIN}"
         else:
             wh.read, wh.read_problem = warehouse_store.usable(saved, settings["max_age_hours"], wh.databases, now)
     if wh.read is None:
@@ -710,7 +710,8 @@ class _Builder:
     def _what_built(self, wh: Warehouse | None, loaded: bool = False, dbt_source: bool = False, found: Found | None = None,
                     at: Name | None = None) -> list[tuple[str, str, str]]:
         """(question, Yes, No or Not checked, why) about one warehouse table no dbt model builds. No is said only where
-        Countersign looked. found, at: what the warehouse's reader says it is, and its name; without a reader, only what the records say."""
+        Countersign looked. found, at: what the warehouse's reader says it is, and its name; without a reader, only what the records say.
+        An answer that comes from an admin's export says so."""
         def asked(question: str, there: bool, problem: str | None, what: str, no: str) -> tuple[str, str, str]:
             return (question, "No", no) if there and not problem else (question, "Not checked", problem or f"no {what} in settings")
         dbt = asked("Built by a dbt model?", bool(wh and wh.has_dbt), wh.dbt_problem if wh else None, "dbt manifest",
@@ -736,8 +737,18 @@ class _Builder:
             wrote = ("Not checked", f"it's {'in a share' if found.kind == TABLE else 'no plain table'}, so this account's history doesn't show it")
             load = load if load[1] == "Yes" else (load[0], *wrote)
         else:
+            recorded = load
             wrote, load = self._in_history(wh, found.name, load)
-        return [dbt, seen, (written, *wrote), load] + ([(share, *self._shared(wh, at))] if wh.reader == "snowflake" else [])
+            load = self._marked(wh, load) if load != recorded else load
+        return [dbt, self._marked(wh, seen), self._marked(wh, (written, *wrote)), load] + (
+            [self._marked(wh, (share, *self._shared(wh, at)))] if wh.reader == "snowflake" else [])
+
+    @staticmethod
+    def _marked(wh: Warehouse, answer: tuple[str, str, str]) -> tuple[str, str, str]:
+        question, said, why = answer
+        if said == "Not checked" or wh.read.how != warehouse.EXPORTED:
+            return answer
+        return question, said, f"{why} (from an admin's export, {wh.read.read_at[:10]})"
 
     @staticmethod
     def _shared(wh: Warehouse, at: Name) -> tuple[str, str]:

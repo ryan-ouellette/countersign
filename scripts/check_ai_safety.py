@@ -7549,7 +7549,8 @@ def _():
 
 # ---- lineage, what a warehouse says about itself (L2, commits 1 and 2)
 
-WAREHOUSE_MODULES = ("warehouse", "warehouse_answers", "warehouse_sql", "warehouse_sqlserver", "warehouse_snowflake", "warehouse_store")
+WAREHOUSE_MODULES = ("warehouse", "warehouse_answers", "warehouse_sql", "warehouse_sqlserver", "warehouse_snowflake", "warehouse_store",
+                     "warehouse_files")
 # Every catalog view and function a statement may read, and nothing else.
 WAREHOUSE_VIEWS = {"sys.objects", "sys.schemas", "sys.sql_expression_dependencies", "sys.synonyms", "sys.dm_sql_referenced_entities"}
 # Where SQL Server keeps the text of code. No script may name one, not even to refuse it (this file does).
@@ -7940,7 +7941,8 @@ def _():
     for stand_in, hours in ((None, 0), (True, 0), (False, 25), (False, 1)):
         if stand_in is not None:
             record = warehouse_store.record_of("test-dw", read, stand_in=stand_in)
-            warehouse_store.save(project, {**record, "finished_at": warehouse_store.now_text(now - timedelta(hours=hours))})
+            record["read"]["read_at"] = warehouse_store.now_text(now - timedelta(hours=hours))       # saved now: only the answers are old
+            warehouse_store.save(project, record)
         found.append(sorted(r.lineage for r in lr.run(project, now).rows))
     assert found == [["Couldn't check"] * 2] * 3 + [["Broken chain", "Traced"]], found
     return f"{len(cases) - 1} ways an answer can fall short, and {len(needs) * 3} on Snowflake, each with and without a declared source, and " \
@@ -7952,6 +7954,7 @@ def _():
     import subprocess
     drivers = {"pyodbc", "pymssql", "mssql_python", "pytds", "snowflake", "sqlalchemy", "adbc_driver_manager", "duckdb", "ctypes", "subprocess"}
     files = [f"countersign_core/{m}.py" for m in WAREHOUSE_MODULES] + ["scan_warehouse.py"]
+    opened = []
     for rel in files:
         for node in ast.walk(ast.parse((SCRIPTS / rel).read_text(encoding="utf-8"))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
@@ -7960,7 +7963,12 @@ def _():
                     f"{rel} imports {n}"
             if isinstance(node, ast.Call):
                 name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-                assert name not in ("open", "read_text", "read_bytes", "urlopen", "getenv", "import_module", "__import__"), f"{rel} calls {name}"
+                if name == "open" and rel == "countersign_core/warehouse_files.py":        # an exported file, read only
+                    opened.append(ast.unparse(node))
+                    continue
+                assert name not in ("open", "read_text", "read_bytes", "write_text", "write_bytes", "unlink", "urlopen", "getenv", "import_module",
+                                    "__import__"), f"{rel} calls {name}"
+    assert opened == ["open(path, 'r', encoding='utf-8-sig', errors='strict', newline='')"], f"exported files are opened by {opened}"
     loaded = _loaded_by("scan_warehouse")
     bad = loaded & {*AI_SCRIPTS, *drivers - {"ctypes", "subprocess"}, "anthropic", "google.genai", "requests", "httpx", "http.client", "streamlit",
                     *(f"countersign_core.{m}" for m in PERSON_MODULES)}
@@ -7969,7 +7977,97 @@ def _():
     assert not reached, f"the AI side loads {sorted(reached)}"
     run = subprocess.run([sys.executable, str(SCRIPTS / "scan_warehouse.py"), "--read", "--live"], capture_output=True, text=True, timeout=120)
     assert run.returncode == 2 and "--live" in run.stderr, "scan_warehouse.py knows --live before the owner agreed to it"
-    return f"{len(files)} files: no driver, network library or file read of their own, and no --live; {', '.join(AI_SCRIPTS)} load none of them"
+    return f"{len(files)} files: no driver or network library, no --live, and one place that opens a file: an admin's export, read only; {', '.join(AI_SCRIPTS)} load none of them"
+
+
+@check("lineage", "the SQL an admin runs by hand is the same fixed statements in one fixed wrapper, and its note says what they never read")
+def _():
+    import sqlglot
+    from sqlglot import exp
+    _fake_powerbi()
+    from tests import fake_warehouse as fw
+    from countersign_core import warehouse_sql as ws
+    system = {f"snowflake.account_usage.{source}" for source, _ in SNOWFLAKE_READS.values()}
+    count = 0
+    for entry, dialect, places in ((fw.WAREHOUSE, "tsql", WAREHOUSE_VIEWS), (fw.SNOW, "snowflake", system)):
+        exports, fixed = ws.exports_for(entry), ws.statements_for(entry["reader"], "account_usage")
+        assert tuple(exports) == ws.EXPORTED_PARTS[entry["reader"]] and ws.BUILDERS not in exports, f"other statements: {list(exports)}"
+        script = ws.export_script(entry)
+        code = "\n".join(line for line in script.splitlines() if not line.startswith("--")).strip()
+        assert re.sub(r"\s+", " ", code) == re.sub(r"\s+", " ", " ".join(e.text for e in exports.values())), "the script holds other SQL"
+        note = script[:script.index("SELECT '")]
+        for words in ("rows of your tables", "the text of queries", "the code of views", "error messages", "people: no user names", "Open them"):
+            assert words in note, f"the note doesn't say: {words}"
+        for part, e in exports.items():
+            count += 1
+            parsed = [p for p in sqlglot.parse(e.text, read=dialect) if p is not None]
+            assert len(parsed) == 1 and isinstance(parsed[0], exp.Select), f"{part}: not one SELECT"
+            tree = parsed[0]
+            assert not [x for x in tree.find_all(exp.Star) if not isinstance(x.parent, exp.Count)], f"{part}: SELECT *"
+            assert tuple(c.alias_or_name.lower() for c in tree.expressions) == e.columns == (*ws.ABOUT, *fixed[part].columns), f"{part}: columns"
+            read = {".".join(x for x in (t.catalog, t.db, t.name or t.this.name) if x).lower() for t in tree.find_all(exp.Table)}
+            assert read and read <= places, f"{part} reads {read}"
+            assert not re.search(r"(?<![:\w])[:@](databases|max_rows|history_days|procedure)", e.text), f"{part}: a limit isn't filled in"
+            inner = e.text[e.text.index("LEFT JOIN (") + len("LEFT JOIN ("):e.text.rindex(") AS r")].strip()
+            assert inner.count(",\n       COUNT(*) OVER () AS total_rows") == 1, f"{part}: no total"
+            given = {"max_rows": "1001", "history_days": "90", "databases": ", ".join(f"'{d}'" for d in entry["read"]["databases"])}
+            again = re.sub(r"(?<![:\w])[:@](databases|max_rows|history_days)\b", lambda m: given[m.group(1)], fixed[part].text)
+            assert inner.replace(",\n       COUNT(*) OVER () AS total_rows", "") == again, f"{part}: not the fixed statement"
+            for word in (*SNOWFLAKE_NEVER, *WAREHOUSE_CODE):
+                assert word not in e.text.lower(), f"{part} names {word}"
+    return f"{count} printed statements: each the fixed one with its limits filled in, a total and four columns that say what it is; the note is comments only"
+
+
+@check("lineage", "an exported file that holds more than was asked for is refused, and nothing in it is saved or shown")
+def _():
+    import contextlib
+    import datetime as dt
+    import io
+    import os
+    from unittest import mock
+    _fake_powerbi()
+    from tests import fake_lineage as fl, fake_warehouse as fw
+    from countersign_core import lineage_draw, lineage_rules as lr, lineage_view, warehouse_files, warehouse_store
+    from countersign_core.project import ROOT_VARIABLE
+    import scan_warehouse
+    at = warehouse_store.now_text(dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1))
+    entry = fw.saved_by_admin(fw.WAREHOUSE)
+    project = _scan_project("warehouse_files_planted")
+    fl.set_up(project, settings_edit.set_value, {"T": fl.db("T"), "V": fl.db("V")}, warehouses=[entry])
+    folder = project.root / warehouse_files.FILES_DIR / entry["name"]
+    code, literal, person = fw.PLANTED[0], f"UPDATE t SET x = '{fw.PLANTED[1]}'", fw.PLANTED[3]
+
+    def extra(lines):
+        for i, line in enumerate(lines):
+            line.append("query_text" if not i else code)
+
+    def put(row, column, value):
+        return lambda lines: lines[row].__setitem__(column, value)
+    broken = {"an extra column": extra, "an extra column named after data": lambda lines: [line.append(person) for line in lines],
+              "no header": lambda lines: (lines.pop(0), lines[0].__setitem__(5, code)), "text as a kind": put(1, 6, literal),
+              "a line break": put(1, 5, f"{code}\n{literal}"), "a long value": put(1, 5, f"{literal} " * 9), "another question": put(1, 0, code),
+              "another database": put(1, 1, person), "a date in words": put(1, 2, code), "text as a total": put(1, 3, literal),
+              "one more value": lambda lines: lines[1].append(literal), "cut off": lambda lines: (lines[1].__setitem__(5, code), lines.pop())}
+    out = io.StringIO()
+    with mock.patch.dict(os.environ, {ROOT_VARIABLE: str(project.root), "CI": "", "TF_BUILD": ""}), contextlib.redirect_stdout(out):
+        for name, change in broken.items():
+            files = fw.exported(entry, {"DW": fw.database(["dbo.T"], {"dbo.V": ["dbo.T"]})}, at)
+            change(files["objects", "DW"])
+            fw.save_export(folder, files)
+            assert any(word in (folder / "DW-objects.csv").read_text(encoding="utf-8-sig") for word in fw.PLANTED), f"{name}: nothing is planted"
+            with mock.patch("sys.argv", ["scan_warehouse.py", "--import", "--where", entry["name"]]):
+                try:
+                    scan_warehouse.main()
+                except SystemExit as e:
+                    assert e.code == 1, f"{name}: imported"
+            assert not warehouse_store.runs(project), f"{name}: something was saved"
+    report = lr.run(project)
+    shown = out.getvalue() + json.dumps(report.as_dict()) + lineage_draw.page(lineage_view.build(report))
+    assert out.getvalue().count("nothing was saved") == len(broken), "a file wasn't refused for what is in it"
+    for word in fw.PLANTED:
+        assert word not in shown, f"{word} is shown"
+    assert "query_text" not in out.getvalue(), "a column's name is shown"
+    return f"{len(broken)} files with code, literals or a person planted in them: each refused, nothing saved, and no message, graph or page repeats any of it"
 
 
 # ---- lineage, the view (L1, commit 4)

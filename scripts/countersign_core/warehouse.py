@@ -7,6 +7,7 @@
     filled_by(name)    Snowflake: every write and load of a table in the history that was read, or why that isn't known
     possible_builders(...)   procedures whose code changes a table. A note for a person, never evidence that one ran
     procedures_line()  "read 340 of 340 procedures", so that a partial read is visible at a glance
+    how, mark()        where the answers came from: made up, or exported by the warehouse's own admin. Shown wherever they are used
     recorded(project, entry)   made-up answers in a folder named in settings, read as a warehouse's own would be
 
 Every answer can be "not known". A part that is missing, refused or cut off by the row limit makes everything that depends on it
@@ -37,6 +38,8 @@ SHARE, OWN, PERSONAL_DATABASE = "share", "own", "personal"       # where a Snowf
 HISTORY_LAG = dt.timedelta(hours=3)                  # how late Snowflake's history can be
 LOAD_LAG = dt.timedelta(days=2)                      # and a load of a small table
 READ_AGAIN = "run python scripts/scan_warehouse.py --read"
+EXPORT_AGAIN = "ask its admin for an export (python scripts/scan_warehouse.py --export-sql prints what to run), then run it with --import"
+MADE_UP, EXPORTED = "made up", "exported"             # how a read was made. A live one comes later
 
 
 @dataclass(frozen=True, order=True)
@@ -108,7 +111,7 @@ def moment(text: Any) -> dt.datetime | None:
 class WarehouseRead:
     reader: str
     databases: list[str]                             # as settings list them; the first is the main one
-    read_at: str                                     # when it was read
+    read_at: str                                     # when its answers were true: of an export, its oldest file
     parts: dict[str, dict[str, Part]] = field(default_factory=dict)          # database -> part -> Part
     objects: dict[Name, str] = field(default_factory=dict)
     reads: dict[Name, list[Source]] = field(default_factory=dict)
@@ -119,6 +122,8 @@ class WarehouseRead:
     dates: dict[Name, tuple[str, str]] = field(default_factory=dict)         # Snowflake: table -> (created, last altered)
     unplaced: int = 0                                                        # writes whose table couldn't be told
     history_days: int | None = None                                          # Snowflake: how far back the history goes
+    how: str = MADE_UP
+    newest: str = ""                                                         # of an export: its newest file
     _by_low: dict[tuple[str, str, str], list[Name]] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -186,9 +191,20 @@ class WarehouseRead:
 
     @property
     def window(self) -> tuple[dt.datetime, dt.datetime] | None:
-        """The history this read can speak for."""
+        """The history this read can speak for. Of files exported at different times, only what every one of them covers."""
+        at, newest = moment(self.read_at), moment(self.newest or self.read_at)
+        return None if at is None or newest is None or self.history_days is None else (
+            newest - dt.timedelta(days=self.history_days), at - HISTORY_LAG)
+
+    def mark(self) -> str:
+        """Where the answers came from, and when they were true."""
         at = moment(self.read_at)
-        return None if at is None or self.history_days is None else (at - dt.timedelta(days=self.history_days), at - HISTORY_LAG)
+        when = f"{at:%Y-%m-%d %H:%M} UTC" if at else "a time that isn't known"
+        return f"exported by an admin on {when}" if self.how == EXPORTED else f"made up, as of {when}"
+
+    def caution(self) -> str:
+        return ("The files passed Countersign's checks. Countersign didn't run the SQL itself, and can't tell whether a file was "
+                "edited") if self.how == EXPORTED else ""
 
     def window_line(self) -> str:
         w = self.window
@@ -236,6 +252,8 @@ class WarehouseRead:
         if unknown:
             return "how many procedures there are isn't known: the list of objects wasn't read in full"
         done, listed = self.procedures_read
+        if listed and self.how == EXPORTED:
+            return f"not checked: an export doesn't include procedures, and it has {listed}"
         return "it has no procedures" if not listed else f"read {done} of {listed} procedure{'' if listed == 1 else 's'}"
 
     def problems(self) -> list[str]:
@@ -284,7 +302,7 @@ class WarehouseRead:
                                                         **({"stage": given(w.stage)} if w.stage else {})} for w in found]}
                        for n, found in sorted(self.filled.items())],
             "unplaced": self.unplaced, "history_days": self.history_days}
-        return {"reader": self.reader, "databases": self.databases, "read_at": self.read_at, **history,
+        return {"reader": self.reader, "databases": self.databases, "read_at": self.read_at, "how": self.how, "newest": self.newest, **history,
                 "parts": {d: {p: {"state": x.state, **({"why": x.why} if x.why else {})} for p, x in sorted(parts.items())}
                           for d, parts in sorted(self.parts.items())},
                 "objects": [[*triple(n), k] for n, k in sorted(self.objects.items())],
@@ -299,7 +317,7 @@ class WarehouseRead:
         """Raises KeyError, TypeError or ValueError when it isn't in the form as_dict() writes."""
         def source(s: Mapping[str, Any]) -> Source:
             return Source(s.get("database"), s.get("schema"), s["name"], s.get("server"), s.get("problem"), bool(s.get("personal")))
-        if data["reader"] not in PARTS:
+        if data["reader"] not in PARTS or data["how"] not in (MADE_UP, EXPORTED):
             raise ValueError
         history = {} if data["reader"] != "snowflake" else {
             "origins": dict(data["origins"]), "dates": {Name(d, s, n): (c, a) for d, s, n, c, a in data["dates"]},
@@ -312,7 +330,8 @@ class WarehouseRead:
                    {Name(d, s, n): k for d, s, n, k in data["objects"]},
                    {Name(*r["object"]): [source(s) for s in r["sources"]] for r in data["reads"]},
                    {Name(*b["table"]): [Name(*p) for p in b["procedures"]] for b in data["builders"]},
-                   {d: (int(v[0]), int(v[1])) for d, v in data["procedures"].items()}, **history)
+                   {d: (int(v[0]), int(v[1])) for d, v in data["procedures"].items()}, how=data["how"], newest=str(data["newest"]),
+                   **history)
 
 
 # ---------------------------------------------------------------- names written as text

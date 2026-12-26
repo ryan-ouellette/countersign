@@ -107,3 +107,39 @@ def account(tables=(), views: dict[str, list[str]] | None = None, writes=(), loa
 
 def write_account(root: Path, answers: dict, folder: str = "records/warehouse", read_at: str = SNOW_AT) -> None:
     fl.write(root / folder / "answers.json", json.dumps({"reader": "snowflake", "read_at": read_at, "account": answers}))
+
+
+# ---------------------------------------------------------------- files an admin exported
+
+def saved_by_admin(entry: dict) -> dict:
+    """The same warehouse, read through saved reads."""
+    return {**entry, "read": {**entry["read"], "from": "saved", "recorded": None}}
+
+
+def exported(entry: dict, answers: dict, at: str) -> dict[tuple[str, str], list[list[str]]]:
+    """What running the printed SQL would give: {(part, database): the header and every row, as text}. at: the warehouse's clock."""
+    from countersign_core.warehouse_sql import exports_for
+    held = answers.items() if entry["reader"] == "sqlserver" else [("", answers)]
+    out = {}
+    for database_name, parts in held:
+        for part, export in exports_for(entry).items():
+            given = parts[part]
+            columns, wanted = given["columns"], export.columns[4:]
+            found = [[r[columns.index(c)] for c in wanted] for r in given["rows"]]
+            about = [export.asked, database_name, at, str(len(found))]
+            empty = [0 if c in ("is_caller_dependent", "is_ambiguous", "found", "writes", "files") else None for c in wanted]
+            out[part, database_name] = [list(export.columns), *(
+                [*about, *("" if v is None else str(int(v)) if isinstance(v, (bool, int)) else v for v in r)]
+                for r in found[:entry["read"]["max_rows"] + 1] or [empty])]
+    return out
+
+
+def save_export(folder: Path, files: dict[tuple[str, str], list[list[str]]], tool: str = "powershell") -> None:
+    """powershell: every value quoted, a byte order mark. ssms: quotes only where they are needed. snowflake: column names in capitals."""
+    import csv
+    folder.mkdir(parents=True, exist_ok=True)
+    for (part, database_name), lines in files.items():
+        with open(folder / f"{database_name}-{part}.csv", "w", encoding="utf-8-sig" if tool == "powershell" else "utf-8", newline="") as f:
+            out = csv.writer(f, quoting=csv.QUOTE_ALL if tool == "powershell" else csv.QUOTE_MINIMAL,
+                             lineterminator="\n" if tool == "snowflake" else "\r\n")
+            out.writerows([[c.upper() for c in lines[0]], *lines[1:]] if tool == "snowflake" else lines)

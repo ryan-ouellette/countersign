@@ -33,7 +33,6 @@ from .lineage_service import Scanned
 from .lineage_usage import Usage, work_out
 from .project import Project
 from .settings import load_setting
-from .warehouse import READ_AGAIN
 
 RULE = "model.table.lineage"
 REQUIREMENT = "R-051"
@@ -212,8 +211,8 @@ def cards(ends: tuple[Reached, ...], owner: str, possible: dict[str, Possible]) 
             out.append(f"Connect the warehouse: add it to lineage.warehouses with its dbt manifest or load records, or declare "
                        f"{name} as a source")
         elif gap == "read":
-            out.append(f"Look again at {name}: {READ_AGAIN}. If a part was refused, its admin can check the grants: "
-                       "python scripts/scan_warehouse.py --setup-sql")
+            out.append(f"Look again at {name}: read its warehouse again (python scripts/scan_warehouse.py --read), or ask its admin for a "
+                       "new export (--export-sql prints what to run). If a part was refused, its admin can check the grants: --setup-sql")
         elif gap == "share":
             out.append(f"Say what the share is: add {name} under lineage.declared_sources in governance/organization.yml:\n"
                        "    - id: <short-name>\n      label: <what people call it>\n      kind: share from another company\n"

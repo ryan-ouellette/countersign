@@ -325,7 +325,7 @@ class Saved(Lineage):
     def saved(self, hours: float, stand_in: bool = False, name: str = "test-dw") -> str:
         now = dt.datetime.now(dt.timezone.utc)
         record = store.record_of(name, parsed({"DW": fw.database(["dbo.Loaded"], {"dbo.V": ["dbo.Loaded"]})}), stand_in=stand_in)
-        record["finished_at"] = store.now_text(now - dt.timedelta(hours=hours))
+        record["read"]["read_at"] = store.now_text(now - dt.timedelta(hours=hours))
         return store.save(self.project, record).stem
 
     def setUp(self):

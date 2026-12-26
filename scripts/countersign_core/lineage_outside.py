@@ -54,7 +54,8 @@ class Counted:
     number: int                                      # its place in settings, for when it can't be named
     label: str
     reader: str                                      # a key of READER_NAMES, or none
-    when: str = ""                                   # how recent the answers are
+    when: str = ""                                   # where the answers came from, and how recent they are
+    caution: str = ""                                # what Countersign can't vouch for, when an admin exported them
     known_only: bool = False                         # no list from the warehouse: only what dbt and the load records name
     problem: str | None = None                       # why its read can't be used
     kinds: Counter = field(default_factory=Counter)
@@ -133,7 +134,7 @@ class Counted:
     def lines(self, names: bool = True) -> list[str]:
         return [self.title(names), f"  {self.dbt_line(names)}. {self.outside_line()}", f"  {self.nothing_line(names)}",
                 *([f"  Possible builders: {self.procedures}"] if self.procedures else []), f"  {self.unchecked_line()}",
-                *(f"  {line}" for line in self.gaps(names))]
+                *(f"  {line}" for line in self.gaps(names)), *([f"  {self.caution}"] if self.caution else [])]
 
 
 # ---------------------------------------------------------------- counting
@@ -197,7 +198,7 @@ def _listed(b: _Builder, wh: Warehouse, out: Counted, reached: set[str]) -> None
             out.unexplained.append(Unexplained(b.shown_name(wh, at.database, at.schema, at.name), why, declared is not None or by_address,
                                                bool(read.possible_builders(at)), key in reached))
     out.unexplained.sort(key=lambda u: (not u.used, u.label.lower(), u.label))       # what Power BI uses first: where to start
-    out.when = read.window_line() if read.reader == "snowflake" else f"read {read.read_at[:16].replace('T', ' ')} UTC"
+    out.when, out.caution = read.mark() + (f", {read.window_line()}" if read.reader == "snowflake" else ""), read.caution()
     out.procedures = read.procedures_line() if read.reader == "sqlserver" else ""
     out.unlisted = (sum(read.part(d, OBJECTS).state != PRESENT for d in read.databases), len(read.databases))
     out.parts = Counter(p for d in read.databases for p in PARTS[read.reader] if read.part(d, p).state != PRESENT)
